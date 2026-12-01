@@ -369,8 +369,13 @@ func TestMCPWrite(t *testing.T) {
 		call("read_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
 		call("read_project", map[string]any{"project": "P"}),
 		call("rename_project", map[string]any{"project": "P", "name": "Q"}),
+		call("write_item", map[string]any{"project": "Q", "source": `screen "B" { Gap }`}),
+		call("move_item", map[string]any{"project": "Q", "kind": "screen", "name": "B", "position": 0}),
+		call("read_project", map[string]any{"project": "Q"}),
+		call("delete_project", map[string]any{"project": "Q"}),
+		call("move_item", map[string]any{"project": "Q", "kind": "screen", "name": "B", "position": 0}),
 	)
-	wantErr := []string{"not found", "", `unknown component "Nope"`, "exactly one", `unknown component "Gap"`, "", "", "", "", "", ""}
+	wantErr := []string{"not found", "", `unknown component "Nope"`, "exactly one", `unknown component "Gap"`, "", "", "", "", "", "", "", "", "", "", "not found"}
 	for i, want := range wantErr {
 		txt, isErr := toolText(t, resps[i])
 		if isErr != (want != "") || !strings.Contains(txt, want) {
@@ -386,8 +391,11 @@ func TestMCPWrite(t *testing.T) {
 	if txt, _ := toolText(t, resps[9]); txt != "fragment Gap { Spacer height=4 }\n\nscreen \"A\" { Gap }\n" {
 		t.Errorf("read_project = %q", txt)
 	}
-	if _, err := db.Decls("Q"); err != nil {
-		t.Errorf("renamed project: %v", err)
+	if txt, _ := toolText(t, resps[13]); !strings.HasSuffix(txt, "screen \"B\" { Gap }\n\nscreen \"A\" { Gap }\n") {
+		t.Errorf("after rename and move = %q", txt)
+	}
+	if ps, _ := db.Projects(); len(ps) != 0 {
+		t.Errorf("projects after delete = %v", ps)
 	}
 }
 

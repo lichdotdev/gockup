@@ -1,6 +1,7 @@
 package gockup
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -17,9 +18,12 @@ const usage = `usage:
   %[1]s [app] [-db path]                       projects window
   %[1]s mcp [-db path]                         MCP server on stdio
   %[1]s projects [-db path]                    list projects
-  %[1]s import <file.gockup> [-project name] [-db path]
-                                               file into a project, replacing its content
+  %[1]s import <file.gockup> [-project name] [-force] [-db path]
+                                               file into a project, replacing its content;
+                                               refused over work done since the last import
+                                               or export unless -force
   %[1]s export <project> [-o file] [-db path]  project as one .gockup file
+  %[1]s delete <project> [-db path]            delete a project
   %[1]s preview <file.gockup>                  live window, reloads on save
   %[1]s render <file.gockup> [-o dir] [-scale n] one PNG per screen
   %[1]s overview <file.gockup> [-o file.png] [-scale n] every screen on one PNG
@@ -47,6 +51,12 @@ func Main(r *Registry) {
 		err = r.importCmd(args, prog)
 	case "export":
 		err = exportCmd(args, prog)
+	case "delete":
+		if len(args) == 0 {
+			fmt.Fprintf(os.Stderr, usage, prog)
+			os.Exit(2)
+		}
+		err = withDB("delete", args[1:], func(db *store.DB, _ []string) error { return db.DeleteProject(args[0]) })
 	case "preview":
 		r.Preview(fileArg1(args, prog))
 	case "render":
@@ -113,6 +123,7 @@ func (r *Registry) importCmd(args []string, prog string) error {
 	}
 	path := args[0]
 	var project *string
+	var force *bool
 	return withDB("import", args[1:], func(db *store.DB, _ []string) error {
 		decls, err := dsl.SplitFile(path)
 		if err != nil {
@@ -125,13 +136,20 @@ func (r *Registry) importCmd(args []string, prog string) error {
 		if errs := Errors(probs); len(errs) > 0 {
 			return fmt.Errorf("not imported:\n%s", joinProblems(probs))
 		}
-		if err := db.Replace(*project, decls); err != nil {
+		replace := db.ReplaceUnchanged
+		if *force {
+			replace = db.Replace
+		}
+		if err := replace(*project, decls); errors.Is(err, store.ErrChanged) {
+			return fmt.Errorf("not imported: %w; export it first to keep that work, or pass -force to drop it", err)
+		} else if err != nil {
 			return err
 		}
 		fmt.Printf("imported %d declarations into %s\n", len(decls), *project)
 		return nil
 	}, func(fs *flag.FlagSet) {
 		project = fs.String("project", strings.TrimSuffix(filepath.Base(path), fileExt), "project to create or replace")
+		force = fs.Bool("force", false, "replace the project even if it changed since its last import or export")
 	})
 }
 
@@ -148,6 +166,9 @@ func exportCmd(args []string, prog string) error {
 			return err
 		}
 		if err := os.WriteFile(*out, []byte(dsl.JoinDecls(decls)), 0o644); err != nil {
+			return err
+		}
+		if err := db.MarkSynced(project, decls); err != nil {
 			return err
 		}
 		fmt.Println(*out)

@@ -42,6 +42,10 @@ go run ./cmd/gockup-material import examples/login.gockup     # a file into a pr
 go run ./cmd/gockup-material export login -o login.gockup     # a project back as one file, to version it
 ```
 
+`import` refuses to replace a project changed since its last import or export, so work done in the app or
+by the model is not lost to an old file: export it first, or pass `-force` to drop it. The database
+migrates itself on open (`PRAGMA user_version`); a build older than the database refuses to open it.
+
 ## Try it
 
 ```sh
@@ -77,9 +81,9 @@ func main() {
 claude mcp add gockup -- /path/to/your-gockup-binary mcp
 ```
 
-Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `read_project`, `read_item`,
+Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `read_project`, `read_item`,
 `write_item` (one screen or fragment; the whole project is validated, nothing invalid is written), `edit_item`
-(replace a snippet), `delete_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+(replace a snippet), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
 `render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
 When the Go source of the binary changes (your adapters, or gockup itself), `preview` and `mcp` rebuild and restart themselves in place; a build error shows up in the preview banner and in tool results while the previous build keeps running. Windows only gets the warning.

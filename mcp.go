@@ -226,6 +226,8 @@ var (
 		{"name": "create_project", "description": "Create an empty project.", "inputSchema": schema(map[string]any{"project": projectArg}, "project")},
 		{"name": "rename_project", "description": "Rename a project.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
+		{"name": "delete_project", "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
+			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
 		{"name": "read_item", "description": "Read one screen or fragment of a project.",
@@ -243,6 +245,11 @@ var (
 			}, "project", "kind", "name", "old", "new")},
 		{"name": "delete_item", "description": "Delete a screen or fragment; refused if the rest of the project would stop being valid (a goto or a call still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
+		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
+			"inputSchema": schema(map[string]any{
+				"project": projectArg, "kind": kindArg, "name": nameArg,
+				"position": map[string]any{"type": "integer"},
+			}, "project", "kind", "name", "position")},
 		{"name": "validate_item", "description": "Check a declaration as write_item would, without writing anything.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg}, "project", "source")},
 		{"name": "render_screen", "description": "Render screens of a project to PNG with the real components.",
@@ -261,15 +268,16 @@ var (
 
 func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	var args struct {
-		Project string       `json:"project"`
-		Kind    dsl.DeclKind `json:"kind"`
-		Name    string       `json:"name"`
-		Source  string       `json:"source"`
-		Screen  string       `json:"screen"`
-		Scale   float32      `json:"scale"`
-		Old     string       `json:"old"`
-		New     string       `json:"new"`
-		All     bool         `json:"all"`
+		Project  string       `json:"project"`
+		Kind     dsl.DeclKind `json:"kind"`
+		Name     string       `json:"name"`
+		Source   string       `json:"source"`
+		Screen   string       `json:"screen"`
+		Scale    float32      `json:"scale"`
+		Old      string       `json:"old"`
+		New      string       `json:"new"`
+		All      bool         `json:"all"`
+		Position int          `json:"position"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -291,6 +299,16 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 			return toolResult{}, err
 		}
 		return textResult("renamed to " + args.Name), nil
+	case "delete_project":
+		if err := s.db.DeleteProject(args.Project); err != nil {
+			return toolResult{}, err
+		}
+		return textResult("deleted " + args.Project), nil
+	case "move_item":
+		if err := s.db.Move(args.Project, args.Kind, args.Name, args.Position); err != nil {
+			return toolResult{}, err
+		}
+		return textResult(fmt.Sprintf("moved %s %q to %d", args.Kind, args.Name, args.Position)), nil
 	case "read_project":
 		decls, err := s.db.Decls(args.Project)
 		if err != nil {
