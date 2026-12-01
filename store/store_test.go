@@ -262,3 +262,24 @@ func TestAssets(t *testing.T) {
 		t.Errorf("deleting a missing asset: %v", err)
 	}
 }
+
+func TestPlaces(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Place("P", "A", 120, -40.5); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Place("P", "nope", 1, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("placing a missing screen: %v", err)
+	}
+	// a rename keeps the place
+	if err := db.Put("P", "A", screen("A2")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Places("P")
+	if err != nil || len(got) != 1 || got["A2"] != [2]float32{120, -40.5} {
+		t.Errorf("places = %v, %v", got, err)
+	}
+}

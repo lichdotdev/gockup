@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -14,7 +15,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
@@ -31,6 +31,11 @@ const (
 	flashlightRange = 150
 	// frameTitle is the gap, in dp, between a frame's title and its screen.
 	frameTitle = 8
+	// dotRadius and dotGrow, the extra radius of a fully lit dot, are in dp.
+	dotRadius, dotGrow = 1.1, 0.5
+	// dragSlop is how far, in dp, a press moves before it drags, so a click
+	// on a frame's widget stays a click.
+	dragSlop = 4
 	// boardRowWidth is where the board starts a new row of screens, in dp.
 	boardRowWidth = 2400
 )
@@ -42,9 +47,9 @@ var (
 	accent          = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
 )
 
-// board is a project's canvas: every screen laid out live as a frame, panned
-// by dragging or scrolling, zoomed with Ctrl+scroll or the zoom bar, over a
-// dotted ground whose dots light up around the pointer.
+// board is a project's canvas: every screen laid out live as a frame over a
+// dotted ground whose dots light up around the pointer. Dragging a frame moves
+// it, dragging the ground or scrolling pans, Ctrl+scroll and the zoom bar zoom.
 type board struct {
 	// zoom is 0 until the first Fit.
 	zoom float32
@@ -52,18 +57,40 @@ type board struct {
 	offset  f32.Point
 	pointer f32.Point
 	hover   bool
-	drag    bool
-	from    f32.Point
+	// a press: where it went down and last moved, and the frame it grabbed
+	// ("" is the ground); moved tells a drag from a click
+	pressed    bool
+	from, last f32.Point
+	grab       string
+	moved      bool
+	// dragAt is the grabbed frame's place while it is dragged, in dp.
+	dragAt f32.Point
 	// size is the canvas at the last frame, for the zoom bar's actions.
 	size image.Point
 	fit  bool
 	// focus is a screen to center, picked in the sidebar.
-	focus  string
-	titles map[string]*widget.Clickable
+	focus string
+	// frames are where the last frame drew each screen, for hit tests.
+	frames []boardFrame
+
+	// What the caller acts on, then clears: a frame clicked, a frame dropped.
+	clicked   string
+	dropped   string
+	droppedAt f32.Point
+
+	dots    paint.ImageOp
+	dotsKey image.Point
 }
 
-// boardPlaces lays the screens out in rows on the board, in dp.
-func boardPlaces(screens []*dsl.Screen) []f32.Point {
+type boardFrame struct {
+	name  string
+	place f32.Point // dp
+	rect  image.Rectangle
+}
+
+// boardPlaces lays the screens out in rows on the board, in dp, but for the
+// ones dragged somewhere, which stay where stored says.
+func boardPlaces(screens []*dsl.Screen, stored map[string][2]float32) []f32.Point {
 	sizes := make([]image.Point, len(screens))
 	for i, sc := range screens {
 		sizes[i] = image.Pt(sc.Width, sc.Height)
@@ -72,6 +99,9 @@ func boardPlaces(screens []*dsl.Screen) []f32.Point {
 	out := make([]f32.Point, len(pts))
 	for i, p := range pts {
 		out[i] = f32.Pt(float32(p.X), float32(p.Y))
+		if at, ok := stored[screens[i].Name]; ok {
+			out[i] = f32.Pt(at[0], at[1])
+		}
 	}
 	return out
 }
@@ -135,15 +165,40 @@ func (b *board) events(gtx layout.Context) bool {
 		switch e.Kind {
 		case pointer.Press:
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons.Contain(pointer.ButtonTertiary) {
-				b.drag, b.from = true, e.Position
+				b.pressed, b.from, b.last, b.moved, b.grab = true, e.Position, e.Position, false, ""
+				for _, f := range slices.Backward(b.frames) {
+					if e.Position.Round().In(f.rect) {
+						b.grab, b.dragAt = f.name, f.place
+						break
+					}
+				}
 			}
 		case pointer.Drag:
-			if b.drag {
-				b.offset = b.offset.Add(e.Position.Sub(b.from))
-				b.from = e.Position
+			if !b.pressed {
+				break
 			}
-		case pointer.Release, pointer.Cancel:
-			b.drag = false
+			if d := e.Position.Sub(b.from); !b.moved && max(abs(d.X), abs(d.Y)) < float32(gtx.Dp(dragSlop)) {
+				break
+			}
+			b.moved = true
+			step := e.Position.Sub(b.last)
+			b.last = e.Position
+			if b.grab == "" {
+				b.offset = b.offset.Add(step)
+			} else {
+				b.dragAt = b.dragAt.Add(step.Mul(1 / (b.zoom * pxPerDp(gtx))))
+			}
+		case pointer.Release:
+			if b.pressed && b.grab != "" {
+				if b.moved {
+					b.dropped, b.droppedAt = b.grab, b.dragAt
+				} else {
+					b.clicked = b.grab
+				}
+			}
+			b.pressed = false
+		case pointer.Cancel:
+			b.pressed = false
 		case pointer.Scroll:
 			if e.Modifiers.Contain(key.ModShortcut) {
 				f := float32(zoomStep)
@@ -159,43 +214,92 @@ func (b *board) events(gtx layout.Context) bool {
 	}
 }
 
+// layoutDots paints the ground from a texture of dots drawn once per canvas
+// size, then only the dots around the pointer again, lit: a few hundred
+// shapes a frame instead of thousands.
 func (b *board) layoutDots(gtx layout.Context) {
-	sp := float32(gtx.Dp(dotSpacing))
-	r := float32(gtx.Dp(flashlightRange))
+	sp := gtx.Dp(dotSpacing)
+	rad := float32(gtx.Dp(dotRadius))
+	if key := b.size.Add(image.Pt(sp, 0)); key != b.dotsKey {
+		b.dots, b.dotsKey = paint.NewImageOp(dotTexture(b.size.X+2*sp, b.size.Y+2*sp, sp, rad)), key
+	}
 	// the dots move with the board, so panning reads as moving it
-	start := f32.Pt(float32(math.Mod(float64(b.offset.X), float64(sp))), float32(math.Mod(float64(b.offset.Y), float64(sp))))
-	for y := start.Y; y < float32(b.size.Y); y += sp {
-		for x := start.X; x < float32(b.size.X); x += sp {
-			t := float32(0)
-			if b.hover {
-				d := f32.Pt(x, y).Sub(b.pointer)
-				t = dotGlow(float32(math.Hypot(float64(d.X), float64(d.Y))), r)
+	phase := image.Pt(posMod(int(b.offset.X), sp), posMod(int(b.offset.Y), sp))
+	st := op.Offset(phase.Sub(image.Pt(sp, sp))).Push(gtx.Ops)
+	b.dots.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	st.Pop()
+	if !b.hover {
+		return
+	}
+	r := float32(gtx.Dp(flashlightRange))
+	fsp := float32(sp)
+	first := func(v, ph float32) float32 { return ph + fsp*float32(math.Ceil(float64((v-r-ph)/fsp))) }
+	for y := first(b.pointer.Y, float32(phase.Y)); y <= b.pointer.Y+r; y += fsp {
+		for x := first(b.pointer.X, float32(phase.X)); x <= b.pointer.X+r; x += fsp {
+			d := f32.Pt(x, y).Sub(b.pointer)
+			t := dotGlow(float32(math.Hypot(float64(d.X), float64(d.Y))), r)
+			if t <= 0 {
+				continue
 			}
-			rad := float32(gtx.Dp(1.1)) + float32(gtx.Dp(0.5))*t
-			col := mix(dotColor, dotLit, 0.8*t)
-			rect := image.Rect(int(x-rad), int(y-rad), int(x+rad+0.5), int(y+rad+0.5))
-			paint.FillShape(gtx.Ops, col, clip.Ellipse(rect).Op(gtx.Ops))
+			rr := rad + float32(gtx.Dp(dotGrow))*t
+			rect := image.Rect(int(x-rr), int(y-rr), int(x+rr+0.5), int(y+rr+0.5))
+			paint.FillShape(gtx.Ops, mix(dotColor, dotLit, 0.8*t), clip.Ellipse(rect).Op(gtx.Ops))
 		}
 	}
 }
 
-// layout draws the board with sess; it reports whether the zoom changed, for
-// the zoom bar's label. select is called with a frame's screen when its title is clicked.
-func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, selected string, sel func(string)) bool {
+// dotTexture draws dots sp apart, the first at (sp, sp), antialiased.
+func dotTexture(w, h, sp int, rad float32) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	reach := int(rad) + 1
+	for cy := sp; cy < h; cy += sp {
+		for cx := sp; cx < w; cx += sp {
+			for y := cy - reach; y <= cy+reach; y++ {
+				for x := cx - reach; x <= cx+reach; x++ {
+					if !(image.Point{x, y}).In(img.Rect) {
+						continue
+					}
+					cov := min(max(rad+0.5-float32(math.Hypot(float64(x-cx), float64(y-cy))), 0), 1)
+					c := dotColor
+					img.SetRGBA(x, y, color.RGBA{R: uint8(float32(c.R) * cov), G: uint8(float32(c.G) * cov), B: uint8(float32(c.B) * cov), A: uint8(255 * cov)})
+				}
+			}
+		}
+	}
+	return img
+}
+
+func posMod(v, m int) int { return ((v % m) + m) % m }
+
+func abs(v float32) float32 { return max(v, -v) }
+
+func pxPerDp(gtx layout.Context) float32 {
+	if gtx.Metric.PxPerDp == 0 {
+		return 1
+	}
+	return gtx.Metric.PxPerDp
+}
+
+// layout draws the board with sess; stored holds the frames dragged by hand.
+// It reports whether the zoom changed, for the zoom bar's label.
+func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, selected string) bool {
 	b.size = gtx.Constraints.Max
 	zoomed := b.events(gtx)
-	places := boardPlaces(screens)
-	px := gtx.Metric.PxPerDp
-	if px == 0 {
-		px = 1
-	}
+	places := boardPlaces(screens, stored)
+	px := pxPerDp(gtx)
 	if b.fit || b.zoom == 0 {
-		var box f32.Point
+		lo, hi := f32.Pt(math.MaxFloat32, math.MaxFloat32), f32.Pt(-math.MaxFloat32, -math.MaxFloat32)
 		for i, sc := range screens {
-			box.X = max(box.X, places[i].X+float32(sc.Width))
-			box.Y = max(box.Y, places[i].Y+float32(sc.Height))
+			lo = f32.Pt(min(lo.X, places[i].X), min(lo.Y, places[i].Y))
+			hi = f32.Pt(max(hi.X, places[i].X+float32(sc.Width)), max(hi.Y, places[i].Y+float32(sc.Height)))
 		}
-		b.zoom, b.offset = fitTo(box, b.size, px)
+		if len(screens) > 0 {
+			b.zoom, b.offset = fitTo(hi.Sub(lo), b.size, px)
+			b.offset = b.offset.Sub(lo.Mul(px * b.zoom))
+		} else {
+			b.zoom = 1
+		}
 		b.fit, zoomed = false, true
 	}
 	if b.focus != "" {
@@ -212,17 +316,21 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	paint.Fill(gtx.Ops, appCanvasBg)
 	b.layoutDots(gtx)
 	// the frames' own handlers sit inside this area, so the board still sees
-	// the pointer over them, for the flashlight
-	pointer.CursorGrab.Add(gtx.Ops)
+	// the pointer over them, for the flashlight and for dragging them
 	event.Op(gtx.Ops, b)
 
-	if b.titles == nil {
-		b.titles = map[string]*widget.Clickable{}
-	}
+	b.frames = b.frames[:0]
+	titleH := gtx.Dp(frameTitle) + gtx.Sp(16)
 	for i, sc := range screens {
-		at := b.offset.Add(places[i].Mul(px * b.zoom))
+		place := places[i]
+		if b.pressed && b.moved && b.grab == sc.Name {
+			place = b.dragAt
+		}
+		at := b.offset.Add(place.Mul(px * b.zoom))
 		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
-		b.layoutTitle(gtx, th, sc.Name, at, sel)
+		end := at.Add(f32.Pt(float32(size.X), float32(size.Y)).Mul(b.zoom)).Round()
+		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: at.Round().Sub(image.Pt(0, titleH)), Max: end}})
+		layoutFrameTitle(gtx, th, sc.Name, at)
 
 		st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(b.zoom, b.zoom)).Offset(at)).Push(gtx.Ops)
 		cl := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -233,31 +341,28 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		st.Pop()
 		if sc.Name == selected {
 			w := float32(gtx.Dp(2))
-			r := image.Rectangle{Min: at.Round(), Max: at.Add(f32.Pt(float32(size.X), float32(size.Y)).Mul(b.zoom)).Round()}
+			r := image.Rectangle{Min: at.Round(), Max: end}
 			paint.FillShape(gtx.Ops, accent, clip.Stroke{Path: clip.Rect(r.Inset(-int(w) / 2)).Path(), Width: w}.Op())
 		}
+	}
+	if b.pressed && b.moved {
+		pointer.CursorGrabbing.Add(gtx.Ops)
+	} else {
+		pointer.CursorGrab.Add(gtx.Ops)
 	}
 	return zoomed
 }
 
-// layoutTitle draws a frame's name above it, at the screen's text size
-// whatever the zoom, as a board does; clicking it selects the screen.
-func (b *board) layoutTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point, sel func(string)) {
-	clk := b.titles[name]
-	if clk == nil {
-		clk = new(widget.Clickable)
-		b.titles[name] = clk
-	}
-	if clk.Clicked(gtx) {
-		sel(name)
-	}
+// layoutFrameTitle draws a frame's name above it, at the same text size
+// whatever the zoom, as a board does.
+func layoutFrameTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point) {
 	l := material.Label(th, 12, name)
 	l.Color = frameTitleColor
 	l.Font.Typeface = "sans-serif"
 	tgtx := gtx
 	tgtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(600), gtx.Dp(40))}
 	m := op.Record(gtx.Ops)
-	dims := clk.Layout(tgtx, l.Layout)
+	dims := l.Layout(tgtx)
 	call := m.Stop()
 	defer op.Offset(image.Pt(int(at.X), int(at.Y)-dims.Size.Y-gtx.Dp(frameTitle))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)

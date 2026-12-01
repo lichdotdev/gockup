@@ -98,6 +98,7 @@ type studio struct {
 
 	decls   []dsl.Decl
 	assets  map[string][]byte
+	places  map[string][2]float32
 	file    *dsl.File
 	probs   []Problem
 	loadErr error
@@ -401,6 +402,9 @@ func (a *studio) loadProject() {
 		a.assets, a.loadErr = a.db.Assets(a.project)
 	}
 	if a.loadErr == nil {
+		a.places, a.loadErr = a.db.Places(a.project)
+	}
+	if a.loadErr == nil {
 		a.sess.SetAssets(a.assets)
 		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls, a.assets)
 	}
@@ -596,8 +600,22 @@ func (a *studio) notices(b *strings.Builder) {
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
-		sel := func(name string) { a.selKind, a.selName = dsl.ScreenDecl, name; a.regen() }
-		if a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.selName, sel) {
+		zoomed := a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.places, a.selName)
+		if name := a.board.clicked; name != "" {
+			a.board.clicked = ""
+			a.selKind, a.selName = dsl.ScreenDecl, name
+			zoomed = true
+		}
+		if name := a.board.dropped; name != "" {
+			a.board.dropped = ""
+			at := a.board.droppedAt
+			a.places[name] = [2]float32{at.X, at.Y}
+			if err := a.db.Place(a.project, name, at.X, at.Y); err != nil {
+				a.status = err.Error()
+			}
+			zoomed = true
+		}
+		if zoomed {
 			a.regen()
 		}
 		return layout.Dimensions{Size: gtx.Constraints.Max}

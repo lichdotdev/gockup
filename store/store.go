@@ -61,6 +61,9 @@ var migrations = []string{
 		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE (project_id, name)
 	)`,
+	// where a screen was dragged to on the board, in dp; NULL keeps it in the automatic rows
+	`ALTER TABLE screens ADD COLUMN x REAL`,
+	`ALTER TABLE screens ADD COLUMN y REAL`,
 }
 
 // tables maps a declaration kind to the table holding it; it is also the
@@ -432,6 +435,38 @@ func checkAsset(name string, data []byte) error {
 		return fmt.Errorf("asset %q is %d bytes, over the %d limit", name, len(data), MaxAssetSize)
 	}
 	return nil
+}
+
+// Places returns where the project's screens were dragged to on the board,
+// in dp; a screen never dragged is not there.
+func (d *DB) Places(project string) (map[string][2]float32, error) {
+	id, err := projectID(d.db, project)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.db.Query("SELECT name, x, y FROM screens WHERE project_id = ? AND x IS NOT NULL", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	places := map[string][2]float32{}
+	for rows.Next() {
+		var name string
+		var p [2]float32
+		if err := rows.Scan(&name, &p[0], &p[1]); err != nil {
+			return nil, err
+		}
+		places[name] = p
+	}
+	return places, rows.Err()
+}
+
+// Place records where a screen was dragged to on the board, in dp.
+func (d *DB) Place(project, screen string, x, y float32) error {
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		res, err := tx.Exec("UPDATE screens SET x = ?, y = ? WHERE project_id = ? AND name = ?", x, y, id, screen)
+		return affected(res, err, "screen "+screen)
+	})
 }
 
 // Assets returns the project's assets by name.
