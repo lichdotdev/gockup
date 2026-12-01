@@ -1,0 +1,579 @@
+// Package gockup renders mockups written in the .gockup DSL with the real Gio
+// components of a design system registered by the user.
+package gockup
+
+import (
+	"fmt"
+	"image/color"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+
+	"github.com/lichdotdev/gockup/dsl"
+)
+
+type PropType int
+
+const (
+	String PropType = iota
+	Number
+	Bool
+	Enum
+	Color
+)
+
+func (t PropType) String() string {
+	return [...]string{"string", "number", "bool", "enum", "color"}[t]
+}
+
+type Prop struct {
+	Name string
+	Type PropType
+	// Enum lists the accepted identifiers when Type is Enum; the first one is the default.
+	Enum    []string
+	Default any
+	Doc     string
+	// Check, when set, vets a string value the type alone cannot, such as an
+	// icon name; it returns the problem or "".
+	Check func(string) string
+}
+
+type Component struct {
+	Doc      string
+	Props    []Prop
+	Children bool
+	Layout   func(c *Ctx) layout.Dimensions
+}
+
+func (c *Component) prop(name string) *Prop {
+	for i := range c.Props {
+		if c.Props[i].Name == name {
+			return &c.Props[i]
+		}
+	}
+	return nil
+}
+
+const (
+	WeightProp = dsl.WeightProp
+	GotoProp   = dsl.GotoProp
+)
+
+type Registry struct {
+	// Background is painted under every screen; a design system whose
+	// widgets composite onto their surface sets it to its own ground.
+	Background color.NRGBA
+	// Themes are the looks a screen can ask for with theme=name.
+	Themes map[string]Theme
+	// Settle is real time a render waits, laying the screen out again, for
+	// work widgets do in the background (a code view's highlighting) to land
+	// in the frame it keeps; 0 for none.
+	Settle time.Duration
+	// Rules are the design system's conventions, checked on every node of
+	// the expanded tree; a breach is a warning and never stops a write.
+	Rules []Rule
+
+	comps map[string]*Component
+	src   *sourceWatch
+}
+
+// Theme is a named look: the screen's ground, and a value handed to every node
+// under ThemeKey (a design system's theme object, say).
+type Theme struct {
+	Background color.NRGBA
+	Value      any
+}
+
+// ThemeKey is the Lookup key of the screen's Theme.Value.
+type ThemeKey struct{}
+
+var defaultBackground = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+
+func NewRegistry() *Registry {
+	r := &Registry{Background: defaultBackground, comps: map[string]*Component{}}
+	registerBuiltins(r)
+	return r
+}
+
+func (r *Registry) Register(name string, c Component) {
+	if _, dup := r.comps[name]; dup {
+		panic(fmt.Sprintf("gockup: component %q registered twice", name))
+	}
+	if c.Layout == nil {
+		panic(fmt.Sprintf("gockup: component %q has no Layout", name))
+	}
+	for _, p := range c.Props {
+		if dsl.IsUniversal(p.Name) {
+			panic(fmt.Sprintf("gockup: component %q declares %q, which every node already takes", name, p.Name))
+		}
+	}
+	r.comps[name] = &c
+}
+
+func (r *Registry) themeNames() string {
+	if len(r.Themes) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(r.Themes))
+	for n := range r.Themes {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func (r *Registry) Names() []string {
+	names := make([]string, 0, len(r.comps))
+	for n := range r.comps {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Describe renders the component catalog in a format meant for the model.
+func (r *Registry) Describe() string {
+	var b strings.Builder
+	if len(r.Themes) > 0 {
+		fmt.Fprintf(&b, "Themes (screen theme=…): %s\n\n", r.themeNames())
+	}
+	for _, name := range r.Names() {
+		c := r.comps[name]
+		fmt.Fprintf(&b, "%s", name)
+		if c.Children {
+			b.WriteString(" { children }")
+		}
+		if c.Doc != "" {
+			fmt.Fprintf(&b, " — %s", c.Doc)
+		}
+		b.WriteString("\n")
+		for _, p := range c.Props {
+			typ := p.Type.String()
+			if p.Type == Enum {
+				typ = strings.Join(p.Enum, "|")
+			}
+			fmt.Fprintf(&b, "  %s: %s", p.Name, typ)
+			if p.Default != nil {
+				fmt.Fprintf(&b, " = %v", p.Default)
+			}
+			if p.Doc != "" {
+				fmt.Fprintf(&b, " — %s", p.Doc)
+			}
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+type Problem struct {
+	Line int
+	Msg  string
+	// File is the imported file the problem is in; "" for the file checked.
+	File string
+	// Warning marks a design rule's breach: reported, but the mockup is valid.
+	Warning bool
+}
+
+func (p Problem) String() string {
+	msg := p.Msg
+	if p.Warning {
+		msg = "warning: " + msg
+	}
+	if p.File != "" {
+		return fmt.Sprintf("%s: line %d: %s", p.File, p.Line, msg)
+	}
+	return fmt.Sprintf("line %d: %s", p.Line, msg)
+}
+
+// Rule checks one node against a design-system convention and returns a
+// message per breach.
+type Rule func(n *dsl.Node) []string
+
+// Errors drops the warnings.
+func Errors(probs []Problem) []Problem {
+	var errs []Problem
+	for _, p := range probs {
+		if !p.Warning {
+			errs = append(errs, p)
+		}
+	}
+	return errs
+}
+
+func (r *Registry) Validate(f *dsl.File) []Problem {
+	var probs []Problem
+	var walk func(n *dsl.Node)
+	walk = func(n *dsl.Node) {
+		c, ok := r.comps[n.Type]
+		if !ok {
+			probs = append(probs, Problem{Line: n.Line, Msg: fmt.Sprintf("unknown component %q", n.Type), File: n.File})
+		}
+		for _, p := range n.Props {
+			if p.Name == WeightProp {
+				if p.Value.Kind != dsl.Number || p.Value.Num < 0 {
+					probs = append(probs, Problem{Line: p.Line, Msg: "weight must be a non-negative number", File: p.File})
+				}
+				continue
+			}
+			if p.Name == GotoProp {
+				if p.Value.Kind != dsl.String || f.Screen(p.Value.Str) == nil {
+					probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("goto must name a screen of this file, got %s", p.Value), File: p.File})
+				}
+				continue
+			}
+			if !ok {
+				continue
+			}
+			spec := c.prop(p.Name)
+			if spec == nil {
+				probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("%s has no property %q", n.Type, p.Name), File: p.File})
+				continue
+			}
+			if msg := checkValue(spec, p.Value); msg != "" {
+				probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("%s.%s: %s", n.Type, p.Name, msg), File: p.File})
+			}
+		}
+		for _, rule := range r.Rules {
+			for _, msg := range rule(n) {
+				probs = append(probs, Problem{Line: n.Line, Msg: msg, File: n.File, Warning: true})
+			}
+		}
+		if ok && !c.Children && len(n.Children) > 0 {
+			probs = append(probs, Problem{Line: n.Line, Msg: fmt.Sprintf("%s does not accept children", n.Type), File: n.File})
+		}
+		for _, ch := range n.Children {
+			walk(ch)
+		}
+	}
+	for _, s := range f.Screens {
+		if _, ok := r.Themes[s.Theme]; s.Theme != "" && !ok {
+			probs = append(probs, Problem{Line: s.Line, Msg: fmt.Sprintf("screen %q asks for theme %q; there are: %s", s.Name, s.Theme, r.themeNames())})
+		}
+	}
+	for _, fr := range f.Fragments {
+		if _, ok := r.comps[fr.Name]; ok {
+			probs = append(probs, Problem{Line: fr.Line, Msg: fmt.Sprintf("fragment %s hides the component of the same name", fr.Name), File: fr.File})
+		}
+	}
+	for _, s := range f.Screens {
+		walk(s.Root)
+	}
+	return probs
+}
+
+func checkValue(spec *Prop, v dsl.Value) string {
+	switch spec.Type {
+	case String:
+		if v.Kind != dsl.String {
+			return "expected a string"
+		}
+		if spec.Check != nil {
+			return spec.Check(v.Str)
+		}
+	case Number:
+		if v.Kind != dsl.Number {
+			return "expected a number"
+		}
+	case Bool:
+		if v.Kind != dsl.Ident || v.Str != "true" && v.Str != "false" {
+			return "expected true or false"
+		}
+	case Enum:
+		if v.Kind != dsl.Ident || !contains(spec.Enum, v.Str) {
+			return "expected one of " + strings.Join(spec.Enum, ", ")
+		}
+	case Color:
+		if _, ok := parseColor(v); !ok {
+			return `expected a color like "#rrggbb" or "#rrggbbaa"`
+		}
+	}
+	return ""
+}
+
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func parseColor(v dsl.Value) (color.NRGBA, bool) {
+	s := v.Str
+	if v.Kind != dsl.String || len(s) != 7 && len(s) != 9 || s[0] != '#' {
+		return color.NRGBA{}, false
+	}
+	n, err := strconv.ParseUint(s[1:], 16, 32)
+	if err != nil {
+		return color.NRGBA{}, false
+	}
+	if len(s) == 7 {
+		n = n<<8 | 0xff
+	}
+	return color.NRGBA{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, true
+}
+
+// Session lays out mockups and keeps widget state (clicks, editor text,
+// toggles) alive across frames and across reloads of the same file.
+type Session struct {
+	// Goto, when set, makes nodes with goto="Screen" clickable and is called
+	// with the screen to open; the preview sets it, offscreen renders do not.
+	Goto func(screen string)
+
+	reg   *Registry
+	state map[string]map[string]*stateEntry // by screen, then by node path and state type
+	cur   map[string]*stateEntry
+	frame uint64
+}
+
+type stateEntry struct {
+	v any
+	// props are the node's properties when v was seeded; editing them re-seeds v.
+	props string
+	frame uint64
+}
+
+func NewSession(r *Registry) *Session {
+	return &Session{reg: r, state: map[string]map[string]*stateEntry{}}
+}
+
+func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
+	s.frame++
+	if s.state[sc.Name] == nil {
+		s.state[sc.Name] = map[string]*stateEntry{}
+	}
+	s.cur = s.state[sc.Name]
+	bg, env := s.reg.Background, (*envEntry)(nil)
+	if th, ok := s.reg.Themes[sc.Theme]; ok {
+		bg, env = th.Background, &envEntry{key: ThemeKey{}, val: th.Value}
+	}
+	paint.FillShape(gtx.Ops, bg, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	dims := s.layoutNode(gtx, sc.Root, sc.Root.Type, env)
+	// shortcut: state not requested this frame is dropped, so an adapter that
+	// skips laying out a child loses its state; track liveness per subtree if
+	// conditional or virtualized layouts appear.
+	for k, e := range s.cur {
+		if e.frame != s.frame {
+			delete(s.cur, k)
+		}
+	}
+	return dims
+}
+
+func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
+	c, ok := s.reg.comps[n.Type]
+	if !ok {
+		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
+	}
+	ctx := &Ctx{Gtx: gtx, node: n, comp: c, path: path, sess: s, env: env}
+	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && s.Goto != nil {
+		return s.layoutGoto(ctx, v.Str)
+	}
+	return c.Layout(ctx)
+}
+
+type gotoClick struct{ pressed bool }
+
+// layoutGoto lays the node out and lays a click area over it that lets the
+// node's own pointer handlers see the same events.
+func (s *Session) layoutGoto(c *Ctx, screen string) layout.Dimensions {
+	click := State[gotoClick](c, nil)
+	for {
+		ev, ok := c.Gtx.Event(pointer.Filter{Target: click, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		switch e, _ := ev.(pointer.Event); e.Kind {
+		case pointer.Press:
+			click.pressed = true
+		case pointer.Release:
+			if click.pressed {
+				s.Goto(screen)
+			}
+			click.pressed = false
+		case pointer.Cancel:
+			click.pressed = false
+		}
+	}
+	dims := c.comp.Layout(c)
+	defer clip.Rect{Max: dims.Size}.Push(c.Gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(c.Gtx.Ops).Pop()
+	pointer.CursorPointer.Add(c.Gtx.Ops)
+	event.Op(c.Gtx.Ops, click)
+	return dims
+}
+
+type Ctx struct {
+	Gtx  layout.Context
+	node *dsl.Node
+	comp *Component
+	// path identifies the node by its position and type, so state survives
+	// edits elsewhere in the file but resets when the node itself changes kind.
+	path string
+	sess *Session
+	env  *envEntry
+}
+
+// envEntry is one value a node handed down to its subtree, chained to the
+// values its ancestors handed down.
+type envEntry struct {
+	key, val any
+	parent   *envEntry
+}
+
+// Provide hands val down to the children this node lays out after the call,
+// under key: a surface's theme, say, for widgets that paint against it.
+func (c *Ctx) Provide(key, val any) {
+	c.env = &envEntry{key: key, val: val, parent: c.env}
+}
+
+// Lookup is the nearest value an ancestor (or this node) provided under key.
+func (c *Ctx) Lookup(key any) (any, bool) {
+	for e := c.env; e != nil; e = e.parent {
+		if e.key == key {
+			return e.val, true
+		}
+	}
+	return nil, false
+}
+
+func (c *Ctx) value(name string) (dsl.Value, *Prop) {
+	spec := c.comp.prop(name)
+	if spec == nil {
+		panic(fmt.Sprintf("gockup: %s reads undeclared property %q", c.node.Type, name))
+	}
+	v, ok := c.node.Prop(name)
+	if !ok || checkValue(spec, v) != "" {
+		return dsl.Value{}, spec
+	}
+	return v, nil
+}
+
+// Has reports whether the property was set in the mockup.
+func (c *Ctx) Has(name string) bool {
+	_, def := c.value(name)
+	return def == nil
+}
+
+func (c *Ctx) String(name string) string {
+	v, def := c.value(name)
+	if def != nil {
+		s, _ := def.Default.(string)
+		return s
+	}
+	return v.Str
+}
+
+func (c *Ctx) Number(name string) float32 {
+	v, def := c.value(name)
+	if def != nil {
+		f, _ := toFloat(def.Default)
+		return f
+	}
+	return float32(v.Num)
+}
+
+func (c *Ctx) Dp(name string) unit.Dp { return unit.Dp(c.Number(name)) }
+
+func (c *Ctx) Bool(name string) bool {
+	v, def := c.value(name)
+	if def != nil {
+		b, _ := def.Default.(bool)
+		return b
+	}
+	return v.Str == "true"
+}
+
+func (c *Ctx) Enum(name string) string {
+	v, def := c.value(name)
+	if def != nil {
+		if s, ok := def.Default.(string); ok {
+			return s
+		}
+		return def.Enum[0]
+	}
+	return v.Str
+}
+
+func (c *Ctx) Color(name string) color.NRGBA {
+	v, def := c.value(name)
+	if def != nil {
+		col, _ := def.Default.(color.NRGBA)
+		return col
+	}
+	col, _ := parseColor(v)
+	return col
+}
+
+func toFloat(v any) (float32, bool) {
+	switch v := v.(type) {
+	case float32:
+		return v, true
+	case float64:
+		return float32(v), true
+	case int:
+		return float32(v), true
+	}
+	return 0, false
+}
+
+type Child struct {
+	Widget layout.Widget
+	Weight float32
+}
+
+func (c *Ctx) Children() []Child {
+	kids := make([]Child, len(c.node.Children))
+	env := c.env
+	for i, n := range c.node.Children {
+		path := fmt.Sprintf("%s/%d:%s", c.path, i, n.Type)
+		var w float32
+		if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
+			w = float32(v.Num)
+		}
+		kids[i] = Child{
+			Widget: func(gtx layout.Context) layout.Dimensions { return c.sess.layoutNode(gtx, n, path, env) },
+			Weight: w,
+		}
+	}
+	return kids
+}
+
+// State returns the node's persistent *T, creating it with init on first use
+// and again whenever the node's properties change in the file. init may be
+// nil; it is the place to seed a widget from the mockup's props.
+func State[T any](c *Ctx, init func(*T)) *T {
+	key := c.path + "|" + reflect.TypeFor[T]().String()
+	props := propsKey(c.node)
+	e := c.sess.cur[key]
+	if e == nil || e.props != props {
+		v := new(T)
+		if init != nil {
+			init(v)
+		}
+		e = &stateEntry{v: v, props: props}
+		c.sess.cur[key] = e
+	}
+	e.frame = c.sess.frame
+	return e.v.(*T)
+}
+
+func propsKey(n *dsl.Node) string {
+	var b strings.Builder
+	for _, p := range n.Props {
+		if !dsl.IsUniversal(p.Name) {
+			fmt.Fprintf(&b, "%s=%s ", p.Name, p.Value)
+		}
+	}
+	return b.String()
+}

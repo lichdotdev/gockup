@@ -1,0 +1,66 @@
+# Authoring complex mockups
+
+What a mockup of more than one screen needs, learned building lich's screens with its native kit.
+
+## Lay the files out
+
+- A **library** file per design system holds its recurring pieces as fragments (`mockups/lib/lich.gockup`:
+  Window, Sidebar, SessionRow, MenuItem…). Its screens are a showcase: importers take only its fragments.
+- One file per **flow** (`flow.gockup`: Session → Menu → Confirm), `import "lib/…"` at the top. A screen per
+  state; `goto="Screen"` on the node you would click links them, so the preview walks the flow.
+- `theme=light` on a screen draws it in another look of the registry; copy a screen to compare both.
+
+## Fragments
+
+```
+fragment SessionRow name="" meta="" tone=pass selected=false {
+  Row selected=$selected { StatusDot tone=$tone Text text=$name weight=1 Text text=$meta size=xs }
+}
+```
+
+- Every parameter has a default, which is also its documentation. An enum default is an identifier
+  (`tone=pass`), not a string (`tone="pass"`): the value is passed through as written.
+- `Slot` is where the call's children go; it may repeat or stay empty.
+- `weight` and `goto` on a call land on the fragment's root, so a fragment stretches and links like a node.
+- An error inside an imported fragment names its file; a value passed in carries the caller's line.
+
+## Layout, and Gio's surprises
+
+The builtins follow CSS where Gio does not:
+
+- `Flex align=stretch` fills the cross axis; any other `align` hands children **no** cross minimum, so
+  `align=end` works even inside a stretched parent (Gio would pass the minimum on).
+- `Center` fills the space given; `axis=horizontal` keeps its child at the top, the reading column of Settings
+  and chat (`Center axis=horizontal { Sized width=560 { … } }`).
+- `Sized width= height=` fixes a region (a 260dp sidebar); without it a fill-the-space component takes all.
+- `Overlay align=nw { base Inset left=230 top=60 { Popover … } }`: an open menu, a dialog or a toast over a
+  screen. The first child sets the size; Inset moves an overlay off its edge.
+- Components that fill the space given (an island, a code view, a diff, a tree) need a `weight` or a `Sized`
+  inside a Flex, or they take everything.
+
+## Working with the model (MCP)
+
+1. `list_components`: the syntax, the themes and every component with its props and docs.
+2. `write_mockup` for a new file; `edit_mockup` (a unique snippet) for changes, not a full rewrite.
+3. `render_overview` to see the whole flow on one image; `render_mockup screen=…` for one screen at 2x.
+4. Warnings are design rules (buttons in a row share a size…): the file is written, fix them anyway.
+
+Keep `preview` open on the same file: it reloads on every save, the file's imports included, and rebuilds
+itself when the Go code changes.
+
+## Wiring a design system
+
+`gockup.Registry` is all of it:
+
+| Field / call | For |
+| --- | --- |
+| `Register(name, Component)` | an adapter: props with types, defaults and docs, a `Layout` |
+| `State[T](c, init)` | widget state kept across frames and reloads; re-seeded when the node's props change |
+| `c.Provide` / `c.Lookup` | hand a value to a subtree: a surface's theme for widgets that composite on it |
+| `Prop.Check` | vet a string the type cannot (an icon name) |
+| `Background`, `Themes` | the screen's ground; named looks a screen picks with `theme=` (`ThemeKey`) |
+| `Rules` | the design system's conventions as warnings |
+| `Settle` | real time a render waits for widgets' background work (code highlighting) |
+
+A design system's widgets that animate in are caught by the render, which lays out a frame, moves the clock
+a second and keeps the next one.

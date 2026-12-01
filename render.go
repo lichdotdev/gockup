@@ -1,0 +1,150 @@
+package gockup
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"time"
+
+	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"github.com/lichdotdev/gockup/dsl"
+)
+
+// Load parses and validates a mockup file. A parse error leaves the file nil;
+// validation problems still return the file so it can be previewed.
+func (r *Registry) Load(path string) (*dsl.File, []Problem, error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r.LoadSource(string(src), path)
+}
+
+// LoadSource is Load for src not yet written to path; path resolves its imports.
+func (r *Registry) LoadSource(src, path string) (*dsl.File, []Problem, error) {
+	f, err := dsl.ParseAt(src, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, r.Validate(f), nil
+}
+
+// settleTime is how far the clock moves before the frame a render keeps:
+// longer than any enter animation a design system plays.
+const settleTime = time.Second
+
+// RenderPNG draws one frame of the screen offscreen; scale is pixels per dp.
+func (s *Session) RenderPNG(sc *dsl.Screen, scale float32) ([]byte, error) {
+	img, err := s.render(sc, scale)
+	if err != nil {
+		return nil, err
+	}
+	return encodePNG(img)
+}
+
+const (
+	// overviewMaxWidth is where an overview starts a new row of screens, in pixels.
+	overviewMaxWidth = 2400
+	// overviewGap separates the screens of an overview, in pixels.
+	overviewGap = 24
+)
+
+var overviewBg = color.NRGBA{R: 0x80, G: 0x80, B: 0x88, A: 0xff}
+
+// RenderOverview draws the screens side by side in rows, in file order, on one
+// image: a whole flow at a glance for one image's cost.
+func (s *Session) RenderOverview(screens []*dsl.Screen, scale float32) ([]byte, error) {
+	imgs := make([]*image.RGBA, len(screens))
+	for i, sc := range screens {
+		img, err := s.render(sc, scale)
+		if err != nil {
+			return nil, err
+		}
+		imgs[i] = img
+	}
+	sizes := make([]image.Point, len(imgs))
+	for i, img := range imgs {
+		sizes[i] = img.Bounds().Size()
+	}
+	places, size := overviewPlaces(sizes)
+	sheet := image.NewRGBA(image.Rectangle{Max: size})
+	draw.Draw(sheet, sheet.Bounds(), image.NewUniform(overviewBg), image.Point{}, draw.Src)
+	for i, img := range imgs {
+		draw.Draw(sheet, img.Bounds().Add(places[i]), img, image.Point{}, draw.Src)
+	}
+	return encodePNG(sheet)
+}
+
+// overviewPlaces lays boxes out left to right, starting a row where the next
+// would pass overviewMaxWidth; it returns each box's corner and the sheet's size.
+func overviewPlaces(sizes []image.Point) ([]image.Point, image.Point) {
+	places := make([]image.Point, len(sizes))
+	var size, at image.Point
+	rowH := 0
+	for i, b := range sizes {
+		if at.X > 0 && at.X+b.X > overviewMaxWidth {
+			at = image.Pt(0, at.Y+rowH+overviewGap)
+			rowH = 0
+		}
+		places[i] = at
+		size = image.Pt(max(size.X, at.X+b.X), max(size.Y, at.Y+b.Y))
+		rowH = max(rowH, b.Y)
+		at.X += b.X + overviewGap
+	}
+	return places, size
+}
+
+func encodePNG(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
+	w, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		return nil, fmt.Errorf("headless renderer unavailable: %w", err)
+	}
+	defer w.Release()
+	ops := new(op.Ops)
+	// a non-zero Source keeps widgets from drawing themselves as disabled
+	var router input.Router
+	start := time.Now()
+	// the first frame starts enter animations (a dialog growing in); the one
+	// shot is laid out once they have settled
+	frame := func(at time.Duration) {
+		ops.Reset()
+		s.Layout(layout.Context{
+			Source:      router.Source(),
+			Ops:         ops,
+			Now:         start.Add(at),
+			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+			Constraints: layout.Exact(size),
+		}, sc)
+	}
+	frame(0)
+	if s.reg.Settle > 0 {
+		time.Sleep(s.reg.Settle)
+	}
+	frame(settleTime)
+	if err := w.Frame(ops); err != nil {
+		return nil, err
+	}
+	img := image.NewRGBA(image.Rectangle{Max: size})
+	if err := w.Screenshot(img); err != nil {
+		return nil, err
+	}
+	return img, nil
+}

@@ -1,0 +1,114 @@
+// Tab is one cell of the auth tab bar; the active one gets the theme color.
+fragment Tab label="" color="#888888" line="#e0e0e0" {
+  Flex axis=vertical spacing=8 align=stretch {
+    Center { Subtitle2 text=$label color=$color }
+    Box color=$line { Spacer height=2 }
+  }
+}
+
+// AuthScreen is the shell shared by sign in and register: padding, tab bar, then the form.
+fragment AuthScreen signIn="#888888" signInLine="#e0e0e0" register="#888888" registerLine="#e0e0e0" {
+  Inset all=24 {
+    Flex axis=vertical spacing=16 align=stretch {
+      Flex axis=horizontal {
+        Tab label="SIGN IN" color=$signIn line=$signInLine weight=1
+        Tab label="REGISTER" color=$register line=$registerLine weight=1
+      }
+      Spacer height=16
+      Slot
+    }
+  }
+}
+
+fragment ErrorBanner text="" {
+  Box color="#fdecea" radius=8 {
+    Inset all=12 { Body2 text=$text color="#b71c1c" }
+  }
+}
+
+// FieldError is a field followed by its validation message.
+fragment FieldError message="" {
+  Flex axis=vertical spacing=4 align=stretch {
+    Slot
+    Caption text=$message color="#b71c1c"
+  }
+}
+
+fragment SettingRow label="" on=false {
+  Flex axis=horizontal align=center {
+    Body1 text=$label weight=1
+    Switch description=$label on=$on
+  }
+}
+
+screen "Login" width=360 height=640 {
+  AuthScreen signIn="#3f51b5" signInLine="#3f51b5" {
+    H4 text="Welcome back"
+    Body2 text="Sign in to your account to continue" color="#666666"
+    Editor hint="E-mail"
+    Editor hint="Password" password=true
+    Flex axis=horizontal align=center {
+      CheckBox label="Remember me" checked=true weight=1
+      Body2 text="Forgot password?" color="#3f51b5"
+    }
+    Button text="Sign in"
+  }
+}
+
+screen "Register" width=360 height=640 {
+  AuthScreen register="#3f51b5" registerLine="#3f51b5" {
+    H4 text="Create account"
+    Body2 text="It takes less than a minute" color="#666666"
+    Editor hint="Full name"
+    Editor hint="E-mail"
+    Editor hint="Password" password=true
+    Editor hint="Confirm password" password=true
+    CheckBox label="I accept the terms of use"
+    Button text="Create account"
+  }
+}
+
+screen "Login – error" width=360 height=640 {
+  AuthScreen signIn="#3f51b5" signInLine="#3f51b5" {
+    H4 text="Welcome back"
+    ErrorBanner text="Wrong e-mail or password."
+    Editor hint="E-mail" text="ana@example.com"
+    Editor hint="Password" password=true
+    Button text="Sign in"
+  }
+}
+
+screen "Register – error" width=360 height=640 {
+  AuthScreen register="#3f51b5" registerLine="#3f51b5" {
+    H4 text="Create account"
+    ErrorBanner text="Please fix the fields below."
+    Editor hint="Full name" text="Ana Souza"
+    FieldError message="This e-mail is already registered." {
+      Editor hint="E-mail" text="ana@example.com"
+    }
+    FieldError message="At least 8 characters." {
+      Editor hint="Password" text="abc" password=true
+    }
+    FieldError message="Passwords don't match." {
+      Editor hint="Confirm password" text="abd" password=true
+    }
+    CheckBox label="I accept the terms of use" checked=true
+    Button text="Create account"
+  }
+}
+
+screen "Settings" width=360 height=640 {
+  Inset all=24 {
+    Flex axis=vertical spacing=12 align=stretch {
+      H5 text="Settings"
+      Divider
+      SettingRow label="Notifications" on=true
+      SettingRow label="Dark mode"
+      Caption text="Storage used"
+      ProgressBar progress=0.62
+      Caption text="Volume"
+      Slider value=0.3
+      Center { Loader }
+    }
+  }
+}

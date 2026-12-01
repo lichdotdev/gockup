@@ -1,0 +1,431 @@
+// Package dsl parses .gockup mockup files.
+//
+//	fragment Title text="" {
+//	  H4 text=$text
+//	}
+//
+//	screen "Login" width=360 height=640 {
+//	  Flex axis=vertical spacing=8 {
+//	    Title text="Sign in"
+//	    Button text="Continue"
+//	  }
+//	}
+//
+// Fragments are expanded while parsing, so a parsed File only holds
+// screens made of components.
+package dsl
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Kind int
+
+const (
+	String Kind = iota
+	Number
+	Ident
+	// Param is a $name reference to a fragment parameter; none survive expansion.
+	Param
+)
+
+type Value struct {
+	Kind Kind
+	Str  string
+	Num  float64
+}
+
+func (v Value) String() string {
+	switch v.Kind {
+	case String:
+		return strconv.Quote(v.Str)
+	case Number:
+		return strconv.FormatFloat(v.Num, 'g', -1, 64)
+	case Param:
+		return "$" + v.Str
+	}
+	return v.Str
+}
+
+type Prop struct {
+	Name  string
+	Value Value
+	Line  int
+	// File is the imported file the prop was written in; "" for the file being parsed.
+	File string
+}
+
+type Node struct {
+	Type     string
+	Props    []Prop
+	Children []*Node
+	// File is the imported file the node was written in; "" for the file being parsed.
+	File string
+	Line int
+}
+
+func (n *Node) Prop(name string) (Value, bool) {
+	for _, p := range n.Props {
+		if p.Name == name {
+			return p.Value, true
+		}
+	}
+	return Value{}, false
+}
+
+type Screen struct {
+	Name          string
+	Width, Height int
+	// Theme names one of the registry's themes; "" is its default look.
+	Theme string
+	Root  *Node
+	Line  int
+}
+
+type File struct {
+	Screens   []*Screen
+	Fragments []*Fragment
+	// Deps are the files imported, directly or not, so a watcher reloads on their edits too.
+	Deps []string
+}
+
+type Fragment struct {
+	Name string
+	// Params holds every parameter with its default value.
+	Params []Prop
+	Root   *Node
+	Line   int
+	File   string
+}
+
+func (f *File) Screen(name string) *Screen {
+	for _, s := range f.Screens {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+type Error struct {
+	Line int
+	Msg  string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("line %d: %s", e.Line, e.Msg) }
+
+const (
+	defaultWidth  = 360
+	defaultHeight = 640
+)
+
+type tokKind int
+
+const (
+	tEOF tokKind = iota
+	tIdent
+	tString
+	tNumber
+	tLBrace
+	tRBrace
+	tEq
+	tParam
+)
+
+type token struct {
+	kind tokKind
+	text string
+	line int
+}
+
+func lex(src string) ([]token, error) {
+	var toks []token
+	line := 1
+	for i := 0; i < len(src); {
+		c := src[i]
+		switch {
+		case c == '\n':
+			line++
+			i++
+		case c == ' ' || c == '\t' || c == '\r':
+			i++
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+		case c == '{':
+			toks = append(toks, token{tLBrace, "{", line})
+			i++
+		case c == '}':
+			toks = append(toks, token{tRBrace, "}", line})
+			i++
+		case c == '=':
+			toks = append(toks, token{tEq, "=", line})
+			i++
+		case c == '"':
+			j := i + 1
+			for j < len(src) && src[j] != '"' {
+				if src[j] == '\\' {
+					j++
+				}
+				if j < len(src) && src[j] == '\n' {
+					return nil, &Error{line, "unterminated string"}
+				}
+				j++
+			}
+			if j >= len(src) {
+				return nil, &Error{line, "unterminated string"}
+			}
+			s, err := strconv.Unquote(src[i : j+1])
+			if err != nil {
+				return nil, &Error{line, "invalid string: " + err.Error()}
+			}
+			toks = append(toks, token{tString, s, line})
+			i = j + 1
+		case c == '-' || isDigit(c):
+			j := i + 1
+			for j < len(src) && (isDigit(src[j]) || src[j] == '.') {
+				j++
+			}
+			toks = append(toks, token{tNumber, src[i:j], line})
+			i = j
+		case c == '$':
+			j := i + 1
+			for j < len(src) && (isIdentStart(src[j]) || isDigit(src[j]) || src[j] == '-') {
+				j++
+			}
+			if j == i+1 || !isIdentStart(src[i+1]) {
+				return nil, &Error{line, "expected a parameter name after $"}
+			}
+			toks = append(toks, token{tParam, src[i+1 : j], line})
+			i = j
+		case isIdentStart(c):
+			j := i + 1
+			for j < len(src) && (isIdentStart(src[j]) || isDigit(src[j]) || src[j] == '-') {
+				j++
+			}
+			toks = append(toks, token{tIdent, src[i:j], line})
+			i = j
+		default:
+			return nil, &Error{line, fmt.Sprintf("unexpected character %q", c)}
+		}
+	}
+	return append(toks, token{tEOF, "", line}), nil
+}
+
+func isDigit(c byte) bool      { return c >= '0' && c <= '9' }
+func isIdentStart(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+type parser struct {
+	toks []token
+	pos  int
+}
+
+func (p *parser) peek() token  { return p.toks[p.pos] }
+func (p *parser) peek2() token { return p.toks[min(p.pos+1, len(p.toks)-1)] }
+func (p *parser) next() token {
+	t := p.toks[p.pos]
+	if t.kind != tEOF {
+		p.pos++
+	}
+	return t
+}
+
+func (p *parser) expect(k tokKind, what string) (token, error) {
+	t := p.next()
+	if t.kind != k {
+		return t, &Error{t.line, fmt.Sprintf("expected %s, got %q", what, t.text)}
+	}
+	return t, nil
+}
+
+// Parse parses a file that imports nothing; use ParseFile or ParseAt for one that does.
+func Parse(src string) (*File, error) { return ParseAt(src, "") }
+
+type importDecl struct {
+	path string
+	line int
+}
+
+// parseRaw parses one file without resolving its imports or expanding fragments.
+func parseRaw(src string) (*File, []importDecl, error) {
+	toks, err := lex(src)
+	if err != nil {
+		return nil, nil, err
+	}
+	p := &parser{toks: toks}
+	f := &File{}
+	var imports []importDecl
+	for p.peek().kind != tEOF {
+		if t := p.peek(); t.kind == tIdent && t.text == "import" {
+			p.next()
+			path, err := p.expect(tString, "the imported file's path")
+			if err != nil {
+				return nil, nil, err
+			}
+			imports = append(imports, importDecl{path.text, t.line})
+			continue
+		}
+		if t := p.peek(); t.kind == tIdent && t.text == "fragment" {
+			fr, err := p.fragment()
+			if err != nil {
+				return nil, nil, err
+			}
+			f.Fragments = append(f.Fragments, fr)
+			continue
+		}
+		s, err := p.screen()
+		if err != nil {
+			return nil, nil, err
+		}
+		if f.Screen(s.Name) != nil {
+			return nil, nil, &Error{s.Line, fmt.Sprintf("duplicate screen %q", s.Name)}
+		}
+		f.Screens = append(f.Screens, s)
+	}
+	return f, imports, nil
+}
+
+func (p *parser) fragment() (*Fragment, error) {
+	kw := p.next()
+	name, err := p.expect(tIdent, "fragment name")
+	if err != nil {
+		return nil, err
+	}
+	params, err := p.props()
+	if err != nil {
+		return nil, err
+	}
+	for _, pr := range params {
+		if pr.Value.Kind == Param {
+			return nil, &Error{pr.Line, fmt.Sprintf("default of %s cannot reference another parameter", pr.Name)}
+		}
+		if IsUniversal(pr.Name) {
+			return nil, &Error{pr.Line, pr.Name + " is reserved and cannot be a fragment parameter"}
+		}
+	}
+	children, err := p.block()
+	if err != nil {
+		return nil, err
+	}
+	if len(children) != 1 {
+		return nil, &Error{kw.line, fmt.Sprintf("fragment %s must have exactly one root node, got %d", name.text, len(children))}
+	}
+	return &Fragment{Name: name.text, Params: params, Root: children[0], Line: kw.line}, nil
+}
+
+func (p *parser) screen() (*Screen, error) {
+	kw, err := p.expect(tIdent, `"screen"`)
+	if err != nil {
+		return nil, err
+	}
+	if kw.text != "screen" {
+		return nil, &Error{kw.line, fmt.Sprintf(`expected "screen", got %q`, kw.text)}
+	}
+	name, err := p.expect(tString, "screen name string")
+	if err != nil {
+		return nil, err
+	}
+	props, err := p.props()
+	if err != nil {
+		return nil, err
+	}
+	s := &Screen{Name: name.text, Width: defaultWidth, Height: defaultHeight, Line: kw.line}
+	for _, pr := range props {
+		if pr.Name == "theme" {
+			if pr.Value.Kind != Ident && pr.Value.Kind != String {
+				return nil, &Error{pr.Line, "theme must be a name"}
+			}
+			s.Theme = pr.Value.Str
+			continue
+		}
+		if pr.Value.Kind != Number || pr.Value.Num <= 0 {
+			return nil, &Error{pr.Line, pr.Name + " must be a positive number"}
+		}
+		switch pr.Name {
+		case "width":
+			s.Width = int(pr.Value.Num)
+		case "height":
+			s.Height = int(pr.Value.Num)
+		default:
+			return nil, &Error{pr.Line, fmt.Sprintf("unknown screen property %q", pr.Name)}
+		}
+	}
+	children, err := p.block()
+	if err != nil {
+		return nil, err
+	}
+	if len(children) != 1 {
+		return nil, &Error{kw.line, fmt.Sprintf("screen %q must have exactly one root node, got %d", s.Name, len(children))}
+	}
+	s.Root = children[0]
+	return s, nil
+}
+
+func (p *parser) block() ([]*Node, error) {
+	if _, err := p.expect(tLBrace, "{"); err != nil {
+		return nil, err
+	}
+	var nodes []*Node
+	for p.peek().kind != tRBrace {
+		n, err := p.node()
+		if err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, n)
+	}
+	p.next()
+	return nodes, nil
+}
+
+func (p *parser) node() (*Node, error) {
+	t, err := p.expect(tIdent, "component name")
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{Type: t.text, Line: t.line}
+	if n.Props, err = p.props(); err != nil {
+		return nil, err
+	}
+	if p.peek().kind == tLBrace {
+		if n.Children, err = p.block(); err != nil {
+			return nil, err
+		}
+	}
+	return n, nil
+}
+
+// props reads `name=value` pairs; an identifier not followed by `=` starts the next node.
+func (p *parser) props() ([]Prop, error) {
+	var props []Prop
+	for p.peek().kind == tIdent && p.peek2().kind == tEq {
+		name := p.next()
+		p.next()
+		t := p.next()
+		var v Value
+		switch t.kind {
+		case tString:
+			v = Value{Kind: String, Str: t.text}
+		case tIdent:
+			v = Value{Kind: Ident, Str: t.text}
+		case tParam:
+			v = Value{Kind: Param, Str: t.text}
+		case tNumber:
+			f, err := strconv.ParseFloat(t.text, 64)
+			if err != nil {
+				return nil, &Error{t.line, fmt.Sprintf("invalid number %q", t.text)}
+			}
+			v = Value{Kind: Number, Num: f}
+		default:
+			return nil, &Error{t.line, fmt.Sprintf("expected value for %s, got %q", name.text, t.text)}
+		}
+		for _, existing := range props {
+			if existing.Name == name.text {
+				return nil, &Error{name.line, fmt.Sprintf("duplicate property %q", name.text)}
+			}
+		}
+		props = append(props, Prop{Name: name.text, Value: v, Line: name.line})
+	}
+	return props, nil
+}
