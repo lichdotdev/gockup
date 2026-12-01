@@ -718,3 +718,36 @@ func TestRenameFieldTakesTheNewNameOnEnter(t *testing.T) {
 		t.Errorf("Esc: actions %v", got)
 	}
 }
+
+func TestAppRenameProject(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateProject("Taken"); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("title")
+	if a.renaming != "" {
+		t.Error("a single click on the title renames")
+	}
+	a.act("title")
+	if ui := a.projectScreen(); a.renaming != "project:P" || !strings.Contains(ui, `RenameTitle name="P" key="project:P"`) {
+		t.Errorf("double click on the title: renaming %q\n%s", a.renaming, ui)
+	}
+	a.act("rename-to:project:P" + groupSep + "Taken")
+	if a.project != "P" || a.status == "" {
+		t.Errorf("onto a taken name: project %q, status %q", a.project, a.status)
+	}
+	a.act("rename-to:project:P" + groupSep + "Shop")
+	ps, _ := db.Projects()
+	var names []string
+	for _, p := range ps {
+		names = append(names, p.Name)
+	}
+	if a.project != "Shop" || !slices.Contains(names, "Shop") || slices.Contains(names, "P") {
+		t.Errorf("after rename: open %q, projects %v, status %q", a.project, names, a.status)
+	}
+}

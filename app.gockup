@@ -192,6 +192,15 @@ fragment RenameRow name="" icon="screen.svg" iconColor="#5ea8ff" indent=10 key="
   }
 }
 
+// the project's name being renamed, a field in its place in the sidebar
+fragment RenameTitle name="" key="" submit="" {
+  Box color="#0f0f12" radius=8 border=1 borderColor="#9b8cff" {
+    Inset top=4 bottom=4 left=6 right=8 {
+      Field text=$name key=$key submit=$submit size=20
+    }
+  }
+}
+
 // a screen in the grid: its preview and its name, the selected one outlined
 fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
   Flex axis=vertical spacing=5 weight=1 goto=$open {

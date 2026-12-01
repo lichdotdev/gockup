@@ -85,7 +85,7 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - Renaming happens in the row itself: from the menu's Rename or a double click on the name, the row turns
   into a field of its size with the name selected. Enter keeps the new name, Esc or a click elsewhere
   drops it. A screen's gotos, a fragment's calls and an image's srcs follow the new name, in one change
-  for Ctrl+Z.
+  for Ctrl+Z. A double click on the project's name over the tabs renames the project the same way.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 
 ## Board
@@ -116,7 +116,8 @@ a model lays it out on purpose with `list_places` and `place_screens`.
   (a tab, a panel) below it.
 - Columns keep twice the frames' gap apart (256dp for 1280 wide screens), rows a fifth of the height
   (160dp for 800 tall), so steps read apart from states and every title fits.
-- Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened.
+- Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened: screens, components,
+  places and images, a deleted image's bytes included while the history still holds it.
 
 ## What the model changes
 

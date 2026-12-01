@@ -316,7 +316,8 @@ func (a *studio) registry(th *material.Theme) *Registry {
 	ui.Register("Field", Component{
 		Doc: "a one line text field holding text, focused with it all selected; Enter does submit with the text " +
 			"appended, Esc or a click elsewhere does rename-cancel; key tells one field from the next",
-		Props: []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}, {Name: "submit", Type: String}},
+		Props: []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}, {Name: "submit", Type: String},
+			{Name: "size", Type: Number, Default: 13, Doc: "sp"}},
 		Layout: func(c *Ctx) layout.Dimensions {
 			return layoutField(c, th)
 		},
@@ -480,7 +481,7 @@ func layoutField(c *Ctx, th *material.Theme) layout.Dimensions {
 	}
 	st.focused = focused
 	e := material.Editor(th, &st.ed, "")
-	e.TextSize, e.Color, e.SelectionColor = 13, textColor, color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
+	e.TextSize, e.Color, e.SelectionColor = unit.Sp(c.Number("size")), textColor, color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
 	e.Font.Typeface = "sans-serif"
 	return e.Layout(gtx)
 }
@@ -596,11 +597,24 @@ func (a *studio) act(action string) {
 		a.renaming, a.menu = arg, ""
 	case "rename-cancel":
 		a.renaming = ""
+	case "title":
+		// a double click on the project's name renames it
+		if a.lastSel == "title" && time.Since(a.lastSelAt) < doubleClick {
+			a.renaming, a.lastSel = "project:"+a.project, ""
+			break
+		}
+		a.lastSel, a.lastSelAt = "title", time.Now()
 	case "rename-to":
 		ref, name, _ := strings.Cut(arg, groupSep)
 		kind, old, _ := strings.Cut(ref, ":")
 		a.renaming = ""
-		err = a.renameItem(dsl.DeclKind(kind), old, name)
+		if kind != "project" {
+			err = a.renameItem(dsl.DeclKind(kind), old, name)
+		} else if name != "" && name != old {
+			if err = a.db.RenameProject(old, name); err == nil {
+				a.project = name
+			}
+		}
 	case "ctx":
 		// a right click only opens the row's menu: the selection, the board
 		// and the page stay as they are
@@ -1111,7 +1125,11 @@ func (a *studio) projectScreen() string {
 	var b strings.Builder
 	b.WriteString(`screen "project" { Overlay align=sw {` + "\nOverlay align=se {\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
 	b.WriteString("Sidebar {\nBackLink\n")
-	fmt.Fprintf(&b, "Inset top=10 left=6 { Text text=%q size=20 bold=true }\n", a.project)
+	if ref := "project:" + a.project; a.renaming == ref {
+		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
+	} else {
+		fmt.Fprintf(&b, "Inset top=10 left=6 { Text text=%q size=20 bold=true goto=\"title\" }\n", a.project)
+	}
 	a.sidebarTree(&b, broken)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", sidebarSpan)
