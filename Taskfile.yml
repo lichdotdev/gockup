@@ -1,0 +1,40 @@
+version: '3'
+
+vars:
+  # the dev build keeps its own database, away from the one in the user config dir
+  DEV_DB: '{{.ROOT_DIR}}/.dev/gockup.db'
+  CMD: ./cmd/gockup-material
+
+tasks:
+  dev:
+    desc: Projects window on the dev database
+    cmds:
+      - go run {{.CMD}} app -db {{.DEV_DB}}
+
+  dev:mcp:
+    desc: MCP server on the dev database (claude mcp add gockup-dev -- task -d <repo> dev:mcp)
+    # stdout is the MCP channel: nothing but the server may write to it
+    silent: true
+    cmds:
+      - go run {{.CMD}} mcp -db {{.DEV_DB}}
+
+  dev:seed:
+    desc: Import the examples into the dev database
+    cmds:
+      - go run {{.CMD}} import examples/login.gockup -db {{.DEV_DB}}
+
+  dev:reset:
+    desc: Delete the dev database
+    cmds:
+      - rm -rf {{.ROOT_DIR}}/.dev
+
+  test:
+    desc: Vet and test everything
+    cmds:
+      - go vet ./...
+      - go test ./...
+
+  build:
+    desc: Build the material binary into bin/
+    cmds:
+      - go build -o bin/gockup-material {{.CMD}}
