@@ -32,6 +32,8 @@ const (
 	flashlightRange = 150
 	// frameTitle is the gap, in dp, between a frame's title and its screen.
 	frameTitle = 8
+	// frameRadius rounds a frame's corners, in the screen's dp, so it scales with the zoom.
+	frameRadius = 12
 	// dotRadius and dotGrow, the extra radius of a fully lit dot, are in dp.
 	dotRadius, dotGrow = 1.1, 0.5
 	// dragSlop is how far, in dp, a press moves before it drags, so a click
@@ -450,6 +452,9 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: at.Round().Sub(image.Pt(0, titleH)), Max: end}})
 		layoutFrameTitle(gtx, th, sc.Name, at)
 
+		r := image.Rectangle{Min: at.Round(), Max: end}
+		radius := int(frameRadius * px * b.zoom)
+		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
 		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
 			k := px * b.zoom / snap.key.scale
 			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops)
@@ -465,10 +470,11 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			cl.Pop()
 			st.Pop()
 		}
+		rounded.Pop()
 		if sc.Name == selected {
-			w := float32(gtx.Dp(2))
-			r := image.Rectangle{Min: at.Round(), Max: end}
-			paint.FillShape(gtx.Ops, accent, clip.Stroke{Path: clip.Rect(r.Inset(-int(w) / 2)).Path(), Width: w}.Op())
+			w := gtx.Dp(2)
+			outline := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
+			paint.FillShape(gtx.Ops, accent, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
 	}
 	switch {
