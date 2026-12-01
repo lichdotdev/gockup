@@ -91,6 +91,20 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   A page is laid out from where its frames start.
 - Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
   and shortcuts in a tooltip.
+
+### Journey layout
+
+A board reads as the user's journey, left to right. Tidy up approximates it from the gotos and the names;
+a model lays it out on purpose with `list_places` and `place_screens`.
+
+- **Columns are steps.** A screen sits left of the screens it leads to, one column per step.
+- **The top row is the main path**, the journey the user takes most (Home → Project → a group).
+- **Under a screen, its states**: the same screen looking otherwise, with no click to get there (the
+  pointer's flashlight, a change by the model, loading, an error).
+- **In the next column, its destinations**: where a click on it leads, the main one on top, side branches
+  (a tab, a panel) below it.
+- Columns keep twice the frames' gap apart (256dp for 1280 wide screens), rows a fifth of the height
+  (160dp for 800 tall), so steps read apart from states and every title fits.
 - Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened.
 
 ## What the model changes
