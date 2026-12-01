@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/png"
 	"os"
+	"sync"
 	"time"
 
 	"gioui.org/gpu/headless"
@@ -130,8 +131,18 @@ func encodePNG(img image.Image) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// renderMu keeps the off-screen renders one at a time: EGL crashed making two
+// GPU contexts at once (a board snapshot and render_screen, say).
+var renderMu sync.Mutex
+
 func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+	renderMu.Lock()
+	defer renderMu.Unlock()
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
+	if size.X <= 0 || size.Y <= 0 {
+		// the GPU panics on an empty framebuffer
+		return nil, fmt.Errorf("screen %q at scale %g has no pixels to render", sc.Name, scale)
+	}
 	w, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		return nil, fmt.Errorf("headless renderer unavailable: %w", err)
