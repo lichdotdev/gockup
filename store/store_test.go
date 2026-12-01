@@ -480,3 +480,55 @@ func TestArrange(t *testing.T) {
 		t.Errorf("after undo: %q", got)
 	}
 }
+
+func TestRename(t *testing.T) {
+	db := open(t)
+	decls := []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Image src="a.svg" }`, Group: "G"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Box goto="A" }`},
+	}
+	if err := db.Replace("P", decls, map[string][]byte{"a.svg": []byte("<svg/>")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Place("P", "A", 7, 7); err != nil {
+		t.Fatal(err)
+	}
+	next := []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "Start", Text: `screen "Start" { Image src="a.svg" }`, Group: "G"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Box goto="Start" }`},
+	}
+	if err := db.Rename("P", dsl.ScreenDecl, "A", "Start", next); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "Start(G) B @7,7" {
+		t.Errorf("after rename: %q", got)
+	}
+	if d, _ := db.Decls("P"); d[1].Text != `screen "B" { Box goto="Start" }` {
+		t.Errorf("B = %q", d[1].Text)
+	}
+	if err := db.Rename("P", dsl.ScreenDecl, "B", "Start", next); err == nil {
+		t.Error("renamed B onto Start")
+	}
+	if err := db.Rename("P", "asset", "a.svg", "b.svg", nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); a["b.svg"] == nil || a["a.svg"] != nil {
+		t.Errorf("assets = %v", a)
+	}
+	if err := db.Rename("P", "asset", "b.svg", "b.txt", nil); err == nil {
+		t.Error("renamed an asset to a .txt")
+	}
+	// one change, one undo each, the asset's name included
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); a["a.svg"] == nil || a["b.svg"] != nil {
+		t.Errorf("undo of the asset's rename: %v", a)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A(G) B @7,7" {
+		t.Errorf("after two undos: %q", got)
+	}
+}

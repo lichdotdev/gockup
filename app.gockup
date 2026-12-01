@@ -178,6 +178,20 @@ fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#8a8
   }
 }
 
+// a row being renamed: the row itself turns into the field, same place and height,
+// the name selected; Enter keeps it, Esc goes back
+fragment RenameRow name="" icon="screen.svg" iconColor="#5ea8ff" indent=10 key="" submit="" {
+  Box color="#0f0f12" radius=8 border=1 borderColor="#9b8cff" {
+    Inset top=6 bottom=6 left=$indent right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Image src=$icon width=13 color=$iconColor
+        Field text=$name key=$key submit=$submit weight=1
+        Text text="↵" size=12 color="#5c5c66"
+      }
+    }
+  }
+}
+
 // a screen in the grid: its preview and its name, the selected one outlined
 fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
   Flex axis=vertical spacing=5 weight=1 goto=$open {

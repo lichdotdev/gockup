@@ -442,6 +442,9 @@ func insertDecls(tx *sql.Tx, id int64, decls []dsl.Decl) error {
 type projectState struct {
 	Decls  []dsl.Decl
 	Places map[string][2]float32
+	// Assets names the assets by their row, which a rename keeps: Undo puts
+	// the names back without a copy of the bytes. nil in states saved before.
+	Assets map[string]int64 `json:",omitempty"`
 }
 
 func state(q querier, id int64) (string, error) {
@@ -451,6 +454,9 @@ func state(q querier, id int64) (string, error) {
 		return "", err
 	}
 	if st.Places, err = places(q, id); err != nil {
+		return "", err
+	}
+	if st.Assets, err = assetRows(q, id); err != nil {
 		return "", err
 	}
 	b, err := json.Marshal(st)
@@ -545,6 +551,11 @@ func (d *DB) travel(project string, since time.Time, from, to stack) error {
 	}
 	if err := insertDecls(tx, id, st.Decls); err != nil {
 		return err
+	}
+	if st.Assets != nil {
+		if err := restoreAssets(tx, id, st.Assets); err != nil {
+			return err
+		}
 	}
 	for name, p := range st.Places {
 		if _, err := tx.Exec("UPDATE screens SET x = ?, y = ? WHERE project_id = ? AND name = ?", p[0], p[1], id, name); err != nil {
@@ -660,6 +671,91 @@ func (d *DB) Arrange(project string, places map[string][2]float32) error {
 		}
 		return nil
 	})
+}
+
+// AssetKind is an asset to Rename; assets are not declarations.
+const AssetKind dsl.DeclKind = "asset"
+
+// Rename renames an item of kind (an asset with AssetKind) and writes next's
+// sources over the items using it, one change for Undo.
+func (d *DB) Rename(project string, kind dsl.DeclKind, old, name string, next []dsl.Decl) error {
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		var res sql.Result
+		var err error
+		if kind == AssetKind {
+			if err := checkAsset(name, nil); err != nil {
+				return err
+			}
+			res, err = tx.Exec("UPDATE assets SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", name, id, old)
+		} else {
+			table, terr := table(kind)
+			if terr != nil {
+				return terr
+			}
+			res, err = tx.Exec("UPDATE "+table+" SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", name, id, old)
+		}
+		if isUnique(err) {
+			return fmt.Errorf("%q already exists", name)
+		}
+		if err := affected(res, err, string(kind)+" "+old); err != nil {
+			return err
+		}
+		for _, dc := range next {
+			table, err := table(dc.Kind)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE "+table+" SET source = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ? AND source <> ?",
+				dc.Text, id, dc.Name, dc.Text); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func assetRows(q querier, id int64) (map[string]int64, error) {
+	rows, err := q.Query("SELECT name, id FROM assets WHERE project_id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string]int64{}
+	for rows.Next() {
+		var name string
+		var row int64
+		if err := rows.Scan(&name, &row); err != nil {
+			return nil, err
+		}
+		m[name] = row
+	}
+	return m, rows.Err()
+}
+
+// restoreAssets puts saved's names back on the asset rows and drops the rows
+// saved had not; a row deleted since is gone with its bytes.
+func restoreAssets(tx *sql.Tx, id int64, saved map[string]int64) error {
+	cur, err := assetRows(tx, id)
+	if err != nil {
+		return err
+	}
+	keep := map[int64]bool{}
+	for _, row := range saved {
+		keep[row] = true
+	}
+	for _, row := range cur {
+		if !keep[row] {
+			if _, err := tx.Exec("DELETE FROM assets WHERE id = ?", row); err != nil {
+				return err
+			}
+		}
+	}
+	for name, row := range saved {
+		if _, err := tx.Exec("UPDATE assets SET name = ? WHERE id = ? AND name <> ?", name, row, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Assets returns the project's assets by name.

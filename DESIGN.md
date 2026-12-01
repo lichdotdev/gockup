@@ -82,6 +82,10 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   row's menu). Delete asks for a second click with the menu still open. A right click never follows a
   goto and only opens the menu: the selection, the board and the page stay as they are; the row it was
   on gets a quiet fill while its menu is open.
+- Renaming happens in the row itself: from the menu's Rename or a double click on the name, the row turns
+  into a field of its size with the name selected. Enter keeps the new name, Esc or a click elsewhere
+  drops it. A screen's gotos, a fragment's calls and an image's srcs follow the new name, in one change
+  for Ctrl+Z.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 
 ## Board

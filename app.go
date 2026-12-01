@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"gioui.org/app"
 	"gioui.org/f32"
@@ -29,6 +30,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"golang.org/x/image/font/gofont/gomono"
@@ -152,7 +154,7 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 var tileColors = []string{"#9b8cff", "#4cc9b0", "#f5b14c", "#ff7aa8", "#5ea8ff"}
 
 // assetKind selects an asset in the sidebar; assets are not declarations.
-const assetKind dsl.DeclKind = "asset"
+const assetKind = store.AssetKind
 
 // homeColumns is how many project cards a row of the home grid holds.
 const homeColumns = 3
@@ -186,6 +188,11 @@ type studio struct {
 	// Figma page does; "" is the screens in no group.
 	paged bool
 	page  string
+	// renaming is the row whose name is a field, kind:name; lastSel and
+	// lastSelAt, the last click on a row, tell a double click.
+	renaming  string
+	lastSel   string
+	lastSelAt time.Time
 	// grid shows the pages as previews instead of a list.
 	grid bool
 	// opened is when the project was opened here, as far back as Ctrl+Z goes.
@@ -306,6 +313,14 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		},
 		Layout: a.layoutPopover,
 	})
+	ui.Register("Field", Component{
+		Doc: "a one line text field holding text, focused with it all selected; Enter does submit with the text " +
+			"appended, Esc or a click elsewhere does rename-cancel; key tells one field from the next",
+		Props: []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}, {Name: "submit", Type: String}},
+		Layout: func(c *Ctx) layout.Dimensions {
+			return layoutField(c, th)
+		},
+	})
 	ui.Register("Surface", Component{
 		Doc:      "its children, taking the pointer over them from what is under (the board's flashlight); their own buttons still get it",
 		Children: true,
@@ -424,6 +439,52 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	return dims
 }
 
+type fieldState struct {
+	ed      widget.Editor
+	key     string
+	focused bool
+}
+
+func layoutField(c *Ctx, th *material.Theme) layout.Dimensions {
+	gtx, st := c.Gtx, State[fieldState](c, nil)
+	if st.key != c.String("key") {
+		text := c.String("text")
+		st.key, st.focused = c.String("key"), false
+		st.ed.SingleLine, st.ed.Submit = true, true
+		st.ed.SetText(text)
+		st.ed.SetCaret(utf8.RuneCountInString(text), 0)
+		gtx.Execute(key.FocusCmd{Tag: &st.ed})
+	}
+	for {
+		ev, ok := st.ed.Update(gtx)
+		if !ok {
+			break
+		}
+		if e, ok := ev.(widget.SubmitEvent); ok {
+			c.sess.Goto(c.String("submit") + strings.TrimSpace(e.Text))
+		}
+	}
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: &st.ed, Name: key.NameEscape})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			c.sess.Goto("rename-cancel")
+		}
+	}
+	// a click elsewhere takes the focus: the rename is dropped, as Esc does
+	focused := gtx.Focused(&st.ed)
+	if st.focused && !focused {
+		c.sess.Goto("rename-cancel")
+	}
+	st.focused = focused
+	e := material.Editor(th, &st.ed, "")
+	e.TextSize, e.Color, e.SelectionColor = 13, textColor, color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
+	e.Font.Typeface = "sans-serif"
+	return e.Layout(gtx)
+}
+
 // surfaceTag is a Surface's handler: it filters nothing, its area only stops
 // the pointer from reaching what is under it.
 type surfaceTag struct{}
@@ -531,6 +592,15 @@ func (a *studio) act(action string) {
 		}
 	case "menu-close":
 		a.menu = ""
+	case "rename":
+		a.renaming, a.menu = arg, ""
+	case "rename-cancel":
+		a.renaming = ""
+	case "rename-to":
+		ref, name, _ := strings.Cut(arg, groupSep)
+		kind, old, _ := strings.Cut(ref, ":")
+		a.renaming = ""
+		err = a.renameItem(dsl.DeclKind(kind), old, name)
 	case "ctx":
 		// a right click only opens the row's menu: the selection, the board
 		// and the page stay as they are
@@ -576,6 +646,12 @@ func (a *studio) act(action string) {
 			err = a.db.DeleteProject(arg)
 		}
 	case "sel":
+		// a second click on a row soon after the first renames it, as Figma does
+		if a.lastSel == arg && time.Since(a.lastSelAt) < doubleClick {
+			a.renaming, a.lastSel = arg, ""
+			break
+		}
+		a.lastSel, a.lastSelAt = arg, time.Now()
 		kind, name, _ := strings.Cut(arg, ":")
 		if a.selKind != dsl.DeclKind(kind) || a.selName != name {
 			a.menu = ""
@@ -693,6 +769,47 @@ func (a *studio) watch() {
 			a.invalidate()
 		}
 	}
+}
+
+// doubleClick is how close two clicks on a row are to rename it.
+const doubleClick = 400 * time.Millisecond
+
+// renameItem renames an item and everything pointing at it: gotos for a
+// screen, calls for a fragment, Image srcs for an asset; refused when the
+// project would stop being valid.
+func (a *studio) renameItem(kind dsl.DeclKind, old, name string) error {
+	if name == old || name == "" {
+		return nil
+	}
+	assets := a.assets
+	var next []dsl.Decl
+	var err error
+	switch kind {
+	case dsl.ScreenDecl:
+		next, err = dsl.RenameScreen(a.decls, old, name)
+	case dsl.FragmentDecl:
+		next, err = dsl.RenameFragment(a.decls, old, name)
+	case assetKind:
+		next, err = dsl.RenameAsset(a.decls, old, name)
+		assets = maps.Clone(a.assets)
+		assets[name] = assets[old]
+		delete(assets, old)
+	default:
+		return fmt.Errorf("cannot rename a %s", kind)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := a.reg.checkDecls(next, assets); err != nil {
+		return fmt.Errorf("not renamed: %w", err)
+	}
+	if err := a.db.Rename(a.project, kind, old, name, next); err != nil {
+		return err
+	}
+	if a.selKind == kind && a.selName == old {
+		a.selName = name
+	}
+	return nil
 }
 
 // toastFor is how long the toast stays after the model's last change.
@@ -1277,6 +1394,10 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	if a.marked[dsl.Decl{Kind: kind, Name: name}.Label()] {
 		dot = okColor
 	}
+	if a.renaming == ref {
+		fmt.Fprintf(b, "RenameRow name=%q icon=%q iconColor=%q indent=%d key=%q submit=%q\n", name, icon, iconColor, indent, ref, "rename-to:"+ref+groupSep)
+		return
+	}
 	open := a.menu == ref
 	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, menuBeside, "ctx:"+ref)
 	defer b.WriteString("}\n")
@@ -1308,6 +1429,7 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		return
 	}
 	b.WriteString("ContextMenu {\n")
+	fmt.Fprintf(b, "MenuItem text=\"Rename\" icon=\"edit.svg\" open=%q\n", "rename:"+ref)
 	if kind != assetKind {
 		current := items[index(name)].Group
 		for _, g := range groups {
@@ -1361,6 +1483,8 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == key.NameEscape && a.renaming != "":
+			a.act("rename-cancel")
 		case e.Name == key.NameEscape:
 			if a.menu != "" {
 				a.act("menu-close")

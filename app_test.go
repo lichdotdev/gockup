@@ -14,6 +14,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
@@ -625,5 +626,95 @@ func TestRightClickDoesNotMoveTheBoard(t *testing.T) {
 	}
 	if a.selName != "A" || a.menu != "screen:B" {
 		t.Errorf("right click on B: selected %s, menu %q; the selection stays on A", a.selName, a.menu)
+	}
+}
+
+func TestAppRename(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.FragmentDecl, Name: "Back", Text: `fragment Back to="A" { Box goto=$to }`},
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Text text="A" }`, Group: "G"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Back }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry()
+	r.Register("Text", Component{Props: []Prop{{Name: "text", Type: String}}, Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{} }})
+	a := newStudio(r, db, func() {})
+	a.act("open:P")
+	a.act("sel:screen:A")
+	a.act("menu:screen:A")
+	if !strings.Contains(a.projectScreen(), `MenuItem text="Rename" icon="edit.svg" open="rename:screen:A"`) {
+		t.Error("the menu offers no Rename")
+	}
+	a.act("rename:screen:A")
+	if ui := a.projectScreen(); !strings.Contains(ui, `RenameRow name="A"`) || a.menu != "" {
+		t.Errorf("renaming A, menu %q:\n%s", a.menu, ui)
+	}
+	a.act("rename-to:screen:A" + groupSep + "Start")
+	d, _ := db.Decls("P")
+	if d[0].Text != `fragment Back to="Start" { Box goto=$to }` || d[1].Name != "Start" || d[1].Text != `screen "Start" { Text text="A" }` || d[1].Group != "G" {
+		t.Errorf("after rename: %v, status %q", d, a.status)
+	}
+	if a.selName != "Start" || a.renaming != "" {
+		t.Errorf("selected %q, renaming %q", a.selName, a.renaming)
+	}
+	// a name the DSL cannot take leaves everything as it was
+	a.act("rename:fragment:Back")
+	a.act("rename-to:fragment:Back" + groupSep + "go back")
+	if d2, _ := db.Decls("P"); d2[0].Name != "Back" || a.status == "" {
+		t.Errorf("bad fragment name: %v, status %q", d2[0], a.status)
+	}
+	// a double click on a row's name renames it, a single click selects
+	a.act("sel:screen:B")
+	if a.renaming != "" {
+		t.Error("a single click renames")
+	}
+	a.act("sel:screen:B")
+	if a.renaming != "screen:B" {
+		t.Error("a double click does not rename")
+	}
+	a.act("rename-cancel")
+	if a.renaming != "" {
+		t.Error("cancel left the field open")
+	}
+	// one Ctrl+Z takes the rename back
+	a.act("undo")
+	if d, _ := db.Decls("P"); d[1].Name != "A" || d[0].Text != `fragment Back to="A" { Box goto=$to }` {
+		t.Errorf("after undo: %v", d)
+	}
+}
+
+func TestRenameFieldTakesTheNewNameOnEnter(t *testing.T) {
+	a := newStudio(NewRegistry(), testDB(t), func() {})
+	root, err := dsl.Parse(appLibrary + "\n" + `screen "S" { RenameRow name="Login" key="screen:Login" submit="rename-to:screen:Login/" }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(a.ui)
+	s.SetAssets(appIcons())
+	var got []string
+	s.Goto = func(action string) { got = append(got, action) }
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		s.Layout(layout.Context{Ops: ops, Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(300, 60))}, root.Screens[len(root.Screens)-1])
+		router.Frame(ops)
+	}
+	frame()
+	frame()
+	// the name starts selected; the window sends what is typed over the selection
+	router.Queue(key.EditEvent{Range: key.Range{Start: 0, End: len("Login")}, Text: "Sign in"})
+	frame()
+	router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
+	frame()
+	if !slices.Equal(got, []string{"rename-to:screen:Login/Sign in"}) {
+		t.Errorf("Enter: actions %v", got)
+	}
+	got = nil
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	frame()
+	if !slices.Equal(got, []string{"rename-cancel"}) {
+		t.Errorf("Esc: actions %v", got)
 	}
 }
