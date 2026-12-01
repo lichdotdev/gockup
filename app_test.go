@@ -444,3 +444,110 @@ func TestAppTidyUp(t *testing.T) {
 		t.Errorf("tidy up of G1: %v", places)
 	}
 }
+
+func TestAppContextMenu(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`, Group: "G"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("sel:screen:A")
+	a.act("menu:screen:A")
+	ui := a.projectScreen()
+	for _, want := range []string{"Popover open=true", "ContextMenu {", `MenuItem text="New group"`, `MenuItem text="Remove from group"`, `MenuItem text="Delete"`} {
+		if !strings.Contains(ui, want) {
+			t.Errorf("open menu has no %s:\n%s", want, ui)
+		}
+	}
+	if strings.Contains(ui, "MenuAction") {
+		t.Error("the menu still opens as rows under the row")
+	}
+	// the first click on Delete asks again, the menu stays
+	a.act("del:screen:A")
+	if a.menu != "screen:A" || !strings.Contains(a.projectScreen(), `MenuItem text="Click again to delete"`) {
+		t.Errorf("after one click on Delete: menu %q", a.menu)
+	}
+	a.act("menu-close")
+	if a.menu != "" || strings.Contains(a.projectScreen(), "Popover open=true") {
+		t.Error("menu-close left the menu open")
+	}
+	// a right click on another row selects it and opens its menu
+	a.act("ctx:screen:B")
+	if a.selName != "B" || a.menu != "screen:B" {
+		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)
+	}
+	// Esc closes it
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		a.uiSess.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(1200, 800))}, a.view)
+		router.Frame(ops)
+	}
+	frame()
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	frame()
+	if a.menu != "" {
+		t.Error("Esc left the menu open")
+	}
+	check := a.ui.Validate(&dsl.File{Screens: []*dsl.Screen{a.view}})
+	for _, p := range check {
+		if !strings.Contains(p.Msg, "goto") {
+			t.Errorf("app UI problem: %s", p)
+		}
+	}
+}
+
+func TestPopoverOpensBesideItsAnchor(t *testing.T) {
+	a := newStudio(NewRegistry(), testDB(t), func() {})
+	f, err := dsl.Parse(`screen "S" { Inset left=10 top=50 {
+		Popover open=true dx=200 menu="ctx:screen:Z" {
+			Sized width=100 height=20 { Spacer }
+			Box goto="item" { Sized width=80 height=20 { Spacer } }
+		}
+	} }
+	screen "Closed" { Inset left=10 top=50 {
+		Popover dx=200 menu="ctx:screen:Z" { Sized width=100 height=20 { Spacer } }
+	} }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(a.ui)
+	var got string
+	s.Goto = func(target string) { got = target }
+	sc := f.Screens[0]
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		s.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(600, 400))}, sc)
+		router.Frame(ops)
+	}
+	click := func(at f32.Point, b pointer.Buttons) {
+		router.Queue(
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: b, Position: at},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at},
+		)
+		frame()
+		frame()
+	}
+	frame()
+	// the menu sits dx beside the anchor, level with it
+	click(f32.Pt(250, 60), pointer.ButtonPrimary)
+	if got != "item" {
+		t.Errorf("click on the menu's item: goto %q", got)
+	}
+	a.menu = "screen:Z"
+	click(f32.Pt(500, 350), pointer.ButtonPrimary)
+	if a.menu != "" {
+		t.Error("a click outside left the menu open")
+	}
+	sc = f.Screens[1]
+	frame()
+	click(f32.Pt(30, 60), pointer.ButtonSecondary)
+	if a.menu != "screen:Z" {
+		t.Errorf("right click on the anchor: menu %q", a.menu)
+	}
+}

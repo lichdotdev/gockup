@@ -62,6 +62,11 @@ var textColor = color.NRGBA{R: 0xec, G: 0xec, B: 0xf0, A: 0xff}
 // 270 wide and 10 off the window's edge, 10 more before anything beside it.
 const sidebarSpan = 290
 
+// menuBeside is how far a row's context menu opens from the row's left edge,
+// in dp: the row starts 24 in (app.gockup's Sidebar: 10 around its card, 14
+// inside it) and the menu 8 past the card's right edge, at 280.
+const menuBeside = 280 + 8 - 24
+
 // topSpan is the board's height, in dp, under the top bar's pills.
 const topSpan = 56
 
@@ -293,6 +298,23 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			return layoutTip(c, th)
 		},
 	})
+	ui.Register("Popover", Component{
+		Doc: "its first child, and the others floating dx beside it over everything while open, as a context menu; " +
+			"a right click on the first child does menu, a click outside the open one closes it",
+		Children: true,
+		Props: []Prop{
+			{Name: "open", Type: Bool, Default: false},
+			{Name: "dx", Type: Number, Default: 0, Doc: "dp from the first child's left edge to the menu's"},
+			{Name: "menu", Type: String, Doc: "the action of a right click on the first child"},
+		},
+		Layout: a.layoutPopover,
+	})
+	ui.Register("HoverBox", Component{
+		Doc:      "its children on a rounded background while the pointer is over them",
+		Children: true,
+		Props:    []Prop{{Name: "color", Type: Color, Default: color.NRGBA{}}, {Name: "radius", Type: Number, Default: 0}},
+		Layout:   layoutHoverBox,
+	})
 	ui.Register("Thumb", Component{
 		Doc:   "a screen's preview, the board's snapshot of it, as wide as there is room",
 		Props: []Prop{{Name: "name", Type: String}},
@@ -335,6 +357,88 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 	snap.img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	return layout.Dimensions{Size: size}
+}
+
+// popoverState holds a Popover's event tags: the first child, for a right
+// click, and the area around the open menu, for a click outside it.
+type popoverState struct{ anchor, outside int }
+
+func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
+	gtx, st, kids := c.Gtx, State[popoverState](c, nil), c.Children()
+	if len(kids) == 0 {
+		return layout.Dimensions{}
+	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &st.anchor, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+			a.act(c.String("menu"))
+		}
+	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &st.outside, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if _, ok := ev.(pointer.Event); ok {
+			a.act("menu-close")
+		}
+	}
+	dims := kids[0].Widget(gtx)
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	// the first child's own handlers (its goto) still get the primary button
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &st.anchor)
+	pass.Pop()
+	area.Pop()
+	if !c.Bool("open") || len(kids) < 2 {
+		return dims
+	}
+	// deferred, the menu keeps the first child's place, scrolled or not, and
+	// draws over everything, out of the sidebar's clip
+	m := op.Record(gtx.Ops)
+	const everywhere = 1 << 20
+	outside := clip.Rect{Min: image.Pt(-everywhere, -everywhere), Max: image.Pt(everywhere, everywhere)}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &st.outside)
+	outside.Pop()
+	off := op.Offset(image.Pt(gtx.Dp(c.Dp("dx")), 0)).Push(gtx.Ops)
+	mgtx := gtx
+	mgtx.Constraints = layout.Constraints{Max: gtx.Constraints.Max.Add(image.Pt(gtx.Dp(400), gtx.Dp(400)))}
+	for _, k := range kids[1:] {
+		k.Widget(mgtx)
+	}
+	off.Pop()
+	op.Defer(gtx.Ops, m.Stop())
+	return dims
+}
+
+func layoutHoverBox(c *Ctx) layout.Dimensions {
+	gtx := c.Gtx
+	h := State[tipState](c, nil)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: h, Kinds: pointer.Enter | pointer.Leave | pointer.Cancel})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			h.hover = e.Kind == pointer.Enter
+		}
+	}
+	m := op.Record(gtx.Ops)
+	dims := stacked(c.Children())(gtx)
+	call := m.Stop()
+	if h.hover {
+		paint.FillShape(gtx.Ops, c.Color("color"), clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(c.Dp("radius"))).Op(gtx.Ops))
+	}
+	call.Add(gtx.Ops)
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, h)
+	pass.Pop()
+	area.Pop()
+	return dims
 }
 
 func appIcons() map[string][]byte {
@@ -398,6 +502,12 @@ func (a *studio) act(action string) {
 		} else {
 			a.menu = arg
 		}
+	case "menu-close":
+		a.menu = ""
+	case "ctx":
+		kind, name, _ := strings.Cut(arg, ":")
+		a.act("sel:" + arg)
+		a.selKind, a.selName, a.menu = dsl.DeclKind(kind), name, arg
 	case "grp":
 		kind, rest, _ := strings.Cut(arg, ":")
 		name, group, _ := strings.Cut(rest, groupSep)
@@ -1143,6 +1253,9 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	if a.marked[dsl.Decl{Kind: kind, Name: name}.Label()] {
 		dot = okColor
 	}
+	open := a.menu == ref && selected
+	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, menuBeside, "ctx:"+ref)
+	defer b.WriteString("}\n")
 	if !selected {
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 		return
@@ -1157,33 +1270,35 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	if kind != assetKind && i < len(siblings)-1 {
 		down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
 	}
-	menu := "menu:" + ref
 	bg := "#9b8cff26"
 	if a.paged && kind == dsl.ScreenDecl {
 		bg = "#9b8cff14" // lighter than the open page's head right above it
 	}
-	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
-		name, icon, iconColor, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
-	if a.menu != ref {
+	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+		name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93")
+	if !open {
 		return
 	}
+	b.WriteString("ContextMenu {\n")
 	if kind != assetKind {
 		current := items[index(name)].Group
 		for _, g := range groups {
 			if g != current {
-				fmt.Fprintf(b, "MenuAction text=%q open=%q indent=%d\n", "Move to "+g, "grp:"+string(kind)+":"+name+groupSep+g, indent+22)
+				fmt.Fprintf(b, "MenuItem text=%q open=%q\n", "Move to "+g, "grp:"+string(kind)+":"+name+groupSep+g)
 			}
 		}
-		fmt.Fprintf(b, "MenuAction text=\"New group\" icon=\"plus.svg\" open=%q indent=%d\n", "newgrp:"+ref, indent+22)
+		fmt.Fprintf(b, "MenuItem text=\"New group\" icon=\"plus.svg\" open=%q\n", "newgrp:"+ref)
 		if current != "" {
-			fmt.Fprintf(b, "MenuAction text=\"Remove from group\" open=%q indent=%d\n", "grp:"+string(kind)+":"+name+groupSep, indent+22)
+			fmt.Fprintf(b, "MenuItem text=\"Remove from group\" open=%q\n", "grp:"+string(kind)+":"+name+groupSep)
 		}
+		b.WriteString("MenuDivider\n")
 	}
 	delText := "Delete"
 	if a.confirm == "del:"+ref {
 		delText = "Click again to delete"
 	}
-	fmt.Fprintf(b, "MenuAction text=%q icon=\"trash.svg\" color=%q open=%q indent=%d\n", delText, errColor, "del:"+ref, indent+22)
+	fmt.Fprintf(b, "MenuItem text=%q icon=\"trash.svg\" color=%q open=%q\n", delText, errColor, "del:"+ref)
+	b.WriteString("}\n")
 }
 
 func plural(n int, word string) string {
@@ -1208,6 +1323,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		ev, ok := gtx.Event(
 			key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
+			key.Filter{Name: key.NameEscape},
 		)
 		if !ok {
 			break
@@ -1217,6 +1333,10 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == key.NameEscape:
+			if a.menu != "" {
+				a.act("menu-close")
+			}
 		case e.Modifiers.Contain(key.ModShift):
 			a.act("redo")
 		default:

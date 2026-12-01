@@ -186,15 +186,34 @@ fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
   }
 }
 
-// one action of a row's more menu, under the row
-fragment MenuAction text="" icon="folder.svg" color="#c9c9d1" open="" indent=30 {
-  Inset top=5 bottom=5 left=$indent right=8 {
-    Flex axis=horizontal align=center spacing=8 goto=$open {
-      Image src=$icon width=13 color=$color
-      Text text=$text size=13 color=$color
+// a row's actions, floating beside it
+fragment ContextMenu {
+  Sized width=220 {
+    Box color="#1c1c20" radius=12 border=1 borderColor="#2e2e35" {
+      Inset all=5 {
+        Flex axis=vertical align=stretch { Slot }
+      }
     }
   }
 }
+
+// one action of a context menu, filled while the pointer is over it
+fragment MenuItem text="" icon="folder.svg" color="#c9c9d1" open="" {
+  HoverBox color="#26262b" radius=6 goto=$open {
+    Inset top=7 bottom=7 left=10 right=12 {
+      Flex axis=horizontal align=center spacing=10 {
+        Image src=$icon width=14 color=$color
+        Text text=$text size=13 color=$color lines=1 weight=1
+      }
+    }
+  }
+}
+
+// a thin rule between groups of a menu's actions
+fragment MenuDivider {
+  Inset top=4 bottom=4 left=6 right=6 { Sized height=1 { Box color="#2e2e35" fill=true } }
+}
+
 
 fragment Crumb text="" color="#8a8a93" bold=false open="" {
   Text text=$text size=13 color=$color bold=$bold goto=$open
