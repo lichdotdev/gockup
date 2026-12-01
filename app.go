@@ -2,6 +2,7 @@ package gockup
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -25,6 +26,15 @@ import (
 	"github.com/lichdotdev/gockup/dsl"
 	"github.com/lichdotdev/gockup/store"
 )
+
+// appStateEnv carries the open project and selection across a restart into a new build.
+const appStateEnv = "GOCKUP_APP_STATE"
+
+type appState struct {
+	Project string
+	Kind    dsl.DeclKind
+	Name    string
+}
 
 //go:embed app.gockup
 var appLibrary string
@@ -76,7 +86,10 @@ func (r *Registry) App(db *store.DB) error {
 	go a.watch()
 	if r.src != nil {
 		go r.src.run(func(bin string) {
-			err := execSelf(bin, os.Environ())
+			a.mu.Lock()
+			env := append(os.Environ(), appStateEnv+"="+a.savedState())
+			a.mu.Unlock()
+			err := execSelf(bin, env)
 			r.src.setStatus("Restart into the new build failed: " + err.Error())
 			w.Invalidate()
 		})
@@ -96,6 +109,11 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	// both are called while a frame is laid out, with a.mu already held
 	a.uiSess.Goto = a.act
 	a.sess.Goto = func(screen string) { a.act("sel:screen:" + screen) }
+	var st appState
+	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
+		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
+	}
+	os.Unsetenv(appStateEnv)
 	a.refresh()
 	return a
 }
@@ -128,6 +146,12 @@ func (a *studio) registry(th *material.Theme) *Registry {
 	})
 	ui.Register("Canvas", Component{Layout: func(c *Ctx) layout.Dimensions { return a.layoutCanvas(c.Gtx) }})
 	return ui
+}
+
+// savedState is the open project and selection, for appStateEnv; a.mu must be held.
+func (a *studio) savedState() string {
+	b, _ := json.Marshal(appState{a.project, a.selKind, a.selName})
+	return string(b)
 }
 
 // act runs an action named by a goto target of the app's UI.

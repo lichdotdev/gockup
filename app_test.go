@@ -1,6 +1,7 @@
 package gockup
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -75,4 +76,26 @@ func TestAppActions(t *testing.T) {
 		t.Errorf("projects = %v, open %q", ps, a.project)
 	}
 	check("new project")
+}
+
+func TestAppReopensWhereItWasAfterARestart(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := newStudio(NewRegistry(), db, func() {})
+	before.act("open:P")
+	before.act("sel:screen:B")
+	// what the restart hands the new build
+	t.Setenv(appStateEnv, before.savedState())
+	after := newStudio(NewRegistry(), db, func() {})
+	if after.project != "P" || after.selKind != dsl.ScreenDecl || after.selName != "B" || after.view.Name != "project" {
+		t.Errorf("reopened at project %q, %s %q, view %s", after.project, after.selKind, after.selName, after.view.Name)
+	}
+	if os.Getenv(appStateEnv) != "" {
+		t.Error("state env leaked to a later restart")
+	}
 }
