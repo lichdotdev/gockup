@@ -625,60 +625,28 @@ func (a *studio) enterPage(group string) {
 	}
 }
 
-// tidy lays the board's screens out in rows again, one change for Undo, as
-// Figma's tidy up: the open page's from where its frames start; every screen
-// as rows of frames, one run of rows per group in the sidebar's order.
+// tidy lays the board's screens out again as the user's journey (flowPlaces),
+// one change for Undo, as Figma's tidy up: the open page's from where its
+// frames start, every screen from the board's origin.
 func (a *studio) tidy() error {
 	screens := a.boardScreens()
 	if len(screens) == 0 {
 		return nil
 	}
-	places := map[string][2]float32{}
-	lay := func(screens []*dsl.Screen, origin image.Point) image.Point {
-		var size image.Point
-		for i, p := range boardPlaces(screens, nil) {
-			p = p.Add(layout.FPt(origin))
-			places[screens[i].Name] = [2]float32{p.X, p.Y}
-			size = image.Pt(max(size.X, int(p.X)+screens[i].Width-origin.X), max(size.Y, int(p.Y)+screens[i].Height-origin.Y))
-		}
-		return size
-	}
+	var origin f32.Point
 	if a.paged {
-		pts := boardPlaces(screens, a.places)
-		origin := image.Pt(math.MaxInt, math.MaxInt)
-		for _, p := range pts {
-			origin = image.Pt(min(origin.X, int(p.X)), min(origin.Y, int(p.Y)))
+		origin = f32.Pt(math.MaxFloat32, math.MaxFloat32)
+		for _, p := range boardPlaces(screens, a.places) {
+			origin = f32.Pt(min(origin.X, p.X), min(origin.Y, p.Y))
 		}
-		lay(screens, origin)
-	} else {
-		y := 0
-		for _, g := range a.screenGroups() {
-			var in []*dsl.Screen
-			for _, sc := range screens {
-				if i := findDecl(a.decls, dsl.ScreenDecl, sc.Name); i >= 0 && a.decls[i].Group == g {
-					in = append(in, sc)
-				}
-			}
-			if len(in) > 0 {
-				// twice the rows' gap between groups, to tell one group's rows from the next
-				y += lay(in, image.Pt(0, y)).Y + 2*boardGap(screens).Y
-			}
-		}
+	}
+	places := map[string][2]float32{}
+	for name, p := range flowPlaces(screens) {
+		p = p.Add(origin)
+		places[name] = [2]float32{p.X, p.Y}
 	}
 	a.board.fit = true
 	return a.db.Arrange(a.project, places)
-}
-
-// screenGroups are the screens' groups in the sidebar's order, the screens in
-// none ("") last.
-func (a *studio) screenGroups() []string {
-	var groups []string
-	for _, d := range a.decls {
-		if d.Kind == dsl.ScreenDecl && d.Group != "" && !slices.Contains(groups, d.Group) {
-			groups = append(groups, d.Group)
-		}
-	}
-	return append(groups, "")
 }
 
 // boardScreens are the screens the board shows: the page's, or every one.

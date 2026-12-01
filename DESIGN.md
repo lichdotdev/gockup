@@ -85,8 +85,10 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   somewhere, so no frame lands on another; dragging one over another stays the user's call. Frames keep
   a tenth of the widest screen apart across and a fifth of the tallest down; a row holds four of the
   widest.
-- Tidy up (the zoom bar, Ctrl+Alt+T) lays the frames out in rows again, one change for Ctrl+Z: a page's
-  from where its frames start, every screen as one run of rows per group.
+- Tidy up (the zoom bar, Ctrl+Alt+T) lays the frames out as the user's journey, one change for Ctrl+Z:
+  the screens a goto leads to in the column after, left to right from the first screen; a screen's states
+  ("Login – error" of "Login") in rows of three under it; screens on no journey in rows under the rest.
+  A page is laid out from where its frames start.
 - Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
   and shortcuts in a tooltip.
 - Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened.

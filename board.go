@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 
 	"gioui.org/f32"
@@ -205,6 +206,135 @@ func boardPlaces(screens []*dsl.Screen, stored map[string][2]float32) []f32.Poin
 		taken = append(taken, image.Rectangle{Min: at.Sub(gap), Max: at.Add(size).Add(gap)})
 		rowH = max(rowH, size.Y)
 		at.X += size.X + gap.X
+	}
+	return out
+}
+
+// statesPerRow is how many states of a screen sit side by side under it.
+const statesPerRow = 3
+
+// flowPlaces lays screens out as the user's journey, in dp: the screens a
+// goto leads to in the column after the one leading there, left to right,
+// from the first screen and then from each screen nothing leads to; the states
+// of a screen ("Login – error" of "Login") in rows under it, not stops of the
+// journey.
+func flowPlaces(screens []*dsl.Screen) map[string]f32.Point {
+	byName := map[string]*dsl.Screen{}
+	for _, sc := range screens {
+		byName[sc.Name] = sc
+	}
+	owner := func(name string) string {
+		if base, _, ok := strings.Cut(name, " – "); ok && byName[base] != nil {
+			return base
+		}
+		return name
+	}
+	var bases []string
+	states := map[string][]*dsl.Screen{}
+	next := map[string][]string{}
+	led := map[string]bool{}
+	for _, sc := range screens {
+		o := owner(sc.Name)
+		if o == sc.Name {
+			bases = append(bases, o)
+		} else {
+			states[o] = append(states[o], sc)
+		}
+		for _, to := range gotos(sc.Root) {
+			if t := owner(to); byName[to] != nil && t != o && !slices.Contains(next[o], t) {
+				next[o] = append(next[o], t)
+				led[t] = true
+			}
+		}
+	}
+	depth := map[string]int{}
+	walk := func(root string) {
+		if _, ok := depth[root]; ok {
+			return
+		}
+		depth[root] = 0
+		for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+			for _, t := range next[queue[0]] {
+				if _, ok := depth[t]; !ok {
+					depth[t] = depth[queue[0]] + 1
+					queue = append(queue, t)
+				}
+			}
+		}
+	}
+	if len(bases) > 0 {
+		walk(bases[0])
+	}
+	for _, b := range bases {
+		if !led[b] {
+			walk(b)
+		}
+	}
+	for _, b := range bases {
+		walk(b)
+	}
+
+	// a screen on no journey, nothing leading to it or from it, goes in rows
+	// under the journeys rather than a column of its own
+	alone := func(b string) bool { return !led[b] && len(next[b]) == 0 }
+	gap := boardGap(screens)
+	out := map[string]f32.Point{}
+	x, bottom := 0, 0
+	for d := 0; ; d++ {
+		var column []string
+		for _, b := range bases {
+			if depth[b] == d && !alone(b) {
+				column = append(column, b)
+			}
+		}
+		if len(column) == 0 {
+			break
+		}
+		y, width := 0, 0
+		for _, b := range column {
+			sc := byName[b]
+			out[b] = f32.Pt(float32(x), float32(y))
+			width = max(width, sc.Width)
+			y += sc.Height + gap.Y
+			for i := 0; i < len(states[b]); i += statesPerRow {
+				rowX, rowH := x, 0
+				for _, st := range states[b][i:min(i+statesPerRow, len(states[b]))] {
+					out[st.Name] = f32.Pt(float32(rowX), float32(y))
+					rowX += st.Width + gap.X
+					rowH = max(rowH, st.Height)
+				}
+				width = max(width, rowX-gap.X-x)
+				y += rowH + gap.Y
+			}
+		}
+		// twice the gap between the journey's steps, to tell them from a screen's states
+		x += width + 2*gap.X
+		bottom = max(bottom, y)
+	}
+	var rest []*dsl.Screen
+	for _, b := range bases {
+		if alone(b) {
+			rest = append(rest, byName[b])
+			rest = append(rest, states[b]...)
+		}
+	}
+	for i, p := range boardPlaces(rest, nil) {
+		out[rest[i].Name] = p.Add(f32.Pt(0, float32(bottom)))
+	}
+	return out
+}
+
+// gotos lists the screens a node and its children lead to.
+func gotos(n *dsl.Node) []string {
+	if n == nil {
+		return nil
+	}
+	var out []string
+	if v, ok := n.Prop(dsl.GotoProp); ok && v.Kind == dsl.String && v.Str != "" {
+		out = append(out, v.Str)
+	}
+	for _, c := range n.Children {
+		out = append(out, gotos(c)...)
 	}
 	return out
 }

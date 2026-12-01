@@ -318,3 +318,40 @@ func TestTitleFitsOnlyClearOfOtherFrames(t *testing.T) {
 		t.Error("the upper frame's title, over nothing, does not fit")
 	}
 }
+
+func TestFlowPlacesFollowTheJourney(t *testing.T) {
+	f, err := dsl.Parse(`
+screen "Home" width=360 height=640 { Box goto="Login" }
+screen "Login" width=360 height=640 { Flex { Box goto="Home" Box goto="Feed" Box goto="Login – error" } }
+screen "Login – error" width=360 height=640 { Box goto="Login" }
+screen "Login – loading" width=360 height=640 { Spacer }
+screen "Feed" width=360 height=640 { Box goto="Home" }
+screen "About" width=360 height=640 { Spacer }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := flowPlaces(f.Screens)
+	if !(at["Home"].X < at["Login"].X && at["Login"].X < at["Feed"].X) || at["Home"].Y != at["Login"].Y || at["Login"].Y != at["Feed"].Y {
+		t.Errorf("the journey Home → Login → Feed is not a line left to right: %v", at)
+	}
+	for _, st := range []string{"Login – error", "Login – loading"} {
+		if at[st].Y <= at["Login"].Y || at[st].X < at["Login"].X || at[st].X >= at["Feed"].X {
+			t.Errorf("state %s %v is not under Login %v", st, at[st], at["Login"])
+		}
+	}
+	if at["About"].X != at["Home"].X || at["About"].Y <= at["Home"].Y {
+		t.Errorf("About, which no screen leads to, starts a journey of its own under Home: %v", at["About"])
+	}
+	rects := map[string]image.Rectangle{}
+	for _, sc := range f.Screens {
+		p := at[sc.Name]
+		rects[sc.Name] = image.Rect(int(p.X), int(p.Y), int(p.X)+sc.Width, int(p.Y)+sc.Height)
+	}
+	for a, ra := range rects {
+		for b, rb := range rects {
+			if a < b && ra.Overlaps(rb) {
+				t.Errorf("%s is over %s", a, b)
+			}
+		}
+	}
+}

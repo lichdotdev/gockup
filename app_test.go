@@ -424,9 +424,9 @@ func TestAppTidyUp(t *testing.T) {
 			}
 		}
 	}
-	// every screen: a row of frames per group, in the sidebar's order
-	if places["A"][1] != places["B"][1] || places["C"][1] <= places["A"][1] || places["D"][1] <= places["C"][1] {
-		t.Errorf("rows by group: %v", places)
+	// no goto between them, no journey: rows in the sidebar's order
+	if places["A"][1] != places["D"][1] || !(places["A"][0] < places["B"][0] && places["B"][0] < places["C"][0] && places["C"][0] < places["D"][0]) {
+		t.Errorf("screens on no journey, in rows: %v", places)
 	}
 	if !a.board.fit {
 		t.Error("tidy up does not frame the result")
