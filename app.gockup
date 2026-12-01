@@ -168,6 +168,18 @@ fragment InspectorToggle color="#8a8a93" bg="#00000000" {
   }
 }
 
+// the board's tools: Move (V) drags frames, Hand (H, or Space held) pans
+fragment ToolBar move="#ececf0" hand="#8a8a93" {
+  Box color="#141416" radius=999 border=1 borderColor="#26262b" {
+    Inset top=6 bottom=6 left=12 right=12 {
+      Flex axis=horizontal align=center spacing=14 {
+        Image src="cursor.svg" width=16 color=$move goto="tool:move"
+        Image src="hand.svg" width=16 color=$hand goto="tool:hand"
+      }
+    }
+  }
+}
+
 // zoom of the board: out, level, in, and frame every screen
 fragment ZoomBar zoom="100%" {
   Box color="#141416" radius=999 border=1 borderColor="#26262b" {

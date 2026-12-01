@@ -62,6 +62,9 @@ const (
 	mutedColor = "#5c5c66"
 )
 
+// snapshotMu keeps the board's off-screen renders one at a time.
+var snapshotMu sync.Mutex
+
 // tileColors tell projects apart on the home grid, in turn.
 var tileColors = []string{"#9b8cff", "#4cc9b0", "#f5b14c", "#ff7aa8", "#5ea8ff"}
 
@@ -244,6 +247,11 @@ func (a *studio) act(action string) {
 		}
 		if a.board.zoom > 0 {
 			a.board.zoomAt(f32.Pt(float32(a.board.size.X)/2, float32(a.board.size.Y)/2), f)
+		}
+	case "tool":
+		a.board.tool = toolMove
+		if arg == "hand" {
+			a.board.tool = toolHand
 		}
 	case "zoom-fit":
 		a.board.fit = true
@@ -445,6 +453,17 @@ func (a *studio) loadProject() {
 	if a.loadErr == nil {
 		a.places, a.loadErr = a.db.Places(a.project)
 	}
+	a.board.version++
+	a.board.invalidate = a.invalidate
+	reg, assets := a.reg, a.assets
+	a.board.render = func(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+		// one off-screen GPU context at a time
+		snapshotMu.Lock()
+		defer snapshotMu.Unlock()
+		s := NewSession(reg)
+		s.SetAssets(assets)
+		return s.render(sc, scale)
+	}
 	if a.loadErr == nil {
 		a.sess.SetAssets(a.assets)
 		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls, a.assets)
@@ -546,7 +565,12 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("Overlay align=ne weight=1 {\nOverlay align=se {\nCanvas\n")
 	if a.selKind == dsl.ScreenDecl {
-		fmt.Fprintf(&b, "Inset all=16 { ZoomBar zoom=%q }\n", fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
+		move, hand := "#ececf0", "#8a8a93"
+		if a.board.tool == toolHand {
+			move, hand = hand, move
+		}
+		fmt.Fprintf(&b, "Inset all=16 { Flex axis=horizontal align=center spacing=8 {\nToolBar move=%q hand=%q\nZoomBar zoom=%q\n} }\n",
+			move, hand, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
 	b.WriteString("}\n")
 	if !a.inspector {

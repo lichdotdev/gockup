@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"sync"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -47,10 +48,21 @@ var (
 	accent          = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
 )
 
-// board is a project's canvas: every screen laid out live as a frame over a
-// dotted ground whose dots light up around the pointer. A click selects a
-// frame and dragging the selected one moves it; any other drag or a scroll
-// pans, Ctrl+scroll and the zoom bar zoom.
+// tool is what a drag on the board does, as in Figma: Move (V) drags frames,
+// Hand (H, or Space held) only pans.
+type tool int
+
+const (
+	toolMove tool = iota
+	toolHand
+)
+
+// board is a project's canvas: every screen as a frame over a dotted ground
+// whose dots light up around the pointer. With Move a click selects a frame
+// and a drag moves it; a drag on the ground, any drag with Hand, or a scroll
+// pans; Ctrl+scroll and the zoom bar zoom. The selected frame is laid out
+// live, the others are drawn from snapshots rendered off screen, so panning
+// and dragging do not redraw every screen's text each frame.
 type board struct {
 	// zoom is 0 until the first Fit.
 	zoom float32
@@ -58,15 +70,14 @@ type board struct {
 	offset  f32.Point
 	pointer f32.Point
 	hover   bool
-	// a press: where it went down and last moved, the frame under it, and the
-	// frame it grabbed: only the selected one moves, anything else pans, so
-	// panning over the frames never moves one by accident. moved tells a
-	// drag from a click.
+	tool    tool
+	space   bool
+	// a press: where it went down and last moved, the frame it grabbed ("" pans).
+	// moved tells a drag from a click.
 	pressed    bool
 	from, last f32.Point
-	hit, grab  string
+	grab       string
 	moved      bool
-	selected   string
 	// dragAt is the grabbed frame's place while it is dragged, in dp.
 	dragAt f32.Point
 	// size is the canvas at the last frame, for the zoom bar's actions.
@@ -84,6 +95,62 @@ type board struct {
 
 	dots    paint.ImageOp
 	dotsKey image.Point
+
+	// render draws a screen off screen at scale pixels per dp; nil lays every
+	// frame out live. invalidate asks for the frame that shows a snapshot.
+	render     func(sc *dsl.Screen, scale float32) (*image.RGBA, error)
+	invalidate func()
+	// version changes with the project's content, so snapshots of an older
+	// one are not shown.
+	version int
+	snapMu  sync.Mutex
+	snaps   map[string]snapshot
+	pending map[string]snapKey
+}
+
+type snapKey struct {
+	version int
+	scale   float32
+}
+
+type snapshot struct {
+	key snapKey
+	img paint.ImageOp
+}
+
+// snapScale is the pixels per dp a snapshot is rendered at: the zoom rounded
+// up to a power of two, so zooming re-renders now and then, not every step.
+func snapScale(zoom, pxPerDp float32) float32 {
+	b := float32(math.Pow(2, math.Ceil(math.Log2(float64(zoom)))))
+	return pxPerDp * min(max(b, 0.125), 2)
+}
+
+// snapshotOf returns the frame's snapshot of the current version, at any
+// scale, and asks for one at want when it has not got it.
+func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
+	b.snapMu.Lock()
+	defer b.snapMu.Unlock()
+	if b.snaps == nil {
+		b.snaps, b.pending = map[string]snapshot{}, map[string]snapKey{}
+	}
+	s, ok := b.snaps[sc.Name]
+	if (!ok || s.key != want) && b.pending[sc.Name] != want {
+		b.pending[sc.Name] = want
+		render, invalidate := b.render, b.invalidate
+		go func() {
+			img, err := render(sc, want.scale)
+			b.snapMu.Lock()
+			if err == nil && b.pending[sc.Name] == want {
+				b.snaps[sc.Name] = snapshot{key: want, img: paint.NewImageOp(img)}
+				delete(b.pending, sc.Name)
+			}
+			b.snapMu.Unlock()
+			if invalidate != nil {
+				invalidate()
+			}
+		}()
+	}
+	return s, ok && s.key.version == want.version
 }
 
 type boardFrame struct {
@@ -142,9 +209,30 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	return color.NRGBA{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: m(a.A, b.A)}
 }
 
-// events reads the pointer; it reports whether the zoom changed.
+func (b *board) hand() bool { return b.tool == toolHand || b.space }
+
+// events reads the keys and the pointer; it reports whether the zoom or the
+// tool changed, which the zoom bar and the tool bar show.
 func (b *board) events(gtx layout.Context) bool {
 	zoomed := false
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: b, Name: key.NameSpace}, key.Filter{Focus: b, Name: "V"}, key.Filter{Focus: b, Name: "H"})
+		if !ok {
+			break
+		}
+		e, ok := ev.(key.Event)
+		if !ok {
+			continue
+		}
+		switch {
+		case e.Name == key.NameSpace:
+			b.space = e.State == key.Press
+		case e.State == key.Press && e.Name == "V":
+			b.tool, zoomed = toolMove, true
+		case e.State == key.Press && e.Name == "H":
+			b.tool, zoomed = toolHand, true
+		}
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target:  b,
@@ -168,15 +256,17 @@ func (b *board) events(gtx layout.Context) bool {
 		}
 		switch e.Kind {
 		case pointer.Press:
+			// the keys come to the board once it is clicked
+			gtx.Execute(key.FocusCmd{Tag: b})
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons.Contain(pointer.ButtonTertiary) {
-				b.pressed, b.from, b.last, b.moved, b.hit, b.grab = true, e.Position, e.Position, false, "", ""
-				for _, f := range slices.Backward(b.frames) {
-					if e.Position.Round().In(f.rect) {
-						b.hit = f.name
-						if f.name == b.selected {
+				b.pressed, b.from, b.last, b.moved, b.grab = true, e.Position, e.Position, false, ""
+				// the middle button always pans
+				if !b.hand() && !e.Buttons.Contain(pointer.ButtonTertiary) {
+					for _, f := range slices.Backward(b.frames) {
+						if e.Position.Round().In(f.rect) {
 							b.grab, b.dragAt = f.name, f.place
+							break
 						}
-						break
 					}
 				}
 			}
@@ -196,12 +286,11 @@ func (b *board) events(gtx layout.Context) bool {
 				b.dragAt = b.dragAt.Add(step.Mul(1 / (b.zoom * pxPerDp(gtx))))
 			}
 		case pointer.Release:
-			if b.pressed {
-				switch {
-				case b.moved && b.grab != "":
+			if b.pressed && b.grab != "" {
+				// a frame dragged is selected too, as in Figma
+				b.clicked = b.grab
+				if b.moved {
 					b.dropped, b.droppedAt = b.grab, b.dragAt
-				case !b.moved && b.hit != "":
-					b.clicked = b.hit
 				}
 			}
 			b.pressed = false
@@ -292,7 +381,7 @@ func pxPerDp(gtx layout.Context) float32 {
 // layout draws the board with sess; stored holds the frames dragged by hand.
 // It reports whether the zoom changed, for the zoom bar's label.
 func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, selected string) bool {
-	b.size, b.selected = gtx.Constraints.Max, selected
+	b.size = gtx.Constraints.Max
 	zoomed := b.events(gtx)
 	places := boardPlaces(screens, stored)
 	px := pxPerDp(gtx)
@@ -331,8 +420,13 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	titleH := gtx.Dp(frameTitle) + gtx.Sp(16)
 	for i, sc := range screens {
 		place := places[i]
-		if b.pressed && b.moved && b.grab == sc.Name {
+		switch {
+		case b.pressed && b.moved && b.grab == sc.Name:
 			place = b.dragAt
+		case b.dropped == sc.Name:
+			// stored only catches up next frame: drawing the old place now
+			// made the frame jump back for a frame
+			place = b.droppedAt
 		}
 		at := b.offset.Add(place.Mul(px * b.zoom))
 		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
@@ -340,25 +434,45 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: at.Round().Sub(image.Pt(0, titleH)), Max: end}})
 		layoutFrameTitle(gtx, th, sc.Name, at)
 
-		st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(b.zoom, b.zoom)).Offset(at)).Push(gtx.Ops)
-		cl := clip.Rect{Max: size}.Push(gtx.Ops)
-		fgtx := gtx
-		fgtx.Constraints = layout.Exact(size)
-		sess.Layout(fgtx, sc)
-		cl.Pop()
-		st.Pop()
+		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
+			k := px * b.zoom / snap.key.scale
+			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops)
+			snap.img.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			st.Pop()
+		} else {
+			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(b.zoom, b.zoom)).Offset(at)).Push(gtx.Ops)
+			cl := clip.Rect{Max: size}.Push(gtx.Ops)
+			fgtx := gtx
+			fgtx.Constraints = layout.Exact(size)
+			sess.Layout(fgtx, sc)
+			cl.Pop()
+			st.Pop()
+		}
 		if sc.Name == selected {
 			w := float32(gtx.Dp(2))
 			r := image.Rectangle{Min: at.Round(), Max: end}
 			paint.FillShape(gtx.Ops, accent, clip.Stroke{Path: clip.Rect(r.Inset(-int(w) / 2)).Path(), Width: w}.Op())
 		}
 	}
-	if b.pressed && b.moved {
+	switch {
+	case b.pressed && b.moved:
 		pointer.CursorGrabbing.Add(gtx.Ops)
-	} else {
+	case b.hand():
 		pointer.CursorGrab.Add(gtx.Ops)
+	default:
+		pointer.CursorDefault.Add(gtx.Ops)
 	}
 	return zoomed
+}
+
+// frameSnapshot is the snapshot to draw a frame from; the selected frame,
+// which takes clicks and typing, is always live.
+func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snapshot, bool) {
+	if b.render == nil || sc.Name == selected {
+		return snapshot{}, false
+	}
+	return b.snapshotOf(sc, snapKey{b.version, snapScale(b.zoom, px)})
 }
 
 // layoutFrameTitle draws a frame's name above it, at the same text size

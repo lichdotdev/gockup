@@ -107,7 +107,7 @@ func TestCancelPutsTheFlashlightOut(t *testing.T) {
 	}
 }
 
-func TestClickSelectsThenDragMovesTheFrame(t *testing.T) {
+func TestBoardTools(t *testing.T) {
 	f, err := dsl.Parse(`screen "A" width=100 height=100 { Spacer } screen "B" width=100 height=100 { Spacer }`)
 	if err != nil {
 		t.Fatal(err)
@@ -115,44 +115,68 @@ func TestClickSelectsThenDragMovesTheFrame(t *testing.T) {
 	sess := NewSession(NewRegistry())
 	b := board{zoom: 1}
 	var router input.Router
-	selected := ""
 	frame := func() {
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(800, 600))}
-		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, selected)
+		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, "")
 		router.Frame(ops)
 	}
-	press := func(evs ...event.Event) { router.Queue(evs...); frame() }
+	send := func(evs ...event.Event) { router.Queue(evs...); frame() }
 	at := func(x, y float32, k pointer.Kind) event.Event {
 		return pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(x, y)}
+	}
+	drag := func(x, y, dx, dy float32) {
+		b.clicked, b.dropped = "", ""
+		send(at(x, y, pointer.Press), at(x+dx, y+dy, pointer.Move), at(x+dx, y+dy, pointer.Release))
 	}
 	frame()
 	frame()
 	a := b.frames[0].rect.Min.Add(image.Pt(50, 70)) // inside A, below its title
 	ax, ay := float32(a.X), float32(a.Y)
 
-	// a drag over a frame not selected pans, so moving around never moves one
-	off := b.offset
-	press(at(ax, ay, pointer.Press), at(ax+60, ay+30, pointer.Move), at(ax+60, ay+30, pointer.Release))
-	if b.dropped != "" || b.offset != off.Add(f32.Pt(60, 30)) {
-		t.Errorf("drag over an unselected frame: dropped %q, offset %v", b.dropped, b.offset)
+	start := b.frames[0].place
+	drag(ax, ay, 60, 30)
+	if b.dropped != "A" || b.clicked != "A" || b.droppedAt != start.Add(f32.Pt(60, 30)) {
+		t.Errorf("Move drag: dropped %q at %v, clicked %q; want A at %v, selected", b.dropped, b.droppedAt, b.clicked, start.Add(f32.Pt(60, 30)))
 	}
+	// the frame of the release already draws A where it was dropped
+	if b.frames[0].place != b.droppedAt {
+		t.Errorf("A drawn at %v on release, dropped at %v: it jumps back", b.frames[0].place, b.droppedAt)
+	}
+
 	a = b.frames[0].rect.Min.Add(image.Pt(50, 70))
 	ax, ay = float32(a.X), float32(a.Y)
-
-	press(at(ax, ay, pointer.Press), at(ax, ay, pointer.Release))
+	b.clicked, b.dropped = "", ""
+	send(at(ax, ay, pointer.Press), at(ax, ay, pointer.Release))
 	if b.clicked != "A" || b.dropped != "" {
 		t.Errorf("click: clicked %q dropped %q", b.clicked, b.dropped)
 	}
-	selected = b.clicked
-	start := b.frames[0].place
-	press(at(ax, ay, pointer.Press), at(ax+60, ay+30, pointer.Move), at(ax+60, ay+30, pointer.Release))
-	if b.dropped != "A" || b.droppedAt != start.Add(f32.Pt(60, 30)) {
-		t.Errorf("drag: dropped %q at %v, want A at %v", b.dropped, b.droppedAt, start.Add(f32.Pt(60, 30)))
+
+	off := b.offset
+	drag(5, 590, 40, -20)
+	if b.dropped != "" || b.offset != off.Add(f32.Pt(40, -20)) {
+		t.Errorf("ground drag: dropped %q offset %v, want %v", b.dropped, b.offset, off.Add(f32.Pt(40, -20)))
 	}
+
+	b.tool = toolHand
 	off = b.offset
-	press(at(5, 590, pointer.Press), at(45, 570, pointer.Move), at(45, 570, pointer.Release))
-	if b.offset != off.Add(f32.Pt(40, -20)) {
-		t.Errorf("ground drag: offset %v, want %v", b.offset, off.Add(f32.Pt(40, -20)))
+	drag(ax+40, ay-20, 30, 10)
+	if b.dropped != "" || b.clicked != "" || b.offset != off.Add(f32.Pt(30, 10)) {
+		t.Errorf("Hand over a frame: dropped %q clicked %q offset %v", b.dropped, b.clicked, b.offset)
+	}
+
+	b.tool, b.space = toolMove, true
+	off = b.offset
+	drag(ax+70, ay-10, 10, 10)
+	if b.dropped != "" || b.offset != off.Add(f32.Pt(10, 10)) {
+		t.Errorf("Space held over a frame: dropped %q offset %v", b.dropped, b.offset)
+	}
+}
+
+func TestSnapScale(t *testing.T) {
+	for zoom, want := range map[float32]float32{0.45: 1, 0.5: 1, 0.51: 2, 1: 2, 1.3: 4, 4: 4, 0.01: 0.25} {
+		if got := snapScale(zoom, 2); got != want {
+			t.Errorf("snapScale(%v, 2) = %v, want %v", zoom, got, want)
+		}
 	}
 }
