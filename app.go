@@ -366,7 +366,8 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 	if a.board.render == nil {
 		return layout.Dimensions{Size: size}
 	}
-	snap, ok := a.board.snapshotOf(sc, snapKey{a.board.version, snapScale(a.board.zoom, gtx.Metric.PxPerDp)})
+	px := pxPerDp(gtx)
+	snap, ok := a.board.snapshotOf(sc, snapKey{a.board.version, px, snapScale(a.board.zoom, px)})
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
@@ -1040,11 +1041,11 @@ func (a *studio) loadProject() {
 	a.board.version++
 	a.board.invalidate = a.invalidate
 	reg, assets := a.reg, a.assets
-	a.board.render = func(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+	a.board.render = func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error) {
 		s := NewSession(reg)
 		s.SetAssets(assets)
 		s.layoutMu = &a.mu
-		return s.render(sc, scale)
+		return s.renderLaidOutAt(sc, px, scale)
 	}
 	if a.loadErr == nil {
 		a.sess.SetAssets(a.assets)

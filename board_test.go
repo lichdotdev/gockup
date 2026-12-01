@@ -405,7 +405,7 @@ func TestFramesSharpenTogetherAfterAZoom(t *testing.T) {
 	release := map[string]chan struct{}{"A": make(chan struct{}), "B": make(chan struct{})}
 	done := make(chan struct{}, 4)
 	b := &board{
-		render: func(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+		render: func(sc *dsl.Screen, _, scale float32) (*image.RGBA, error) {
 			if scale == 2 {
 				<-release[sc.Name]
 			}
@@ -415,7 +415,7 @@ func TestFramesSharpenTogetherAfterAZoom(t *testing.T) {
 	}
 	a, bb := &dsl.Screen{Name: "A"}, &dsl.Screen{Name: "B"}
 	names := []string{"A", "B"}
-	at := func(scale float32) snapKey { return snapKey{1, scale} }
+	at := func(scale float32) snapKey { return snapKey{version: 1, px: 1, scale: scale} }
 	b.snapshotOf(a, at(1))
 	b.snapshotOf(bb, at(1))
 	<-done

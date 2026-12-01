@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/layout"
@@ -136,6 +137,12 @@ func encodePNG(img image.Image) ([]byte, error) {
 var renderMu sync.Mutex
 
 func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+	return s.renderLaidOutAt(sc, scale, scale)
+}
+
+// renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
+// at scale: a board snapshot keeps the window's layout at every zoom.
+func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
 	renderMu.Lock()
 	defer renderMu.Unlock()
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
@@ -160,12 +167,14 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 			defer s.layoutMu.Unlock()
 		}
 		ops.Reset()
+		k := scale / layoutPx
+		op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Add(ops)
 		s.Layout(layout.Context{
 			Source:      router.Source(),
 			Ops:         ops,
 			Now:         start.Add(at),
-			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
-			Constraints: layout.Exact(size),
+			Metric:      unit.Metric{PxPerDp: layoutPx, PxPerSp: layoutPx},
+			Constraints: layout.Exact(image.Pt(int(float32(sc.Width)*layoutPx), int(float32(sc.Height)*layoutPx))),
 		}, sc)
 	}
 	frame(0)

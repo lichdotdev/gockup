@@ -105,9 +105,10 @@ type board struct {
 	dots    paint.ImageOp
 	dotsKey image.Point
 
-	// render draws a screen off screen at scale pixels per dp; nil lays every
+	// render draws a screen off screen at scale pixels per dp, laid out at the
+	// window's px per dp so every zoom shows the same layout; nil lays every
 	// frame out live. invalidate asks for the frame that shows a snapshot.
-	render     func(sc *dsl.Screen, scale float32) (*image.RGBA, error)
+	render     func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error)
 	invalidate func()
 	// version changes with the project's content, so snapshots of an older
 	// one are not shown.
@@ -122,6 +123,7 @@ type board struct {
 
 type snapKey struct {
 	version int
+	px      float32
 	scale   float32
 }
 
@@ -150,7 +152,7 @@ func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
 		b.pending[sc.Name] = want
 		render, invalidate := b.render, b.invalidate
 		go func() {
-			img, err := render(sc, want.scale)
+			img, err := render(sc, want.px, want.scale)
 			b.snapMu.Lock()
 			if err == nil && b.pending[sc.Name] == want {
 				snap := snapshot{key: want, img: paint.NewImageOp(img)}
@@ -728,7 +730,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 				names = append(names, sc.Name)
 			}
 		}
-		b.sharpen(names, snapKey{b.version, snapScale(b.zoom, px)})
+		b.sharpen(names, snapKey{b.version, px, snapScale(b.zoom, px)})
 	}
 	switch {
 	case b.pressed && b.moved:
@@ -747,7 +749,7 @@ func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snap
 	if b.render == nil || sc.Name == selected {
 		return snapshot{}, false
 	}
-	return b.snapshotOf(sc, snapKey{b.version, snapScale(b.zoom, px)})
+	return b.snapshotOf(sc, snapKey{b.version, px, snapScale(b.zoom, px)})
 }
 
 // titleFits reports whether frame i's title, at title, stays clear of every
