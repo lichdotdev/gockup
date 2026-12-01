@@ -1,12 +1,15 @@
 package gockup
 
 import (
+	"image"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -149,5 +152,36 @@ func TestAppSidebarGroups(t *testing.T) {
 		if !strings.Contains(p.Msg, "goto") {
 			t.Errorf("app UI problem: %s", p)
 		}
+	}
+}
+
+// The snapshots render in the background with the design system's
+// components, whose text shaper the window uses too: the window's layout and
+// theirs must never run at once (go test -race).
+func TestSnapshotsDoNotLayOutWithTheWindow(t *testing.T) {
+	th := material.NewTheme()
+	r := NewRegistry()
+	r.Register("Label", Component{Props: []Prop{{Name: "text", Type: String}}, Layout: func(c *Ctx) layout.Dimensions {
+		return material.Body1(th, c.String("text")).Layout(c.Gtx)
+	}})
+	db := testDB(t)
+	var decls []dsl.Decl
+	for _, n := range []string{"A", "B", "C", "D"} {
+		decls = append(decls, dsl.Decl{Kind: dsl.ScreenDecl, Name: n, Text: `screen "` + n + `" { Label text="shaped text, fi ffl" }`})
+	}
+	if err := db.Replace("P", decls, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(r, db, func() {})
+	a.act("open:P")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		a.board.zoom *= 1.3 // new snapshot scales keep the background busy
+		if a.board.zoom > 3 {
+			a.board.zoom = 0.2
+		}
+		a.uiSess.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1280, 800))}, a.view)
+		a.mu.Unlock()
 	}
 }

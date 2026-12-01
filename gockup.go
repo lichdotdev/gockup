@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/io/event"
@@ -334,6 +335,10 @@ type Session struct {
 
 	reg   *Registry
 	state map[string]map[string]*stateEntry // by screen, then by node path and state type
+	// layoutMu, when set, is held while an off-screen render lays the screen
+	// out: the design system's widgets (a theme's text shaper) are shared with
+	// a window laying out on another goroutine.
+	layoutMu sync.Locker
 	// assets are what Image draws, by name; rasters caches them drawn at a size.
 	assets  map[string][]byte
 	rasters map[rasterKey]*image.RGBA

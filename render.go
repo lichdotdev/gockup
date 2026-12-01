@@ -144,6 +144,10 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 	// the first frame starts enter animations (a dialog growing in); the one
 	// shot is laid out once they have settled
 	frame := func(at time.Duration) {
+		if s.layoutMu != nil {
+			s.layoutMu.Lock()
+			defer s.layoutMu.Unlock()
+		}
 		ops.Reset()
 		s.Layout(layout.Context{
 			Source:      router.Source(),

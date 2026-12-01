@@ -462,6 +462,7 @@ func (a *studio) loadProject() {
 		defer snapshotMu.Unlock()
 		s := NewSession(reg)
 		s.SetAssets(assets)
+		s.layoutMu = &a.mu
 		return s.render(sc, scale)
 	}
 	if a.loadErr == nil {
