@@ -283,6 +283,19 @@ func TestCtrlZUndoesTheLastChange(t *testing.T) {
 	if len(a.decls) != 2 || a.decls[0].Name != "A" {
 		t.Errorf("after Ctrl+Z: %v, status %q", a.decls, a.status)
 	}
+	router.Queue(
+		key.Event{Name: "Z", State: key.Press, Modifiers: key.ModShortcut | key.ModShift},
+		key.Event{Name: "Z", State: key.Release, Modifiers: key.ModShortcut | key.ModShift},
+	)
+	frame()
+	if len(a.decls) != 2 || a.decls[0].Name != "B" {
+		t.Errorf("after Ctrl+Shift+Z: %v, status %q", a.decls, a.status)
+	}
+	a.act("redo")
+	if a.status != "" {
+		t.Errorf("redo with nothing undone: status %q", a.status)
+	}
+	a.act("undo")
 	// the import came before the project was opened: it stays, and that is no error
 	a.act("undo")
 	if a.status != "" || len(a.decls) != 2 {

@@ -377,3 +377,57 @@ func describe(t *testing.T, db *DB) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+func TestRedo(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	opened := time.Now()
+	if err := db.Redo("P", opened); !errors.Is(err, ErrNotFound) {
+		t.Errorf("redo with nothing undone: %v", err)
+	}
+	if err := db.Place("P", "A", 10, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Move("P", dsl.ScreenDecl, "B", 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		do   func(string, time.Time) error
+		want string
+	}{
+		{db.Undo, "A B @10,20"},
+		{db.Undo, "A B"},
+		{db.Redo, "A B @10,20"},
+		{db.Undo, "A B"},
+		{db.Redo, "A B @10,20"},
+		{db.Redo, "B A @10,20"},
+	} {
+		if err := step.do("P", opened); err != nil {
+			t.Fatal(err)
+		}
+		if got := describe(t, db); got != step.want {
+			t.Errorf("got %q, want %q", got, step.want)
+		}
+	}
+	if err := db.Redo("P", opened); !errors.Is(err, ErrNotFound) {
+		t.Errorf("redo past the last change: %v", err)
+	}
+	// a new change after an undo drops what could be redone
+	if err := db.Undo("P", opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetGroup("P", dsl.ScreenDecl, "A", "G"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Redo("P", opened); !errors.Is(err, ErrNotFound) {
+		t.Errorf("redo after a new change: %v", err)
+	}
+	if err := db.Undo("P", opened); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A B @10,20" {
+		t.Errorf("undo of the new change: %q", got)
+	}
+}

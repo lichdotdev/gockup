@@ -344,6 +344,10 @@ func (a *studio) act(action string) {
 		if err = a.db.Undo(a.project, a.opened); errors.Is(err, store.ErrNotFound) {
 			err = nil
 		}
+	case "redo":
+		if err = a.db.Redo(a.project, a.opened); errors.Is(err, store.ErrNotFound) {
+			err = nil
+		}
 	case "new-project":
 		err = a.newProject()
 	case "del-project":
@@ -864,13 +868,18 @@ func (a *studio) notices(b *strings.Builder) {
 }
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
-	// no Focus, like the board's tool keys: Ctrl+Z works wherever the focus is
+	// no Focus, like the board's tool keys: Ctrl+Z and Ctrl+Shift+Z work wherever the focus is
 	for {
-		ev, ok := gtx.Event(key.Filter{Name: "Z", Required: key.ModShortcut})
+		ev, ok := gtx.Event(key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+		e, ok := ev.(key.Event)
+		switch {
+		case !ok || e.State != key.Press:
+		case e.Modifiers.Contain(key.ModShift):
+			a.act("redo")
+		default:
 			a.act("undo")
 		}
 	}

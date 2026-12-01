@@ -76,10 +76,20 @@ var migrations = []string{
 	)`,
 	// when the change was made, in Unix nanoseconds; Undo stops at the project's opening
 	`ALTER TABLE history ADD COLUMN at INTEGER NOT NULL DEFAULT 0`,
+	// which stack the state is on: 0 for Undo, 1 for Redo
+	`ALTER TABLE history ADD COLUMN redo INTEGER NOT NULL DEFAULT 0`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
 const historyLimit = 100
+
+// stack is the history column redo: what Undo or Redo brings back.
+type stack int
+
+const (
+	undoStack stack = 0
+	redoStack stack = 1
+)
 
 // tables maps a declaration kind to the table holding it; it is also the
 // whitelist that keeps a kind from a client out of the SQL text.
@@ -448,17 +458,25 @@ func state(q querier, id int64) (string, error) {
 }
 
 // record keeps before as the state Undo returns to, unless the change left
-// the project as it was, and forgets what is past historyLimit.
+// the project as it was; a change drops what Redo could bring back.
 func record(tx *sql.Tx, id int64, before string) error {
 	after, err := state(tx, id)
 	if err != nil || after == before {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO history (project_id, state, at) VALUES (?, ?, ?)", id, before, time.Now().UnixNano()); err != nil {
+	if _, err := tx.Exec("DELETE FROM history WHERE project_id = ? AND redo = ?", id, redoStack); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND id <= (
-		SELECT id FROM history WHERE project_id = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`, id, historyLimit)
+	return push(tx, id, undoStack, before)
+}
+
+// push puts a state on top of a stack and forgets what is past historyLimit.
+func push(tx *sql.Tx, id int64, on stack, st string) error {
+	if _, err := tx.Exec("INSERT INTO history (project_id, state, at, redo) VALUES (?, ?, ?, ?)", id, st, time.Now().UnixNano(), on); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND redo = ?2 AND id <= (
+		SELECT id FROM history WHERE project_id = ?1 AND redo = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`, id, on, historyLimit)
 	return err
 }
 
@@ -466,6 +484,18 @@ func record(tx *sql.Tx, id int64, before string) error {
 // or the MCP server made it, as long as it was made after since (when the
 // project was opened, as Figma does); ErrNotFound when there is none left.
 func (d *DB) Undo(project string, since time.Time) error {
+	return d.travel(project, since, undoStack, redoStack)
+}
+
+// Redo brings back what the last Undo took away; ErrNotFound when there is
+// nothing undone, or a change was made since.
+func (d *DB) Redo(project string, since time.Time) error {
+	return d.travel(project, since, redoStack, undoStack)
+}
+
+// travel restores the newest state of from made after since, and keeps the
+// project as it was on to, so the other one of Undo and Redo takes it back.
+func (d *DB) travel(project string, since time.Time, from, to stack) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -477,11 +507,19 @@ func (d *DB) Undo(project string, since time.Time) error {
 	}
 	var last int64
 	var saved string
-	err = tx.QueryRow("SELECT id, state FROM history WHERE project_id = ? AND at >= ? ORDER BY id DESC LIMIT 1", id, since.UnixNano()).Scan(&last, &saved)
+	err = tx.QueryRow("SELECT id, state FROM history WHERE project_id = ? AND redo = ? AND at >= ? ORDER BY id DESC LIMIT 1",
+		id, from, since.UnixNano()).Scan(&last, &saved)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("project %q has nothing to undo: %w", project, ErrNotFound)
+		return fmt.Errorf("project %q has nothing to bring back: %w", project, ErrNotFound)
 	}
 	if err != nil {
+		return err
+	}
+	cur, err := state(tx, id)
+	if err != nil {
+		return err
+	}
+	if err := push(tx, id, to, cur); err != nil {
 		return err
 	}
 	var st projectState
