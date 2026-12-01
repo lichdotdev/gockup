@@ -136,6 +136,26 @@ func encodePNG(img image.Image) ([]byte, error) {
 // GPU contexts at once (a board snapshot and render_screen, say).
 var renderMu sync.Mutex
 
+// offscreen is kept between renders: making its GPU context costs ~50ms, a
+// frame on it ~3ms. Guarded by renderMu.
+var offscreen *headless.Window
+
+func offscreenOf(size image.Point) (*headless.Window, error) {
+	if offscreen != nil && offscreen.Size() == size {
+		return offscreen, nil
+	}
+	if offscreen != nil {
+		offscreen.Release()
+		offscreen = nil
+	}
+	w, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		return nil, fmt.Errorf("headless renderer unavailable: %w", err)
+	}
+	offscreen = w
+	return w, nil
+}
+
 func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 	return s.renderLaidOutAt(sc, scale, scale)
 }
@@ -150,11 +170,10 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 		// the GPU panics on an empty framebuffer
 		return nil, fmt.Errorf("screen %q at scale %g has no pixels to render", sc.Name, scale)
 	}
-	w, err := headless.NewWindow(size.X, size.Y)
+	w, err := offscreenOf(size)
 	if err != nil {
-		return nil, fmt.Errorf("headless renderer unavailable: %w", err)
+		return nil, err
 	}
-	defer w.Release()
 	ops := new(op.Ops)
 	// a non-zero Source keeps widgets from drawing themselves as disabled
 	var router input.Router

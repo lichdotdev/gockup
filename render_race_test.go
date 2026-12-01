@@ -69,3 +69,26 @@ func TestSnapshotsLayOutAsTheWindowDoes(t *testing.T) {
 		}
 	}
 }
+
+// The off-screen window is reused between renders: one leaves nothing in the
+// next, of the same size or another.
+func TestRendersStartFromAClearWindow(t *testing.T) {
+	f, err := dsl.Parse(`
+screen "Red" width=40 height=40 { Box color="#ff0000" { Spacer width=40 height=40 } }
+screen "Empty" width=40 height=40 { Spacer }
+screen "Wide" width=60 height=40 { Spacer }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(NewRegistry())
+	for _, sc := range []*dsl.Screen{f.Screens[0], f.Screens[1], f.Screens[0], f.Screens[2]} {
+		img, err := s.render(sc, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, g, _, _ := img.At(20, 20).RGBA()
+		if red := sc.Name == "Red"; (r > 0 && g == 0) != red {
+			t.Errorf("%s: pixel %v", sc.Name, img.At(20, 20))
+		}
+	}
+}
