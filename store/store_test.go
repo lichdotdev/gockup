@@ -283,3 +283,23 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("places = %v, %v", got, err)
 	}
 }
+
+func TestGroups(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`, Group: "Flow"}, screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Put("P", "", dsl.Decl{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Box }`}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetGroup("P", dsl.ScreenDecl, "B", " Flow "); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetGroup("P", dsl.ScreenDecl, "nope", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("grouping a missing screen: %v", err)
+	}
+	decls, err := db.Decls("P")
+	if err != nil || decls[0].Group != "Flow" || decls[1].Group != "Flow" {
+		t.Errorf("an overwrite must keep the group, SetGroup trims it: %#v, %v", decls, err)
+	}
+}

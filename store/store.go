@@ -64,6 +64,9 @@ var migrations = []string{
 	// where a screen was dragged to on the board, in dp; NULL keeps it in the automatic rows
 	`ALTER TABLE screens ADD COLUMN x REAL`,
 	`ALTER TABLE screens ADD COLUMN y REAL`,
+	// the folder a screen or component sits in, group "Name" { … } in a file
+	`ALTER TABLE screens ADD COLUMN grp TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE components ADD COLUMN grp TEXT NOT NULL DEFAULT ''`,
 }
 
 // tables maps a declaration kind to the table holding it; it is also the
@@ -211,13 +214,13 @@ func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 func decls(q querier, id int64) ([]dsl.Decl, error) {
 	var decls []dsl.Decl
 	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl} {
-		rows, err := q.Query("SELECT name, source FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
+		rows, err := q.Query("SELECT name, source, grp FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			dc := dsl.Decl{Kind: kind}
-			if err := rows.Scan(&dc.Name, &dc.Text); err != nil {
+			if err := rows.Scan(&dc.Name, &dc.Text, &dc.Group); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -242,10 +245,11 @@ func (d *DB) Put(project, replaces string, dc dsl.Decl) error {
 	return d.tx(project, func(tx *sql.Tx, id int64) error {
 		var res sql.Result
 		if replaces == "" {
-			res, err = tx.Exec(`INSERT INTO `+table+` (project_id, name, position, source)
-				VALUES (?1, ?2, (SELECT coalesce(max(position), -1) + 1 FROM `+table+` WHERE project_id = ?1), ?3)
+			// an overwrite keeps the item's group: SetGroup moves it
+			res, err = tx.Exec(`INSERT INTO `+table+` (project_id, name, position, source, grp)
+				VALUES (?1, ?2, (SELECT coalesce(max(position), -1) + 1 FROM `+table+` WHERE project_id = ?1), ?3, ?4)
 				ON CONFLICT (project_id, name) DO UPDATE SET source = excluded.source, updated_at = CURRENT_TIMESTAMP`,
-				id, dc.Name, dc.Text)
+				id, dc.Name, dc.Text, dc.Group)
 		} else {
 			res, err = tx.Exec("UPDATE "+table+" SET name = ?, source = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?",
 				dc.Name, dc.Text, id, replaces)
@@ -254,6 +258,18 @@ func (d *DB) Put(project, replaces string, dc dsl.Decl) error {
 			return fmt.Errorf("%s already exists", dc.Label())
 		}
 		return affected(res, err, string(dc.Kind)+" "+replaces)
+	})
+}
+
+// SetGroup puts an item in a group; "" takes it out of any.
+func (d *DB) SetGroup(project string, kind dsl.DeclKind, name, group string) error {
+	table, err := table(kind)
+	if err != nil {
+		return err
+	}
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		res, err := tx.Exec("UPDATE "+table+" SET grp = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", strings.TrimSpace(group), id, name)
+		return affected(res, err, string(kind)+" "+name)
 	})
 }
 
@@ -370,7 +386,7 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec("INSERT INTO "+table+" (project_id, name, position, source) VALUES (?, ?, ?, ?)", id, dc.Name, pos[dc.Kind], dc.Text)
+		_, err = tx.Exec("INSERT INTO "+table+" (project_id, name, position, source, grp) VALUES (?, ?, ?, ?, ?)", id, dc.Name, pos[dc.Kind], dc.Text, dc.Group)
 		if isUnique(err) {
 			return fmt.Errorf("%s appears twice", dc.Label())
 		}

@@ -84,6 +84,8 @@ type Screen struct {
 	Line  int
 	// Source is the declaration's text, the comments above it included.
 	Source string
+	// Group is the folder it was declared in, group "Name" { … }; "" for none.
+	Group string
 }
 
 type File struct {
@@ -102,6 +104,8 @@ type Fragment struct {
 	File   string
 	// Source is the declaration's text, the comments above it included.
 	Source string
+	// Group is the folder it was declared in, group "Name" { … }; "" for none.
+	Group string
 }
 
 func (f *File) Screen(name string) *Screen {
@@ -252,6 +256,22 @@ func (p *parser) expect(k tokKind, what string) (token, error) {
 }
 
 // Parse parses a file that imports nothing; use ParseFile or ParseAt for one that does.
+// dedent removes up to n leading spaces or tabs from every line but the first.
+func dedent(text string, n int) string {
+	if n <= 0 {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i := 1; i < len(lines); i++ {
+		j := 0
+		for j < n && j < len(lines[i]) && (lines[i][j] == ' ' || lines[i][j] == '\t') {
+			j++
+		}
+		lines[i] = lines[i][j:]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func Parse(src string) (*File, error) { return ParseAt(src, "") }
 
 type importDecl struct {
@@ -270,14 +290,41 @@ func parseRaw(src string) (*File, []importDecl, error) {
 	var imports []importDecl
 	// from is where the next declaration's text starts: the end of the previous one
 	from := 0
-	source := func() string {
+	// source cuts the declaration just parsed, the comments above it included,
+	// out of src; inside a group it loses the group's indentation
+	source := func(start token) string {
 		end := p.toks[p.pos-1].end
-		text := strings.TrimSpace(src[from:end])
+		col := start.off - strings.LastIndexByte(src[:start.off], '\n') - 1
+		text := dedent(strings.TrimSpace(src[from:end]), col)
 		from = end
 		return text
 	}
+	decl := func(group string) error {
+		start := p.peek()
+		if start.kind == tIdent && start.text == "fragment" {
+			fr, err := p.fragment()
+			if err != nil {
+				return err
+			}
+			fr.Source, fr.Group = source(start), group
+			f.Fragments = append(f.Fragments, fr)
+			return nil
+		}
+		s, err := p.screen()
+		if err != nil {
+			return err
+		}
+		if f.Screen(s.Name) != nil {
+			return &Error{s.Line, fmt.Sprintf("duplicate screen %q", s.Name)}
+		}
+		s.Source, s.Group = source(start), group
+		f.Screens = append(f.Screens, s)
+		return nil
+	}
 	for p.peek().kind != tEOF {
-		if t := p.peek(); t.kind == tIdent && t.text == "import" {
+		t := p.peek()
+		switch {
+		case t.kind == tIdent && t.text == "import":
 			p.next()
 			path, err := p.expect(tString, "the imported file's path")
 			if err != nil {
@@ -285,26 +332,34 @@ func parseRaw(src string) (*File, []importDecl, error) {
 			}
 			imports = append(imports, importDecl{path.text, t.line})
 			from = path.end
-			continue
-		}
-		if t := p.peek(); t.kind == tIdent && t.text == "fragment" {
-			fr, err := p.fragment()
+		case t.kind == tIdent && t.text == "group":
+			p.next()
+			name, err := p.expect(tString, "the group's name")
 			if err != nil {
 				return nil, nil, err
 			}
-			fr.Source = source()
-			f.Fragments = append(f.Fragments, fr)
-			continue
+			if strings.TrimSpace(name.text) == "" {
+				return nil, nil, &Error{name.line, "a group needs a name"}
+			}
+			open, err := p.expect(tLBrace, `"{"`)
+			if err != nil {
+				return nil, nil, err
+			}
+			from = open.end
+			for p.peek().kind != tRBrace {
+				if p.peek().kind == tEOF {
+					return nil, nil, &Error{t.line, fmt.Sprintf("group %q is not closed", name.text)}
+				}
+				if err := decl(name.text); err != nil {
+					return nil, nil, err
+				}
+			}
+			from = p.next().end
+		default:
+			if err := decl(""); err != nil {
+				return nil, nil, err
+			}
 		}
-		s, err := p.screen()
-		if err != nil {
-			return nil, nil, err
-		}
-		if f.Screen(s.Name) != nil {
-			return nil, nil, &Error{s.Line, fmt.Sprintf("duplicate screen %q", s.Name)}
-		}
-		s.Source = source()
-		f.Screens = append(f.Screens, s)
 	}
 	return f, imports, nil
 }

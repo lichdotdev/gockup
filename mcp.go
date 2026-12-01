@@ -48,6 +48,9 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   weight on a call applies to the fragment's root.
 - A project stores each screen and each fragment as its own item (one declaration per write_item);
   every screen sees every fragment of its project, so a project's fragments are its component library.
+- Groups are the sidebar's folders: a flow of screens, a family of fragments. In a file:
+  group "Auth" { fragment Tab { … } fragment Field { … } }; in a project, write_item's group or group_item.
+  A group only organizes: names stay unique across the project and every screen still sees every fragment.
 - In a .gockup file, import "lib/shared.gockup" (relative to the importing file) brings in that file's
   fragments; its screens stay its own showcase. Importing such a file into a project inlines them.
 - Use one screen per state you want to show (e.g. "Login", "Login – error").
@@ -223,6 +226,7 @@ var (
 	projectArg = map[string]any{"type": "string", "description": "project name"}
 	kindArg    = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl)}, "description": "screen, or fragment (a reusable component)"}
 	nameArg    = map[string]any{"type": "string", "description": "the screen's or fragment's name"}
+	groupArg   = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
 	sourceArg  = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … } or a fragment Name { … }"}
 	tools      = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of the design system with its properties.", "inputSchema": schema(map[string]any{})},
@@ -249,7 +253,9 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "write_item", "description": "Create a screen or fragment, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
-			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg}, "project", "source")},
+			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
+		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg, "group": groupArg}, "project", "kind", "name", "group")},
 		{"name": "edit_item", "description": "Replace text in a screen or fragment without resending all of it: old must occur exactly once " +
 			"(include surrounding text to make it unique) unless all is true. A changed name renames the item. The project is validated and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{
@@ -294,6 +300,7 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		All      bool         `json:"all"`
 		Position int          `json:"position"`
 		Path     string       `json:"path"`
+		Group    *string      `json:"group"`
 		SVG      string       `json:"svg"`
 	}
 	if len(raw) > 0 {
@@ -363,9 +370,17 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		}
 		return textResult(decls[i].Text), nil
 	case "write_item":
-		return s.writeItem(args.Project, args.Source, false)
+		return s.writeItem(args.Project, args.Source, args.Group, false)
 	case "validate_item":
-		return s.writeItem(args.Project, args.Source, true)
+		return s.writeItem(args.Project, args.Source, nil, true)
+	case "group_item":
+		if args.Group == nil {
+			return toolResult{}, errors.New("group is required; empty takes the item out of its group")
+		}
+		if err := s.db.SetGroup(args.Project, args.Kind, args.Name, *args.Group); err != nil {
+			return toolResult{}, err
+		}
+		return textResult(fmt.Sprintf("%s %q is in group %q", args.Kind, args.Name, *args.Group)), nil
 	case "edit_item":
 		return s.editItem(args.Project, args.Kind, args.Name, args.Old, args.New, args.All)
 	case "delete_item":
@@ -412,7 +427,7 @@ func (r *Registry) checkDecls(next []dsl.Decl, assets map[string][]byte) ([]Prob
 	return probs, nil
 }
 
-func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, error) {
+func (s *mcpServer) writeItem(project, src string, group *string, dryRun bool) (toolResult, error) {
 	d, err := dsl.ParseDecl(src)
 	if err != nil {
 		return toolResult{}, err
@@ -439,6 +454,11 @@ func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, err
 	}
 	if err := s.db.Put(project, "", d); err != nil {
 		return toolResult{}, err
+	}
+	if group != nil {
+		if err := s.db.SetGroup(project, d.Kind, d.Name, *group); err != nil {
+			return toolResult{}, err
+		}
 	}
 	return warned("wrote "+d.Label(), "wrote "+d.Label(), probs), nil
 }

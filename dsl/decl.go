@@ -19,6 +19,8 @@ type Decl struct {
 	Kind DeclKind
 	Name string
 	Text string
+	// Group is the folder the declaration sits in; "" for none.
+	Group string
 }
 
 // Label names the declaration in error messages.
@@ -36,9 +38,9 @@ func ParseDecl(text string) (Decl, error) {
 		return Decl{}, err
 	}
 	if len(f.Fragments) == 1 {
-		return Decl{FragmentDecl, f.Fragments[0].Name, f.Fragments[0].Source}, nil
+		return Decl{Kind: FragmentDecl, Name: f.Fragments[0].Name, Text: f.Fragments[0].Source}, nil
 	}
-	return Decl{ScreenDecl, f.Screens[0].Name, f.Screens[0].Source}, nil
+	return Decl{Kind: ScreenDecl, Name: f.Screens[0].Name, Text: f.Screens[0].Source}, nil
 }
 
 func parseOne(text string) (*File, error) {
@@ -96,19 +98,38 @@ func SplitFile(path string) ([]Decl, error) {
 	}
 	var decls []Decl
 	for _, fr := range f.Fragments {
-		decls = append(decls, Decl{FragmentDecl, fr.Name, fr.Source})
+		decls = append(decls, Decl{FragmentDecl, fr.Name, fr.Source, fr.Group})
 	}
 	for _, s := range f.Screens {
-		decls = append(decls, Decl{ScreenDecl, s.Name, s.Source})
+		decls = append(decls, Decl{ScreenDecl, s.Name, s.Source, s.Group})
 	}
 	return decls, nil
 }
 
-// JoinDecls writes declarations back as one file, the inverse of SplitFile.
+// JoinDecls writes declarations back as one file, the inverse of SplitFile;
+// a run of declarations of one kind in one group goes into a group block.
 func JoinDecls(decls []Decl) string {
-	texts := make([]string, len(decls))
+	var b strings.Builder
 	for i, d := range decls {
-		texts[i] = d.Text
+		prev := Decl{}
+		if i > 0 {
+			prev = decls[i-1]
+			if prev.Group != "" && (prev.Group != d.Group || prev.Kind != d.Kind) {
+				b.WriteString("}\n")
+			}
+			b.WriteString("\n")
+		}
+		if d.Group == "" {
+			b.WriteString(d.Text + "\n")
+			continue
+		}
+		if i == 0 || prev.Group != d.Group || prev.Kind != d.Kind {
+			fmt.Fprintf(&b, "group %s {\n", strconv.Quote(d.Group))
+		}
+		b.WriteString("  " + strings.ReplaceAll(d.Text, "\n", "\n  ") + "\n")
 	}
-	return strings.Join(texts, "\n\n") + "\n"
+	if n := len(decls); n > 0 && decls[n-1].Group != "" {
+		b.WriteString("}\n")
+	}
+	return b.String()
 }

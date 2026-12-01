@@ -757,3 +757,23 @@ func TestEmptyGotoIsNoLink(t *testing.T) {
 		t.Errorf("problems = %v, %v", probs, err)
 	}
 }
+
+func TestMCPGroups(t *testing.T) {
+	db := testDB(t)
+	resps := mcpCall(t, NewRegistry(), db,
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `fragment Gap { Spacer }`, "group": "Layout"}),
+		call("write_item", map[string]any{"project": "P", "source": `fragment Gap { Spacer height=2 }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Gap }`}),
+		call("group_item", map[string]any{"project": "P", "kind": "screen", "name": "A", "group": "Flow"}),
+		call("group_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
+		call("read_project", map[string]any{"project": "P"}),
+	)
+	if txt, isErr := toolText(t, resps[5]); !isErr || !strings.Contains(txt, "group is required") {
+		t.Errorf("group_item without group: %q", txt)
+	}
+	want := "group \"Layout\" {\n  fragment Gap { Spacer height=2 }\n}\n\ngroup \"Flow\" {\n  screen \"A\" { Gap }\n}\n"
+	if txt, _ := toolText(t, resps[6]); txt != want {
+		t.Errorf("read_project = %q, want %q", txt, want)
+	}
+}
