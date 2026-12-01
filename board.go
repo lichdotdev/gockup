@@ -49,7 +49,7 @@ var (
 )
 
 // tool is what a drag on the board does, as in Figma: Move (V) drags frames,
-// Hand (H, or Space held) only pans.
+// Hand (H, or Space or Ctrl held) only pans.
 type tool int
 
 const (
@@ -71,7 +71,8 @@ type board struct {
 	pointer f32.Point
 	hover   bool
 	tool    tool
-	space   bool
+	// space and ctrl held turn any tool into the hand for a moment
+	space, ctrl bool
 	// a press: where it went down and last moved, the frame it grabbed ("" pans).
 	// moved tells a drag from a click.
 	pressed    bool
@@ -209,14 +210,14 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	return color.NRGBA{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: m(a.A, b.A)}
 }
 
-func (b *board) hand() bool { return b.tool == toolHand || b.space }
+func (b *board) hand() bool { return b.tool == toolHand || b.space || b.ctrl }
 
 // events reads the keys and the pointer; it reports whether the zoom or the
 // tool changed, which the zoom bar and the tool bar show.
 func (b *board) events(gtx layout.Context) bool {
 	zoomed := false
 	for {
-		ev, ok := gtx.Event(key.Filter{Focus: b, Name: key.NameSpace}, key.Filter{Focus: b, Name: "V"}, key.Filter{Focus: b, Name: "H"})
+		ev, ok := gtx.Event(key.Filter{Focus: b, Name: key.NameSpace}, key.Filter{Focus: b, Name: key.NameCtrl}, key.Filter{Focus: b, Name: "V"}, key.Filter{Focus: b, Name: "H"})
 		if !ok {
 			break
 		}
@@ -227,6 +228,8 @@ func (b *board) events(gtx layout.Context) bool {
 		switch {
 		case e.Name == key.NameSpace:
 			b.space = e.State == key.Press
+		case e.Name == key.NameCtrl:
+			b.ctrl = e.State == key.Press
 		case e.State == key.Press && e.Name == "V":
 			b.tool, zoomed = toolMove, true
 		case e.State == key.Press && e.Name == "H":
@@ -260,8 +263,9 @@ func (b *board) events(gtx layout.Context) bool {
 			gtx.Execute(key.FocusCmd{Tag: b})
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons.Contain(pointer.ButtonTertiary) {
 				b.pressed, b.from, b.last, b.moved, b.grab = true, e.Position, e.Position, false, ""
-				// the middle button always pans
-				if !b.hand() && !e.Buttons.Contain(pointer.ButtonTertiary) {
+				// the middle button always pans, and so does a press with Ctrl down
+				// even when the board has not got the keys yet
+				if !b.hand() && !e.Buttons.Contain(pointer.ButtonTertiary) && !e.Modifiers.Contain(key.ModCtrl) {
 					for _, f := range slices.Backward(b.frames) {
 						if e.Position.Round().In(f.rect) {
 							b.grab, b.dragAt = f.name, f.place

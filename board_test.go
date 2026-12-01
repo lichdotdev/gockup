@@ -9,6 +9,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -170,6 +171,21 @@ func TestBoardTools(t *testing.T) {
 	drag(ax+70, ay-10, 10, 10)
 	if b.dropped != "" || b.offset != off.Add(f32.Pt(10, 10)) {
 		t.Errorf("Space held over a frame: dropped %q offset %v", b.dropped, b.offset)
+	}
+
+	b.space = false
+	a = b.frames[0].rect.Min.Add(image.Pt(50, 70))
+	ax, ay = float32(a.X), float32(a.Y)
+	off = b.offset
+	b.clicked, b.dropped = "", ""
+	ctrl := func(x, y float32, k pointer.Kind) event.Event {
+		e := at(x, y, k).(pointer.Event)
+		e.Modifiers = key.ModCtrl
+		return e
+	}
+	send(ctrl(ax, ay, pointer.Press), ctrl(ax+15, ay+5, pointer.Move), ctrl(ax+15, ay+5, pointer.Release))
+	if b.dropped != "" || b.offset != off.Add(f32.Pt(15, 5)) {
+		t.Errorf("Ctrl held over a frame: dropped %q offset %v", b.dropped, b.offset)
 	}
 }
 
