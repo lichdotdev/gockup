@@ -513,9 +513,11 @@ func (a *studio) act(action string) {
 	case "menu-close":
 		a.menu = ""
 	case "ctx":
+		// a right click selects the row and opens its menu where it is: the
+		// board neither pans to the screen nor goes to its group
 		kind, name, _ := strings.Cut(arg, ":")
-		a.act("sel:" + arg)
 		a.selKind, a.selName, a.menu = dsl.DeclKind(kind), name, arg
+		a.seen(a.selKind, name)
 	case "grp":
 		kind, rest, _ := strings.Cut(arg, ":")
 		name, group, _ := strings.Cut(rest, groupSep)

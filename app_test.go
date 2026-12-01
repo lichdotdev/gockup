@@ -602,3 +602,24 @@ func TestRightClickMovesTheContextMenu(t *testing.T) {
 		t.Errorf("click on B with A's menu open: menu %q, gotos %v", a.menu, got)
 	}
 }
+
+func TestRightClickDoesNotMoveTheBoard(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`, Group: "G1"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`, Group: "G2"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("page:G1")
+	a.board.focus, a.board.fit = "", false
+	a.act("ctx:screen:B")
+	if a.board.focus != "" || a.board.fit || a.page != "G1" {
+		t.Errorf("right click on B: focus %q, fit %v, page %q; the board must stay put", a.board.focus, a.board.fit, a.page)
+	}
+	if a.selName != "B" || a.menu != "screen:B" {
+		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)
+	}
+}
