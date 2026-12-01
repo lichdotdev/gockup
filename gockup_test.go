@@ -717,3 +717,35 @@ func TestMCPAssets(t *testing.T) {
 		t.Errorf("assets = %q", txt)
 	}
 }
+
+func TestOverlayPlacesItsChildrenByAlign(t *testing.T) {
+	r := NewRegistry()
+	var clk widget.Clickable
+	r.Register("Base", Component{Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{Size: image.Pt(100, 80)} }})
+	r.Register("Dot", Component{Layout: func(c *Ctx) layout.Dimensions {
+		return clk.Layout(c.Gtx, func(layout.Context) layout.Dimensions { return layout.Dimensions{Size: image.Pt(10, 10)} })
+	}})
+	f, err := dsl.Parse(`screen "A" { Overlay align=se { Base Dot } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(r)
+	var router input.Router
+	frame := func() bool {
+		ops := new(op.Ops)
+		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Constraints{Max: image.Pt(500, 500)}}
+		clicked := clk.Clicked(gtx)
+		s.Layout(gtx, f.Screens[0])
+		router.Frame(ops)
+		return clicked
+	}
+	frame()
+	at := f32.Pt(95, 75) // the base's bottom right corner
+	router.Queue(
+		pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at},
+	)
+	if !frame() {
+		t.Error("align=se did not put the dot in the base's bottom right corner")
+	}
+}

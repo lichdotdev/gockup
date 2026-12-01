@@ -65,6 +65,8 @@ func registerBuiltins(r *Registry) {
 			}
 			dims := layout.Background{}.Layout(gtx,
 				func(gtx layout.Context) layout.Dimensions {
+					// as in CSS, a radius past half the side makes a pill, not a broken shape
+					radius = min(radius, gtx.Constraints.Min.X/2, gtx.Constraints.Min.Y/2)
 					rect := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, radius)
 					paint.FillShape(gtx.Ops, col, rect.Op(gtx.Ops))
 					return layout.Dimensions{Size: gtx.Constraints.Min}
@@ -213,7 +215,8 @@ func layoutOverlay(c *Ctx) layout.Dimensions {
 	dir := directions[c.Enum("align")]
 	for _, k := range kids[1:] {
 		gtx := c.Gtx
-		gtx.Constraints = layout.Constraints{Max: base.Size}
+		// Direction aligns within the minimum: with none, every overlay sat at the corner
+		gtx.Constraints = layout.Exact(base.Size)
 		dir.Layout(gtx, k.Widget)
 	}
 	return base
