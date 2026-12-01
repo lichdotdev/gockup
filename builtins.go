@@ -14,6 +14,7 @@ import (
 )
 
 func registerBuiltins(r *Registry) {
+	r.Register(ImageNode, imageComponent)
 	r.Register("Flex", Component{
 		Doc:      "lays children out in a row or column; a child with weight=N shares the free space",
 		Children: true,
@@ -47,11 +48,13 @@ func registerBuiltins(r *Registry) {
 		},
 	})
 	r.Register("Box", Component{
-		Doc:      "paints a rounded background behind its children, which are stacked",
+		Doc:      "paints a rounded background behind its children, which are stacked, and a border over them",
 		Children: true,
 		Props: []Prop{
 			{Name: "color", Type: Color, Default: color.NRGBA{}},
 			{Name: "radius", Type: Number, Default: 0, Doc: "corner radius, in dp"},
+			{Name: "border", Type: Number, Default: 0, Doc: "border width, in dp, drawn inside the box"},
+			{Name: "borderColor", Type: Color, Default: color.NRGBA{A: 0xff}},
 			{Name: "fill", Type: Bool, Default: false, Doc: "take all the space given (a scrim over an Overlay's base, say)"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
@@ -60,7 +63,7 @@ func registerBuiltins(r *Registry) {
 			if c.Bool("fill") {
 				gtx.Constraints.Min = gtx.Constraints.Max
 			}
-			return layout.Background{}.Layout(gtx,
+			dims := layout.Background{}.Layout(gtx,
 				func(gtx layout.Context) layout.Dimensions {
 					rect := clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, radius)
 					paint.FillShape(gtx.Ops, col, rect.Op(gtx.Ops))
@@ -68,6 +71,12 @@ func registerBuiltins(r *Registry) {
 				},
 				stacked(c.Children()),
 			)
+			if w := gtx.Dp(c.Dp("border")); w > 0 {
+				// the stroke is centered on its path: inset it half a width to keep it inside
+				rect := clip.UniformRRect(image.Rectangle{Max: dims.Size}.Inset(w/2), max(radius-w/2, 0))
+				paint.FillShape(gtx.Ops, c.Color("borderColor"), clip.Stroke{Path: rect.Path(gtx.Ops), Width: float32(w)}.Op())
+			}
+			return dims
 		},
 	})
 	r.Register("Overlay", Component{
