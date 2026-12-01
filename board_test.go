@@ -397,3 +397,45 @@ func TestFlashlightOnlyOverTheBackground(t *testing.T) {
 		}
 	}
 }
+
+// Snapshots at a new zoom render one at a time, a tenth of a second each:
+// swapping each frame in as it came made the board flicker frame by frame
+// after a zoom. The frames keep their old snapshots until all have new ones.
+func TestFramesSharpenTogetherAfterAZoom(t *testing.T) {
+	release := map[string]chan struct{}{"A": make(chan struct{}), "B": make(chan struct{})}
+	done := make(chan struct{}, 4)
+	b := &board{
+		render: func(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
+			if scale == 2 {
+				<-release[sc.Name]
+			}
+			return image.NewRGBA(image.Rect(0, 0, int(scale), 1)), nil
+		},
+		invalidate: func() { done <- struct{}{} },
+	}
+	a, bb := &dsl.Screen{Name: "A"}, &dsl.Screen{Name: "B"}
+	names := []string{"A", "B"}
+	at := func(scale float32) snapKey { return snapKey{1, scale} }
+	b.snapshotOf(a, at(1))
+	b.snapshotOf(bb, at(1))
+	<-done
+	<-done
+	b.sharpen(names, at(1))
+
+	b.snapshotOf(a, at(2))
+	b.snapshotOf(bb, at(2))
+	close(release["A"])
+	<-done
+	b.sharpen(names, at(2))
+	if s, _ := b.snapshotOf(a, at(2)); s.key.scale != 1 {
+		t.Errorf("A sharpened to %v before B had its snapshot", s.key.scale)
+	}
+	close(release["B"])
+	<-done
+	b.sharpen(names, at(2))
+	for _, sc := range []*dsl.Screen{a, bb} {
+		if s, ok := b.snapshotOf(sc, at(2)); !ok || s.key.scale != 2 {
+			t.Errorf("%s at %v (ok %v) once every frame had its snapshot", sc.Name, s.key.scale, ok)
+		}
+	}
+}

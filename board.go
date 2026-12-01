@@ -114,6 +114,9 @@ type board struct {
 	version int
 	snapMu  sync.Mutex
 	snaps   map[string]snapshot
+	// fresh holds snapshots at a new scale until every frame has one, so the
+	// frames sharpen together, not one by one as their renders come in
+	fresh   map[string]snapshot
 	pending map[string]snapKey
 }
 
@@ -140,17 +143,22 @@ func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
 	b.snapMu.Lock()
 	defer b.snapMu.Unlock()
 	if b.snaps == nil {
-		b.snaps, b.pending = map[string]snapshot{}, map[string]snapKey{}
+		b.snaps, b.fresh, b.pending = map[string]snapshot{}, map[string]snapshot{}, map[string]snapKey{}
 	}
 	s, ok := b.snaps[sc.Name]
-	if (!ok || s.key != want) && b.pending[sc.Name] != want {
+	if (!ok || s.key != want) && b.fresh[sc.Name].key != want && b.pending[sc.Name] != want {
 		b.pending[sc.Name] = want
 		render, invalidate := b.render, b.invalidate
 		go func() {
 			img, err := render(sc, want.scale)
 			b.snapMu.Lock()
 			if err == nil && b.pending[sc.Name] == want {
-				b.snaps[sc.Name] = snapshot{key: want, img: paint.NewImageOp(img)}
+				snap := snapshot{key: want, img: paint.NewImageOp(img)}
+				if b.snaps[sc.Name].key.version == want.version {
+					b.fresh[sc.Name] = snap
+				} else {
+					b.snaps[sc.Name] = snap
+				}
 				delete(b.pending, sc.Name)
 			}
 			b.snapMu.Unlock()
@@ -160,6 +168,23 @@ func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
 		}()
 	}
 	return s, ok && s.key.version == want.version
+}
+
+// sharpen shows the snapshots at want once each of names has one.
+func (b *board) sharpen(names []string, want snapKey) {
+	b.snapMu.Lock()
+	defer b.snapMu.Unlock()
+	for _, n := range names {
+		if b.snaps[n].key != want && b.fresh[n].key != want {
+			return
+		}
+	}
+	for _, n := range names {
+		if f, ok := b.fresh[n]; ok && f.key == want {
+			b.snaps[n] = f
+		}
+	}
+	clear(b.fresh)
 }
 
 type boardFrame struct {
@@ -695,6 +720,15 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			outline := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
 			paint.FillShape(gtx.Ops, col, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
+	}
+	if b.render != nil {
+		var names []string
+		for _, sc := range screens {
+			if sc.Name != selected {
+				names = append(names, sc.Name)
+			}
+		}
+		b.sharpen(names, snapKey{b.version, snapScale(b.zoom, px)})
 	}
 	switch {
 	case b.pressed && b.moved:
