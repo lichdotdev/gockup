@@ -240,6 +240,16 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
 		{"name": "delete_project", "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "list_places", "description": "Where each screen sits on the board and its size, in dp: placed (dragged, or by place_screens) or automatic.",
+			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "place_screens", "description": "Move screens on the board, in dp, one change the user can undo. Lay them out as the user's journey: " +
+			"each screen left of the ones it leads to, a screen's states (\"Login – error\") under it, frames apart by about a tenth of their width " +
+			"across and a fifth of their height down, so their titles fit. Check list_places first.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "places": map[string]any{
+				"type": "object", "description": "by screen name, where its top left corner goes",
+				"additionalProperties": map[string]any{"type": "object", "properties": map[string]any{
+					"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "required": []string{"x", "y"}},
+			}}, "project", "places")},
 		{"name": "list_assets", "description": "List the project's assets, the .svg and .png files Image src= draws.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
 		{"name": "add_asset", "description": "Add or replace an asset: a file from disk (path), or SVG text (name and svg). Draw it with Image src=\"name\".",
@@ -306,6 +316,10 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		Path     string       `json:"path"`
 		Group    *string      `json:"group"`
 		SVG      string       `json:"svg"`
+		Places   map[string]struct {
+			X float32 `json:"x"`
+			Y float32 `json:"y"`
+		} `json:"places"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -377,6 +391,20 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		return s.writeItem(args.Project, args.Source, args.Group, false)
 	case "validate_item":
 		return s.writeItem(args.Project, args.Source, nil, true)
+	case "list_places":
+		return s.listPlaces(args.Project)
+	case "place_screens":
+		if len(args.Places) == 0 {
+			return toolResult{}, errors.New("places is required: the screens to place, by name, each with its x and y")
+		}
+		places := map[string][2]float32{}
+		for name, p := range args.Places {
+			places[name] = [2]float32{p.X, p.Y}
+		}
+		if err := s.db.Arrange(args.Project, places); err != nil {
+			return toolResult{}, err
+		}
+		return s.listPlaces(args.Project)
 	case "group_item":
 		if args.Group == nil {
 			return toolResult{}, errors.New("group is required; empty takes the item out of its group")
@@ -401,6 +429,35 @@ func textResult(s string) toolResult { return toolResult{Content: []content{{Typ
 
 func findDecl(decls []dsl.Decl, kind dsl.DeclKind, name string) int {
 	return slices.IndexFunc(decls, func(d dsl.Decl) bool { return d.Kind == kind && d.Name == name })
+}
+
+// listPlaces tells where each screen sits on the board and its size, in dp:
+// placed by a drag or place_screens, or automatic, the next free spot of the rows.
+func (s *mcpServer) listPlaces(project string) (toolResult, error) {
+	decls, err := s.db.Decls(project)
+	if err != nil {
+		return toolResult{}, err
+	}
+	f, err := dsl.ParseDecls(decls)
+	if err != nil {
+		return toolResult{}, err
+	}
+	stored, err := s.db.Places(project)
+	if err != nil {
+		return toolResult{}, err
+	}
+	if len(f.Screens) == 0 {
+		return textResult("no screens yet"), nil
+	}
+	var b strings.Builder
+	for i, p := range boardPlaces(f.Screens, stored) {
+		sc, how := f.Screens[i], "automatic"
+		if _, ok := stored[sc.Name]; ok {
+			how = "placed"
+		}
+		fmt.Fprintf(&b, "%q x=%g y=%g width=%d height=%d (%s)\n", sc.Name, p.X, p.Y, sc.Width, sc.Height, how)
+	}
+	return textResult(b.String()), nil
 }
 
 func (s *mcpServer) listProjects() (toolResult, error) {

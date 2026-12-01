@@ -813,3 +813,35 @@ func TestMCPFromAppPrompt(t *testing.T) {
 		t.Error("an unknown prompt should be -32602")
 	}
 }
+
+func TestMCPPlaces(t *testing.T) {
+	db := testDB(t)
+	resps := mcpCall(t, NewRegistry(), db,
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" width=360 height=640 { Spacer }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "B" width=360 height=640 { Spacer }`}),
+		call("list_places", map[string]any{"project": "P"}),
+		call("place_screens", map[string]any{"project": "P", "places": map[string]any{"B": map[string]any{"x": 500, "y": -20}}}),
+		call("list_places", map[string]any{"project": "P"}),
+		call("place_screens", map[string]any{"project": "P", "places": map[string]any{"nope": map[string]any{"x": 1, "y": 1}}}),
+		call("place_screens", map[string]any{"project": "P"}),
+	)
+	if txt, _ := toolText(t, resps[3]); !strings.Contains(txt, `"A" x=0 y=0 width=360 height=640 (automatic)`) {
+		t.Errorf("list_places before: %q", txt)
+	}
+	if txt, isErr := toolText(t, resps[4]); isErr {
+		t.Errorf("place_screens: %q", txt)
+	}
+	if txt, _ := toolText(t, resps[5]); !strings.Contains(txt, `"B" x=500 y=-20 width=360 height=640 (placed)`) {
+		t.Errorf("list_places after: %q", txt)
+	}
+	if txt, isErr := toolText(t, resps[6]); !isErr || !strings.Contains(txt, "nope") {
+		t.Errorf("placing a missing screen: %q", txt)
+	}
+	if txt, isErr := toolText(t, resps[7]); !isErr || !strings.Contains(txt, "places is required") {
+		t.Errorf("place_screens without places: %q", txt)
+	}
+	if p, _ := db.Places("P"); p["B"] != [2]float32{500, -20} {
+		t.Errorf("stored = %v", p)
+	}
+}
