@@ -99,21 +99,25 @@ func (s *Session) RenderOverview(screens []*dsl.Screen, scale float32) ([]byte, 
 	return encodePNG(sheet)
 }
 
-// overviewPlaces lays boxes out left to right, starting a row where the next
-// would pass overviewMaxWidth; it returns each box's corner and the sheet's size.
 func overviewPlaces(sizes []image.Point) ([]image.Point, image.Point) {
+	return rowPlaces(sizes, overviewMaxWidth, overviewGap)
+}
+
+// rowPlaces lays boxes out left to right, gap apart, starting a row where the
+// next would pass rowWidth; it returns each box's corner and the sheet's size.
+func rowPlaces(sizes []image.Point, rowWidth, gap int) ([]image.Point, image.Point) {
 	places := make([]image.Point, len(sizes))
 	var size, at image.Point
 	rowH := 0
 	for i, b := range sizes {
-		if at.X > 0 && at.X+b.X > overviewMaxWidth {
-			at = image.Pt(0, at.Y+rowH+overviewGap)
+		if at.X > 0 && at.X+b.X > rowWidth {
+			at = image.Pt(0, at.Y+rowH+gap)
 			rowH = 0
 		}
 		places[i] = at
 		size = image.Pt(max(size.X, at.X+b.X), max(size.Y, at.Y+b.Y))
 		rowH = max(rowH, b.Y)
-		at.X += b.X + overviewGap
+		at.X += b.X + gap
 	}
 	return places, size
 }

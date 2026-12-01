@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/font/opentype"
 	"gioui.org/layout"
@@ -88,6 +90,9 @@ type studio struct {
 	selName string
 	// confirm is the delete action clicked once, waiting for the second click.
 	confirm   string
+	inspector bool
+	board     board
+	th        *material.Theme
 	status    string
 	srcStatus string
 
@@ -128,6 +133,7 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	// system fonts for the UI, plus Go Mono for the inspector's source
 	mono, _ := opentype.ParseCollection(gomono.TTF)
 	th.Shaper = text.NewShaper(text.WithCollection(mono))
+	a.th = th
 	a.ui = a.registry(th)
 	a.uiSess = NewSession(a.ui)
 	a.uiSess.SetAssets(appIcons())
@@ -199,6 +205,19 @@ func (a *studio) act(action string) {
 		a.project = ""
 	case "open":
 		a.project, a.selKind, a.selName = arg, "", ""
+		a.board = board{fit: true}
+	case "inspector":
+		a.inspector = !a.inspector
+	case "zoom-in", "zoom-out":
+		f := float32(zoomStep)
+		if verb == "zoom-out" {
+			f = 1 / f
+		}
+		if a.board.zoom > 0 {
+			a.board.zoomAt(f32.Pt(float32(a.board.size.X)/2, float32(a.board.size.Y)/2), f)
+		}
+	case "zoom-fit":
+		a.board.fit = true
 	case "new-project":
 		err = a.newProject()
 	case "del-project":
@@ -208,6 +227,7 @@ func (a *studio) act(action string) {
 	case "sel":
 		kind, name, _ := strings.Cut(arg, ":")
 		a.selKind, a.selName = dsl.DeclKind(kind), name
+		a.board.focus = name
 	case "move":
 		kind, rest, _ := strings.Cut(arg, ":")
 		pos, name, _ := strings.Cut(rest, ":")
@@ -309,12 +329,17 @@ func (a *studio) watch() {
 
 // refresh rereads the database and regenerates the app's UI; a.mu must be held.
 func (a *studio) refresh() {
-	var src string
 	if a.project != "" {
-		src = a.loadProject()
+		a.loadProject()
 	}
-	if a.project == "" {
-		src = a.homeScreen()
+	a.regen()
+}
+
+// regen redraws the app's UI from the state already loaded; a.mu must be held.
+func (a *studio) regen() {
+	src := a.homeScreen()
+	if a.project != "" {
+		src = a.projectScreen()
 	}
 	f, err := dsl.Parse(appLibrary + "\n" + src)
 	if err != nil {
@@ -363,13 +388,12 @@ func (a *studio) homeScreen() string {
 	return b.String()
 }
 
-// loadProject reads the open project; it returns its screen, or "" with the
-// project closed when it is gone.
-func (a *studio) loadProject() string {
+// loadProject reads the open project, closing it when it is gone.
+func (a *studio) loadProject() {
 	decls, err := a.db.Decls(a.project)
 	if errors.Is(err, store.ErrNotFound) {
 		a.project = ""
-		return ""
+		return
 	}
 	a.decls, a.loadErr = decls, err
 	a.file, a.probs, a.canvas = nil, nil, nil
@@ -395,7 +419,6 @@ func (a *studio) loadProject() string {
 		}
 	}
 	a.canvas = a.canvasScreen()
-	return a.projectScreen()
 }
 
 // canvasScreen is the selected screen, or the selected component laid out
@@ -512,9 +535,23 @@ func (a *studio) projectScreen() string {
 	default:
 		fmt.Fprintf(&b, "StatusPill text=\"Valid\" color=%q tint=%q\n", okColor, okColor+"1f")
 	}
+	if a.inspector {
+		b.WriteString("InspectorToggle color=\"#9b8cff\" bg=\"#9b8cff26\"\n")
+	} else {
+		b.WriteString("InspectorToggle\n")
+	}
 	b.WriteString("} } }\nHLine\n")
 	a.notices(&b)
-	b.WriteString("Overlay align=ne weight=1 {\nCanvas\nInset all=16 { Panel title=\"INSPECTOR\" {\n")
+	b.WriteString("Overlay align=ne weight=1 {\nOverlay align=se {\nCanvas\n")
+	if a.selKind == dsl.ScreenDecl {
+		fmt.Fprintf(&b, "Inset all=16 { ZoomBar zoom=%q }\n", fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
+	}
+	b.WriteString("}\n")
+	if !a.inspector {
+		b.WriteString("}\n} } }\n")
+		return b.String()
+	}
+	b.WriteString("Inset all=16 { Panel title=\"INSPECTOR\" {\n")
 	if a.loadErr != nil {
 		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", a.loadErr.Error(), "#2a1414", errColor)
 	}
@@ -558,6 +595,13 @@ func (a *studio) notices(b *strings.Builder) {
 }
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
+	if a.selKind == dsl.ScreenDecl && a.file != nil {
+		sel := func(name string) { a.selKind, a.selName = dsl.ScreenDecl, name; a.regen() }
+		if a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.selName, sel) {
+			a.regen()
+		}
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
 	paint.FillShape(gtx.Ops, appCanvasBg, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	if sc := a.canvas; sc != nil {
 		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
