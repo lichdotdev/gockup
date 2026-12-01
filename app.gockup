@@ -184,12 +184,12 @@ fragment Crumb text="" color="#8a8a93" bold=false open="" {
 // the status pill opens the inspector too, since problems are what it shows
 fragment StatusPill text="" color="#3ecf8e" tint="#3ecf8e1f" {
   Box color=$tint radius=999 goto="inspector" {
-    Inset top=4 bottom=4 left=10 right=10 { Text text=$text size=12 bold=true color=$color }
+    Inset top=6 bottom=7 left=12 right=12 { Text text=$text size=12 bold=true color=$color }
   }
 }
 
 fragment InspectorToggle color="#8a8a93" bg="#00000000" {
-  Box color=$bg radius=8 goto="inspector" {
+  Box color=$bg radius=999 goto="inspector" {
     Inset all=6 { Image src="panel.svg" width=18 color=$color }
   }
 }
