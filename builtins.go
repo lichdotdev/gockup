@@ -109,17 +109,16 @@ func registerBuiltins(r *Registry) {
 		},
 	})
 	r.Register("Center", Component{
-		Doc:      "centers its children in the available space; axis=horizontal keeps them at the top, as a reading column",
+		Doc:      "centers its children in the space it is made to fill (the screen, a weight, a stretch); otherwise it is as big as they are; axis=horizontal keeps them at the top, as a reading column",
 		Children: true,
 		Props: []Prop{
 			{Name: "axis", Type: Enum, Enum: []string{"both", "horizontal", "vertical"}},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
-			gtx := c.Gtx
-			gtx.Constraints.Min = gtx.Constraints.Max
 			dir := map[string]layout.Direction{"both": layout.Center, "horizontal": layout.N, "vertical": layout.W}[c.Enum("axis")]
 			kids := stacked(c.Children())
-			return dir.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			// like CSS, it fills the minimum it is handed, not all it may take
+			return dir.Layout(c.Gtx, func(gtx layout.Context) layout.Dimensions {
 				// N and W keep the cross axis' minimum, which would stretch the children and pin them to the edge
 				gtx.Constraints.Min = image.Point{}
 				return kids(gtx)

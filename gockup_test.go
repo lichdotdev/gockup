@@ -454,11 +454,25 @@ func TestOverlayAlignsOverTheBase(t *testing.T) {
 	}
 }
 
+func TestCenterInsideAFlexIsAsTallAsItsChild(t *testing.T) {
+	r := NewRegistry()
+	r.Register("Dot", Component{Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{Size: image.Pt(10, 10)} }})
+	// examples/login.gockup's tab bar: a Center in a column took all its height
+	f, err := dsl.Parse(`screen "A" { Flex axis=vertical align=stretch { Center { Dot } Dot } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dims := NewSession(r).Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Constraints{Max: image.Pt(200, 100)}}, f.Screens[0])
+	if dims.Size != image.Pt(200, 20) {
+		t.Errorf("size = %v, want 200x20: the Center stretched across, as tall as its dot", dims.Size)
+	}
+}
+
 func TestCenterFillsTheSpaceInsideAStack(t *testing.T) {
 	r := NewRegistry()
 	r.Register("Dot", Component{Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{Size: image.Pt(10, 10)} }})
-	// a Flex child gets no minimum, which once left Center as small as its child
-	f, err := dsl.Parse(`screen "A" { Flex { Center { Dot } } }`)
+	// a Flex child gets no minimum: weight and stretch are what make Center fill it
+	f, err := dsl.Parse(`screen "A" { Flex align=stretch { Center weight=1 { Dot } } }`)
 	if err != nil {
 		t.Fatal(err)
 	}

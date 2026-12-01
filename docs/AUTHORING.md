@@ -32,8 +32,9 @@ The builtins follow CSS where Gio does not:
 
 - `Flex align=stretch` fills the cross axis; any other `align` hands children **no** cross minimum, so
   `align=end` works even inside a stretched parent (Gio would pass the minimum on).
-- `Center` fills the space given; `axis=horizontal` keeps its child at the top, the reading column of Settings
-  and chat (`Center axis=horizontal { Sized width=560 { … } }`).
+- `Center` fills only what it is made to fill (the screen, a `weight`, an `align=stretch`), as in CSS;
+  elsewhere it is as big as its child. `axis=horizontal` keeps its child at the top, the reading column of
+  Settings and chat (`Center axis=horizontal weight=1 { Sized width=560 { … } }`).
 - `Sized width= height=` fixes a region (a 260dp sidebar); without it a fill-the-space component takes all.
 - `Overlay align=nw { base Inset left=230 top=60 { Popover … } }`: an open menu, a dialog or a toast over a
   screen. The first child sets the size; Inset moves an overlay off its edge.
