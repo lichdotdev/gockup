@@ -213,17 +213,28 @@ func TestCtrlShowsTheHandWithoutClickingTheBoard(t *testing.T) {
 	}
 	frame()
 	// the board never got a click, so it holds no key focus
-	router.Queue(key.Event{Name: key.NameCtrl, State: key.Press})
+	// a real Ctrl press comes with Ctrl among its modifiers
+	router.Queue(key.Event{Name: key.NameCtrl, State: key.Press, Modifiers: key.ModCtrl})
 	if changed := frame(); !b.hand() || !changed {
 		t.Errorf("Ctrl down: hand %v, changed %v; the tool bar must show the hand", b.hand(), changed)
 	}
-	router.Queue(key.Event{Name: key.NameCtrl, State: key.Release})
+	router.Queue(key.Event{Name: key.NameCtrl, State: key.Release, Modifiers: key.ModCtrl})
 	if changed := frame(); b.hand() || !changed {
 		t.Errorf("Ctrl up: hand %v, changed %v", b.hand(), changed)
 	}
-	router.Queue(key.Event{Name: "H", State: key.Press})
+	router.Queue(key.Event{Name: "H", State: key.Press, Modifiers: key.ModShift})
 	frame()
 	if b.tool != toolHand {
-		t.Error("H did not pick the hand without a click on the board")
+		t.Error("H (with Caps Lock's Shift) did not pick the hand without a click on the board")
+	}
+	router.Queue(key.Event{Name: "V", State: key.Press, Modifiers: key.ModCtrl})
+	frame()
+	if b.tool != toolHand {
+		t.Error("Ctrl+V, a paste, switched to Move")
+	}
+	router.Queue(key.Event{Name: "V", State: key.Press})
+	frame()
+	if b.tool != toolMove {
+		t.Error("V did not pick Move")
 	}
 }

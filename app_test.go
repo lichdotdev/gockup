@@ -223,3 +223,35 @@ func TestTipShowsWhileThePointerIsOver(t *testing.T) {
 		t.Error("the tip stays after the pointer left")
 	}
 }
+
+func TestTipKeepsItsButtonClickable(t *testing.T) {
+	a := &studio{}
+	ui := a.registry(material.NewTheme())
+	f, err := dsl.Parse(`screen "A" { Inset left=50 top=50 { Tip text="Hand" key="H" { Image src="hand.svg" width=16 goto="tool:hand" } } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(ui)
+	s.SetAssets(appIcons())
+	var got string
+	s.Goto = func(target string) { got = target }
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		s.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(200, 200))}, f.Screens[0])
+		router.Frame(ops)
+	}
+	frame()
+	at := f32.Pt(58, 58)
+	// a real pointer hovers first, which opens the tip
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at})
+	frame()
+	router.Queue(
+		pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at},
+	)
+	frame()
+	if got != "tool:hand" {
+		t.Errorf("click on the tipped button: goto %q", got)
+	}
+}

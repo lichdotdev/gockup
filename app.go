@@ -646,12 +646,13 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("Overlay align=ne weight=1 {\nOverlay align=se {\nCanvas\n")
 	if a.selKind == dsl.ScreenDecl {
-		move, hand := "#ececf0", "#8a8a93"
+		on, onBg, off, offBg := "#ececf0", "#9b8cff33", "#8a8a93", "#00000000"
+		tools := fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", on, onBg, off, offBg)
 		if a.board.hand() {
-			move, hand = hand, move
+			tools = fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", off, offBg, on, onBg)
 		}
-		fmt.Fprintf(&b, "Inset all=16 { Flex axis=horizontal align=center spacing=8 {\nToolBar move=%q hand=%q\nZoomBar zoom=%q\n} }\n",
-			move, hand, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
+		fmt.Fprintf(&b, "Inset all=16 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
+			tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
 	b.WriteString("}\n")
 	if !a.inspector {

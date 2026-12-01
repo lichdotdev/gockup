@@ -210,6 +210,8 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	return color.NRGBA{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: m(a.A, b.A)}
 }
 
+const anyModifier = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
+
 func (b *board) hand() bool { return b.tool == toolHand || b.space || b.ctrl }
 
 // events reads the keys and the pointer; it reports whether the zoom or the
@@ -219,7 +221,15 @@ func (b *board) events(gtx layout.Context) bool {
 	for {
 		// no Focus: the shortcuts work wherever the window's focus is, as long
 		// as no focused widget (a mockup's editor) takes the key
-		ev, ok := gtx.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameCtrl}, key.Filter{Name: "V"}, key.Filter{Name: "H"})
+		// Optional: a key arriving with a modifier down does not match a filter
+		// that leaves it out, and a real Ctrl press carries Ctrl itself; V and H
+		// take Shift (Caps Lock) but not Ctrl, so Ctrl+V stays a paste
+		ev, ok := gtx.Event(
+			key.Filter{Name: key.NameSpace, Optional: anyModifier},
+			key.Filter{Name: key.NameCtrl, Optional: anyModifier},
+			key.Filter{Name: "V", Optional: key.ModShift},
+			key.Filter{Name: "H", Optional: key.ModShift},
+		)
 		if !ok {
 			break
 		}
