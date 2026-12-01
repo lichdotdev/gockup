@@ -749,3 +749,11 @@ func TestOverlayPlacesItsChildrenByAlign(t *testing.T) {
 		t.Error("align=se did not put the dot in the base's bottom right corner")
 	}
 }
+
+func TestEmptyGotoIsNoLink(t *testing.T) {
+	// a fragment's optional link defaults to "", and must not break its screens
+	_, probs, err := NewRegistry().LoadSource(`fragment Row open="" { Box goto=$open }`+"\n"+`screen "A" { Row }`, "")
+	if err != nil || len(probs) != 0 {
+		t.Errorf("problems = %v, %v", probs, err)
+	}
+}

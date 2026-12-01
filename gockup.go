@@ -226,7 +226,8 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				continue
 			}
 			if p.Name == GotoProp {
-				if p.Value.Kind != dsl.String || f.Screen(p.Value.Str) == nil {
+				// "" is no link: the default of a fragment's optional one
+				if p.Value.Kind != dsl.String || p.Value.Str != "" && f.Screen(p.Value.Str) == nil {
 					probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("goto must name a screen of this file, got %s", p.Value), File: p.File})
 				}
 				continue
@@ -380,7 +381,7 @@ func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
 	}
 	ctx := &Ctx{Gtx: gtx, node: n, comp: c, path: path, sess: s, env: env}
-	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && s.Goto != nil {
+	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
 		return s.layoutGoto(ctx, v.Str)
 	}
 	return c.Layout(ctx)
