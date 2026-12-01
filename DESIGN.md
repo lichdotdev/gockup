@@ -1,0 +1,93 @@
+# Design
+
+The decisions behind the gockup window's UI. Change one here first, then in the code.
+
+## How the UI is made
+
+- The app's UI is a gockup screen: [app.gockup](app.gockup) holds its fragments, `app.go` writes the
+  screens that use them. Colors live in `app.gockup`; the few the generated source needs are constants
+  in `app.go`.
+- A change to the UI starts as a mockup in the `gockup` project (the dev database), written through the
+  MCP tools as a user would. Options go side by side with the current UI for comparison, a before and an
+  after for a single direction. Options not chosen are deleted; the project keeps only mockups of the UI
+  as it is.
+
+## Look
+
+Dark, quiet, one accent. A mashup of mixmusic, Pomodoist, VoiceStudio and Lody, laid out like Figma's
+UI3: the board runs under everything and the rest floats over it.
+
+### Colors
+
+| Role | Color |
+|---|---|
+| Window and board ground | `#0f0f12` (board), `#0b0b0d` (pages) |
+| Floating surface: cards, pills, panels | `#141416`, border `#26262b` |
+| Toast surface | `#1c1c20`, border `#2e2e35` |
+| Text | `#ececf0`; secondary `#a8a8b2`, `#8a8a93`; muted `#6e6e78`, `#5c5c66` |
+| Accent: selection, open tab, active tool | `#9b8cff`; fills at `26` (selected row) or `33` (active tool) alpha |
+| Screens | `#5ea8ff` |
+| Components | `#9b8cff` |
+| Images | `#3ecf8e` |
+| Valid, changed by the model | `#3ecf8e` |
+| Warning | `#f5b14c` |
+| Error | `#ff5c5c` |
+
+A status color tints its own background at `1f` alpha (the status pill).
+
+### Shape
+
+- Everything that floats is rounded: cards 16dp, the inspector 14dp, rows 8dp, frames 12dp of the
+  screen's dp (they scale with the zoom).
+- Pills (radius 999) for controls on the board: the top bar's two pills, the status, the inspector button,
+  the tool bar, the zoom bar, the toast.
+- Controls side by side share a height: the status and the inspector button are both 30dp.
+- Borders are 1dp; outlines of frames 2dp.
+- Floating things keep 10dp off the window's edge; content keeps room inside its pill (6dp at least), never
+  touching the border.
+
+### Type
+
+Sans-serif everywhere; Go Mono only for source in the inspector. Section titles in small bold caps at
+11sp.
+
+## Layout
+
+- **Board** under the whole window: subtle dots (`#36363e`) that light up in the accent around the
+  pointer (the flashlight). Fit, focus and the zoom buttons leave out what the sidebar and the top bar
+  cover.
+- **Sidebar**: a floating card, 270dp wide, on the left. Back link, project name, then the tabs.
+- **Top bar**: two floating pills, the crumbs (Projects / project / item) on the left beside the sidebar,
+  the status and the inspector button on the right.
+- **Inspector**: a floating panel under the status pill, closed until asked for (the button or the
+  status).
+- **Tools and zoom**: pills in the bottom right corner.
+
+## Sidebar
+
+- Two tabs, **Pages** and **Assets**, plain text with a lavender line under the open one. Pages holds the
+  screens; Assets holds the components and the images, each a section.
+- Groups are sections with a small caps title that fold; items in none go under UNGROUPED (shown only when
+  there are groups).
+- A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its tools: up,
+  down, more. An item with problems paints its icon red or yellow.
+- Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
+
+## Board
+
+- Frames are titled above, rounded, the selected one outlined in lavender.
+- Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
+  and shortcuts in a tooltip.
+- Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened.
+
+## What the model changes
+
+A change from outside the window (the model through MCP) shows:
+
+- a toast pill at the bottom of the board: "The model edited **Register** and 2 more", with an Undo that
+  takes the whole batch back; it goes away 5 seconds after the last change, or as soon as the user changes
+  something;
+- a green outline on each changed frame, and on the frames that use a changed component;
+- a green dot on the changed item's row.
+
+The outline and the dot stay until the item is selected.
