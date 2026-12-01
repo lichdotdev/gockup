@@ -103,17 +103,17 @@ func TestItems(t *testing.T) {
 
 func TestReplace(t *testing.T) {
 	db := open(t)
-	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}); err != nil {
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Replace("P", []dsl.Decl{screen("C"), screen("A")}); err != nil {
+	if err := db.Replace("P", []dsl.Decl{screen("C"), screen("A")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := names(t, db, "P"); got != "screen:C screen:A" {
 		t.Errorf("decls = %s", got)
 	}
 	// a failed import leaves the project as it was
-	if err := db.Replace("P", []dsl.Decl{screen("X"), screen("X")}); err == nil {
+	if err := db.Replace("P", []dsl.Decl{screen("X"), screen("X")}, nil); err == nil {
 		t.Error("duplicate accepted")
 	}
 	if got := names(t, db, "P"); got != "screen:C screen:A" {
@@ -157,7 +157,7 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.MarkSynced("Old", nil); err != nil {
+	if err := db.MarkSynced("Old", nil, nil); err != nil {
 		t.Errorf("synced_hash missing after migrating an old database: %v", err)
 	}
 	var v int
@@ -183,38 +183,82 @@ func TestReplaceUnchanged(t *testing.T) {
 	db := open(t)
 	v1 := []dsl.Decl{screen("A")}
 	v2 := []dsl.Decl{screen("A"), screen("B")}
-	if err := db.ReplaceUnchanged("P", v1); err != nil {
+	if err := db.ReplaceUnchanged("P", v1, nil); err != nil {
 		t.Fatalf("new project: %v", err)
 	}
-	if err := db.ReplaceUnchanged("P", v2); err != nil {
+	if err := db.ReplaceUnchanged("P", v2, nil); err != nil {
 		t.Fatalf("project unchanged since the import: %v", err)
 	}
 	if err := db.Put("P", "", screen("C")); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ReplaceUnchanged("P", v1); !errors.Is(err, ErrChanged) {
+	if err := db.ReplaceUnchanged("P", v1, nil); !errors.Is(err, ErrChanged) {
 		t.Errorf("work after the import was overwritten: %v", err)
 	}
 	if got := names(t, db, "P"); got != "screen:A screen:B screen:C" {
 		t.Errorf("refused import still changed the project: %s", got)
 	}
 	cur, _ := db.Decls("P")
-	if err := db.MarkSynced("P", cur); err != nil {
+	if err := db.MarkSynced("P", cur, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ReplaceUnchanged("P", v1); err != nil {
+	if err := db.ReplaceUnchanged("P", v1, nil); err != nil {
 		t.Errorf("after an export: %v", err)
 	}
 	if err := db.Put("P", "", screen("D")); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Replace("P", v2); err != nil {
+	if err := db.Replace("P", v2, nil); err != nil {
 		t.Errorf("forced: %v", err)
 	}
 	if err := db.CreateProject("Empty"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.ReplaceUnchanged("Empty", v1); err != nil {
+	if err := db.ReplaceUnchanged("Empty", v1, nil); err != nil {
 		t.Errorf("an empty project has nothing to lose: %v", err)
+	}
+}
+
+func TestAssets(t *testing.T) {
+	db := open(t)
+	if err := db.CreateProject("P"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../x.svg", "a/b.png", ".hidden.svg", "x.gif", ""} {
+		if err := db.PutAsset("P", bad, []byte("x")); err == nil {
+			t.Errorf("asset %q accepted", bad)
+		}
+	}
+	if err := db.PutAsset("P", "big.png", make([]byte, MaxAssetSize+1)); err == nil {
+		t.Error("oversized asset accepted")
+	}
+	if err := db.PutAsset("P", "a.svg", []byte("<svg/>")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutAsset("P", "a.svg", []byte("<svg></svg>")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Assets("P")
+	if err != nil || len(got) != 1 || string(got["a.svg"]) != "<svg></svg>" {
+		t.Errorf("assets = %q, %v", got, err)
+	}
+	// an asset changed after the import is work an import must not drop
+	if err := db.Replace("P", nil, map[string][]byte{"a.svg": []byte("<svg/>")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutAsset("P", "b.png", []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceUnchanged("P", nil, nil); !errors.Is(err, ErrChanged) {
+		t.Errorf("unsynced asset dropped: %v", err)
+	}
+	if err := db.DeleteAsset("P", "b.png"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceUnchanged("P", nil, map[string][]byte{"../evil.svg": nil}); err == nil {
+		t.Error("import with an unsafe asset name accepted")
+	}
+	if err := db.DeleteAsset("P", "b.png"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting a missing asset: %v", err)
 	}
 }

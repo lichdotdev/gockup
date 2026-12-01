@@ -17,7 +17,7 @@ func TestAppActions(t *testing.T) {
 		{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`},
 		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Gap }`},
 		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Box goto="A" }`},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	a := newStudio(NewRegistry(), db, func() {})
@@ -83,7 +83,7 @@ func TestAppReopensWhereItWasAfterARestart(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{
 		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`},
 		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := newStudio(NewRegistry(), db, func() {})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -405,7 +406,7 @@ func TestMCPEditDeleteAndValidate(t *testing.T) {
 		{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`},
 		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Flex { Gap Gap } }`},
 		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Box goto="A" }`},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	r := NewRegistry()
@@ -683,5 +684,36 @@ func TestOverviewPlaces(t *testing.T) {
 	want := []image.Point{{0, 0}, {1000 + overviewGap, 0}, {0, 700 + overviewGap}}
 	if fmt.Sprint(places) != fmt.Sprint(want) || size != image.Pt(3000, 700+overviewGap+100) {
 		t.Errorf("places %v size %v", places, size)
+	}
+}
+
+func TestMCPAssets(t *testing.T) {
+	db := testDB(t)
+	r := NewRegistry()
+	icon := filepath.Join(t.TempDir(), "dot.svg")
+	if err := os.WriteFile(icon, []byte(halfSVG), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resps := mcpCall(t, r, db,
+		call("create_project", map[string]any{"project": "P"}),
+		call("add_asset", map[string]any{"project": "P", "path": icon}),
+		call("add_asset", map[string]any{"project": "P", "name": "half.svg", "svg": halfSVG}),
+		call("add_asset", map[string]any{"project": "P", "name": "bad.svg", "svg": "not svg"}),
+		call("add_asset", map[string]any{"project": "P", "name": "../x.svg", "svg": halfSVG}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Image src="dot.svg" }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "B" { Image src="gone.svg" }`}),
+		call("delete_asset", map[string]any{"project": "P", "name": "dot.svg"}),
+		call("delete_asset", map[string]any{"project": "P", "name": "half.svg"}),
+		call("list_assets", map[string]any{"project": "P"}),
+	)
+	wantErr := []string{"", "", "", `asset "bad.svg"`, "plain file name", "", `no asset "gone.svg"`, "still draws it", "", ""}
+	for i, want := range wantErr {
+		txt, isErr := toolText(t, resps[i])
+		if isErr != (want != "") || !strings.Contains(txt, want) {
+			t.Errorf("call %d: isError=%v %q, want error containing %q", i, isErr, txt, want)
+		}
+	}
+	if txt, _ := toolText(t, resps[9]); !strings.HasPrefix(txt, "dot.svg (") || strings.Contains(txt, "half") {
+		t.Errorf("assets = %q", txt)
 	}
 }

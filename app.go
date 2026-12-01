@@ -73,6 +73,7 @@ type studio struct {
 	srcStatus string
 
 	decls   []dsl.Decl
+	assets  map[string][]byte
 	file    *dsl.File
 	probs   []Problem
 	loadErr error
@@ -235,7 +236,7 @@ func (a *studio) deleteItem(kind dsl.DeclKind, name string) error {
 			rest = append(rest, d)
 		}
 	}
-	if _, err := a.reg.checkDecls(rest); err != nil {
+	if _, err := a.reg.checkDecls(rest, a.assets); err != nil {
 		return fmt.Errorf("not deleted, the rest of the project needs it: %w", err)
 	}
 	return a.db.Delete(a.project, kind, name)
@@ -315,7 +316,11 @@ func (a *studio) loadProject() string {
 	a.decls, a.loadErr = decls, err
 	a.file, a.probs, a.canvas = nil, nil, nil
 	if err == nil {
-		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls)
+		a.assets, a.loadErr = a.db.Assets(a.project)
+	}
+	if a.loadErr == nil {
+		a.sess.SetAssets(a.assets)
+		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls, a.assets)
 	}
 	if findDecl(decls, a.selKind, a.selName) < 0 {
 		a.selKind, a.selName = "", ""

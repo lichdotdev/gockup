@@ -4,6 +4,7 @@ package gockup
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"reflect"
 	"sort"
@@ -332,8 +333,11 @@ type Session struct {
 
 	reg   *Registry
 	state map[string]map[string]*stateEntry // by screen, then by node path and state type
-	cur   map[string]*stateEntry
-	frame uint64
+	// assets are what Image draws, by name; rasters caches them drawn at a size.
+	assets  map[string][]byte
+	rasters map[rasterKey]*image.RGBA
+	cur     map[string]*stateEntry
+	frame   uint64
 }
 
 type stateEntry struct {
@@ -344,7 +348,7 @@ type stateEntry struct {
 }
 
 func NewSession(r *Registry) *Session {
-	return &Session{reg: r, state: map[string]map[string]*stateEntry{}}
+	return &Session{reg: r, state: map[string]map[string]*stateEntry{}, rasters: map[rasterKey]*image.RGBA{}}
 }
 
 func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {

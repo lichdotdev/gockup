@@ -4,9 +4,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +26,9 @@ const usage = `usage:
                                                or export unless -force
   %[1]s export <project> [-o file] [-db path]  project as one .gockup file
   %[1]s delete <project> [-db path]            delete a project
+  %[1]s asset add <project> <file.svg|png>... [-db path]
+  %[1]s asset rm <project> <name> [-db path]
+  %[1]s asset ls <project> [-db path]
   %[1]s preview <file.gockup>                  live window, reloads on save
   %[1]s render <file.gockup> [-o dir] [-scale n] one PNG per screen
   %[1]s overview <file.gockup> [-o file.png] [-scale n] every screen on one PNG
@@ -51,6 +56,8 @@ func Main(r *Registry) {
 		err = r.importCmd(args, prog)
 	case "export":
 		err = exportCmd(args, prog)
+	case "asset":
+		err = assetCmd(args, prog)
 	case "delete":
 		if len(args) == 0 {
 			fmt.Fprintf(os.Stderr, usage, prog)
@@ -129,7 +136,11 @@ func (r *Registry) importCmd(args []string, prog string) error {
 		if err != nil {
 			return err
 		}
-		_, probs, err := r.LoadDecls(decls)
+		assets, err := AssetsBeside(path)
+		if err != nil {
+			return err
+		}
+		_, probs, err := r.LoadDecls(decls, assets)
 		if err != nil {
 			return err
 		}
@@ -140,12 +151,12 @@ func (r *Registry) importCmd(args []string, prog string) error {
 		if *force {
 			replace = db.Replace
 		}
-		if err := replace(*project, decls); errors.Is(err, store.ErrChanged) {
+		if err := replace(*project, decls, assets); errors.Is(err, store.ErrChanged) {
 			return fmt.Errorf("not imported: %w; export it first to keep that work, or pass -force to drop it", err)
 		} else if err != nil {
 			return err
 		}
-		fmt.Printf("imported %d declarations into %s\n", len(decls), *project)
+		fmt.Printf("imported %d declarations and %d assets into %s\n", len(decls), len(assets), *project)
 		return nil
 	}, func(fs *flag.FlagSet) {
 		project = fs.String("project", strings.TrimSuffix(filepath.Base(path), fileExt), "project to create or replace")
@@ -165,10 +176,17 @@ func exportCmd(args []string, prog string) error {
 		if err != nil {
 			return err
 		}
+		assets, err := db.Assets(project)
+		if err != nil {
+			return err
+		}
 		if err := os.WriteFile(*out, []byte(dsl.JoinDecls(decls)), 0o644); err != nil {
 			return err
 		}
-		if err := db.MarkSynced(project, decls); err != nil {
+		if err := writeAssets(*out, assets); err != nil {
+			return err
+		}
+		if err := db.MarkSynced(project, decls, assets); err != nil {
 			return err
 		}
 		fmt.Println(*out)
@@ -176,6 +194,78 @@ func exportCmd(args []string, prog string) error {
 	}, func(fs *flag.FlagSet) {
 		out = fs.String("o", slug(project)+fileExt, "output file")
 	})
+}
+
+func assetCmd(args []string, prog string) error {
+	// positionals first, then the flags
+	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
+	if n < 0 {
+		n = len(args)
+	}
+	pos := args[:n]
+	if len(pos) < 2 || pos[0] == "add" && len(pos) < 3 || pos[0] == "rm" && len(pos) != 3 {
+		fmt.Fprintf(os.Stderr, usage, prog)
+		os.Exit(2)
+	}
+	project := pos[1]
+	return withDB("asset", args[n:], func(db *store.DB, _ []string) error {
+		switch pos[0] {
+		case "add":
+			for _, path := range pos[2:] {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if err := CheckAsset(filepath.Base(path), data); err != nil {
+					return err
+				}
+				if err := db.PutAsset(project, filepath.Base(path), data); err != nil {
+					return err
+				}
+			}
+			return nil
+		case "rm":
+			return db.DeleteAsset(project, pos[2])
+		case "ls":
+			assets, err := db.Assets(project)
+			if err != nil {
+				return err
+			}
+			for _, name := range slices.Sorted(maps.Keys(assets)) {
+				fmt.Printf("%s\t%d bytes\n", name, len(assets[name]))
+			}
+			return nil
+		}
+		fmt.Fprintf(os.Stderr, usage, prog)
+		os.Exit(2)
+		return nil
+	})
+}
+
+// writeAssets writes assets into file's AssetDir and warns about the files
+// there the project does not have, which an import would bring back.
+func writeAssets(file string, assets map[string][]byte) error {
+	dir := AssetDir(file)
+	if len(assets) > 0 {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	for name, data := range assets {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			return err
+		}
+	}
+	onDisk, err := AssetsBeside(file)
+	if err != nil {
+		return err
+	}
+	for name := range onDisk {
+		if _, ok := assets[name]; !ok {
+			fmt.Fprintf(os.Stderr, "warning: %s is not in the project; an import would add it back\n", filepath.Join(dir, name))
+		}
+	}
+	return nil
 }
 
 func fileArg1(args []string, prog string) string {
@@ -219,6 +309,11 @@ func (r *Registry) renderCmd(args []string, prog string) error {
 		fmt.Fprintln(os.Stderr, p)
 	}
 	sess := NewSession(r)
+	assets, err := AssetsBeside(path)
+	if err != nil {
+		return err
+	}
+	sess.SetAssets(assets)
 	base := strings.TrimSuffix(filepath.Base(path), fileExt)
 	for _, sc := range f.Screens {
 		img, err := sess.RenderPNG(sc, float32(*scale))
@@ -251,7 +346,13 @@ func (r *Registry) overviewCmd(args []string, prog string) error {
 	for _, p := range probs {
 		fmt.Fprintln(os.Stderr, p)
 	}
-	img, err := NewSession(r).RenderOverview(f.Screens, float32(*scale))
+	assets, err := AssetsBeside(path)
+	if err != nil {
+		return err
+	}
+	sess := NewSession(r)
+	sess.SetAssets(assets)
+	img, err := sess.RenderOverview(f.Screens, float32(*scale))
 	if err != nil {
 		return err
 	}

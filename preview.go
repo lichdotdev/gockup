@@ -92,6 +92,12 @@ func (p *preview) reload() (problems int, err error) {
 		p.problems = err.Error()
 		return 0, err
 	}
+	assets, err := AssetsBeside(p.path)
+	if err != nil {
+		p.problems = err.Error()
+		return 0, err
+	}
+	p.sess.SetAssets(assets)
 	lines := make([]string, len(probs))
 	for i, pr := range probs {
 		lines[i] = pr.String()
@@ -109,7 +115,9 @@ func (p *preview) watch(last time.Time) {
 	for range time.Tick(pollInterval) {
 		status := p.reg.src.Status()
 		p.mu.Lock()
-		paths := []string{p.path}
+		// shortcut: the assets folder's mtime moves when a file is added or
+		// removed, not when one is rewritten in place; stat each file if that matters
+		paths := []string{p.path, AssetDir(p.path)}
 		if p.file != nil {
 			paths = append(paths, p.file.Deps...)
 		}

@@ -8,8 +8,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +53,14 @@ var migrations = []string{
 	schema,
 	// the hash of the content at the last import or export, to refuse an import over later work
 	`ALTER TABLE projects ADD COLUMN synced_hash TEXT`,
+	`CREATE TABLE assets (
+		id         INTEGER PRIMARY KEY,
+		project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		data       BLOB NOT NULL,
+		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE (project_id, name)
+	)`,
 }
 
 // tables maps a declaration kind to the table holding it; it is also the
@@ -302,23 +312,28 @@ var ErrChanged = errors.New("changed since its last import or export")
 
 // Replace makes decls the whole content of the project, creating it if needed:
 // the import of a file over a project, whatever the project holds.
-func (d *DB) Replace(project string, decls []dsl.Decl) error {
-	return d.replace(project, decls, false)
+func (d *DB) Replace(project string, decls []dsl.Decl, assets map[string][]byte) error {
+	return d.replace(project, decls, assets, false)
 }
 
 // ReplaceUnchanged is Replace refusing with ErrChanged when the project has
 // work its last import or export did not see.
-func (d *DB) ReplaceUnchanged(project string, decls []dsl.Decl) error {
-	return d.replace(project, decls, true)
+func (d *DB) ReplaceUnchanged(project string, decls []dsl.Decl, assets map[string][]byte) error {
+	return d.replace(project, decls, assets, true)
 }
 
-// MarkSynced records decls as the project's content at an export.
-func (d *DB) MarkSynced(project string, decls []dsl.Decl) error {
-	res, err := d.db.Exec("UPDATE projects SET synced_hash = ? WHERE name = ?", hash(decls), project)
+// MarkSynced records decls and assets as the project's content at an export.
+func (d *DB) MarkSynced(project string, decls []dsl.Decl, assets map[string][]byte) error {
+	res, err := d.db.Exec("UPDATE projects SET synced_hash = ? WHERE name = ?", hash(decls, assets), project)
 	return affected(res, err, "project "+project)
 }
 
-func (d *DB) replace(project string, next []dsl.Decl, unchangedOnly bool) error {
+func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]byte, unchangedOnly bool) error {
+	for name, data := range nextAssets {
+		if err := checkAsset(name, data); err != nil {
+			return err
+		}
+	}
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -332,12 +347,17 @@ func (d *DB) replace(project string, next []dsl.Decl, unchangedOnly bool) error 
 		return err
 	}
 	if unchangedOnly {
-		if err := checkUnchanged(tx, id, project, next); err != nil {
+		if err := checkUnchanged(tx, id, project, next, nextAssets); err != nil {
 			return err
 		}
 	}
-	for _, table := range tables {
+	for _, table := range []string{"screens", "components", "assets"} {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
+			return err
+		}
+	}
+	for name, data := range nextAssets {
+		if _, err := tx.Exec("INSERT INTO assets (project_id, name, data) VALUES (?, ?, ?)", id, name, data); err != nil {
 			return err
 		}
 	}
@@ -356,7 +376,7 @@ func (d *DB) replace(project string, next []dsl.Decl, unchangedOnly bool) error 
 		}
 		pos[dc.Kind]++
 	}
-	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP, synced_hash = ? WHERE id = ?", hash(next), id); err != nil {
+	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP, synced_hash = ? WHERE id = ?", hash(next, nextAssets), id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -364,8 +384,12 @@ func (d *DB) replace(project string, next []dsl.Decl, unchangedOnly bool) error 
 
 // checkUnchanged passes an empty project, one whose content is the last
 // synced one, and one that already holds next.
-func checkUnchanged(tx *sql.Tx, id int64, project string, next []dsl.Decl) error {
+func checkUnchanged(tx *sql.Tx, id int64, project string, next []dsl.Decl, nextAssets map[string][]byte) error {
 	cur, err := decls(tx, id)
+	if err != nil {
+		return err
+	}
+	curAssets, err := assets(tx, id)
 	if err != nil {
 		return err
 	}
@@ -373,15 +397,87 @@ func checkUnchanged(tx *sql.Tx, id int64, project string, next []dsl.Decl) error
 	if err := tx.QueryRow("SELECT synced_hash FROM projects WHERE id = ?", id).Scan(&synced); err != nil {
 		return err
 	}
-	h := hash(cur)
-	if len(cur) == 0 || h == synced.String || h == hash(next) {
+	h := hash(cur, curAssets)
+	if len(cur)+len(curAssets) == 0 || h == synced.String || h == hash(next, nextAssets) {
 		return nil
 	}
 	return fmt.Errorf("project %q: %w", project, ErrChanged)
 }
 
-func hash(decls []dsl.Decl) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(dsl.JoinDecls(decls))))
+func hash(decls []dsl.Decl, assets map[string][]byte) string {
+	h := sha256.New()
+	h.Write([]byte(dsl.JoinDecls(decls)))
+	for _, name := range slices.Sorted(maps.Keys(assets)) {
+		fmt.Fprintf(h, "\x00%s\x00%x", name, sha256.Sum256(assets[name]))
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// MaxAssetSize bounds one asset, an icon or an image in a mockup.
+const MaxAssetSize = 5 << 20
+
+// AssetExts are the asset kinds a mockup can draw.
+var AssetExts = []string{".svg", ".png"}
+
+// checkAsset keeps an asset's name a plain file name, so an export cannot
+// write outside its assets folder.
+func checkAsset(name string, data []byte) error {
+	if name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("asset name %q must be a plain file name", name)
+	}
+	if !slices.Contains(AssetExts, strings.ToLower(filepath.Ext(name))) {
+		return fmt.Errorf("asset %q must be one of %s", name, strings.Join(AssetExts, ", "))
+	}
+	if len(data) > MaxAssetSize {
+		return fmt.Errorf("asset %q is %d bytes, over the %d limit", name, len(data), MaxAssetSize)
+	}
+	return nil
+}
+
+// Assets returns the project's assets by name.
+func (d *DB) Assets(project string) (map[string][]byte, error) {
+	id, err := projectID(d.db, project)
+	if err != nil {
+		return nil, err
+	}
+	return assets(d.db, id)
+}
+
+func assets(q querier, id int64) (map[string][]byte, error) {
+	rows, err := q.Query("SELECT name, data FROM assets WHERE project_id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := map[string][]byte{}
+	for rows.Next() {
+		var name string
+		var data []byte
+		if err := rows.Scan(&name, &data); err != nil {
+			return nil, err
+		}
+		m[name] = data
+	}
+	return m, rows.Err()
+}
+
+// PutAsset creates or replaces an asset of the project.
+func (d *DB) PutAsset(project, name string, data []byte) error {
+	if err := checkAsset(name, data); err != nil {
+		return err
+	}
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		_, err := tx.Exec(`INSERT INTO assets (project_id, name, data) VALUES (?, ?, ?)
+			ON CONFLICT (project_id, name) DO UPDATE SET data = excluded.data, updated_at = CURRENT_TIMESTAMP`, id, name, data)
+		return err
+	})
+}
+
+func (d *DB) DeleteAsset(project, name string) error {
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		res, err := tx.Exec("DELETE FROM assets WHERE project_id = ? AND name = ?", id, name)
+		return affected(res, err, "asset "+name)
+	})
 }
 
 // tx runs fn on the project in a transaction and marks the project updated.

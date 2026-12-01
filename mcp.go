@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,6 +51,8 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
 - In a .gockup file, import "lib/shared.gockup" (relative to the importing file) brings in that file's
   fragments; its screens stay its own showcase. Importing such a file into a project inlines them.
 - Use one screen per state you want to show (e.g. "Login", "Login – error").
+- Image src="logo.svg" draws an asset of the project (.svg or .png; add_asset adds one); width or height
+  alone keeps its aspect, color="#rrggbb" repaints a one-color icon.
 - goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
 
 Components:
@@ -228,6 +232,17 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
 		{"name": "delete_project", "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "list_assets", "description": "List the project's assets, the .svg and .png files Image src= draws.",
+			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "add_asset", "description": "Add or replace an asset: a file from disk (path), or SVG text (name and svg). Draw it with Image src=\"name\".",
+			"inputSchema": schema(map[string]any{
+				"project": projectArg,
+				"path":    map[string]any{"type": "string", "description": "an .svg or .png on disk; the asset takes its file name unless name is given"},
+				"name":    map[string]any{"type": "string", "description": "the asset's name, ending in .svg or .png"},
+				"svg":     map[string]any{"type": "string", "description": "SVG source, instead of a path"},
+			}, "project")},
+		{"name": "delete_asset", "description": "Delete an asset; refused while an Image still draws it.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
 		{"name": "read_item", "description": "Read one screen or fragment of a project.",
@@ -278,6 +293,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		New      string       `json:"new"`
 		All      bool         `json:"all"`
 		Position int          `json:"position"`
+		Path     string       `json:"path"`
+		SVG      string       `json:"svg"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -309,6 +326,23 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 			return toolResult{}, err
 		}
 		return textResult(fmt.Sprintf("moved %s %q to %d", args.Kind, args.Name, args.Position)), nil
+	case "list_assets":
+		assets, err := s.db.Assets(args.Project)
+		if err != nil {
+			return toolResult{}, err
+		}
+		if len(assets) == 0 {
+			return textResult("no assets yet"), nil
+		}
+		var lines []string
+		for _, name := range slices.Sorted(maps.Keys(assets)) {
+			lines = append(lines, fmt.Sprintf("%s (%d bytes)", name, len(assets[name])))
+		}
+		return textResult(strings.Join(lines, "\n")), nil
+	case "add_asset":
+		return s.addAsset(args.Project, args.Path, args.Name, args.SVG)
+	case "delete_asset":
+		return s.deleteAsset(args.Project, args.Name)
 	case "read_project":
 		decls, err := s.db.Decls(args.Project)
 		if err != nil {
@@ -367,8 +401,8 @@ func (s *mcpServer) listProjects() (toolResult, error) {
 
 // checkDecls validates a project as it would be with next as its declarations;
 // it returns the warnings, or an error when there is anything worse.
-func (r *Registry) checkDecls(next []dsl.Decl) ([]Problem, error) {
-	_, probs, err := r.LoadDecls(next)
+func (r *Registry) checkDecls(next []dsl.Decl, assets map[string][]byte) ([]Problem, error) {
+	_, probs, err := r.LoadDecls(next, assets)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +417,7 @@ func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, err
 	if err != nil {
 		return toolResult{}, err
 	}
-	decls, err := s.db.Decls(project)
+	decls, assets, err := s.read(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -393,7 +427,7 @@ func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, err
 	} else {
 		next = append(next, d)
 	}
-	probs, err := s.reg.checkDecls(next)
+	probs, err := s.reg.checkDecls(next, assets)
 	if dryRun {
 		if err != nil {
 			return toolResult{}, err
@@ -410,7 +444,7 @@ func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, err
 }
 
 func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl string, all bool) (toolResult, error) {
-	decls, err := s.db.Decls(project)
+	decls, assets, err := s.read(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -437,7 +471,7 @@ func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl 
 	}
 	next := slices.Clone(decls)
 	next[i] = d
-	probs, err := s.reg.checkDecls(next)
+	probs, err := s.reg.checkDecls(next, assets)
 	if err != nil {
 		return toolResult{}, fmt.Errorf("not written: %w", err)
 	}
@@ -448,7 +482,7 @@ func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl 
 }
 
 func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (toolResult, error) {
-	decls, err := s.db.Decls(project)
+	decls, assets, err := s.read(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -456,13 +490,59 @@ func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (
 	if i < 0 {
 		return toolResult{}, fmt.Errorf("no %s %q in %s", kind, name, project)
 	}
-	if _, err := s.reg.checkDecls(slices.Delete(slices.Clone(decls), i, i+1)); err != nil {
+	if _, err := s.reg.checkDecls(slices.Delete(slices.Clone(decls), i, i+1), assets); err != nil {
 		return toolResult{}, fmt.Errorf("not deleted, the rest of the project needs it: %w", err)
 	}
 	if err := s.db.Delete(project, kind, name); err != nil {
 		return toolResult{}, err
 	}
 	return textResult("deleted " + decls[i].Label()), nil
+}
+
+func (s *mcpServer) addAsset(project, path, name, svg string) (toolResult, error) {
+	var data []byte
+	switch {
+	case path != "" && svg != "":
+		return toolResult{}, errors.New("give path or svg, not both")
+	case path != "":
+		var err error
+		if data, err = os.ReadFile(path); err != nil {
+			return toolResult{}, err
+		}
+		if name == "" {
+			name = filepath.Base(path)
+		}
+	case svg != "":
+		if name == "" {
+			return toolResult{}, errors.New("svg needs a name ending in .svg")
+		}
+		data = []byte(svg)
+	default:
+		return toolResult{}, errors.New("give path, or name and svg")
+	}
+	if err := CheckAsset(name, data); err != nil {
+		return toolResult{}, err
+	}
+	if err := s.db.PutAsset(project, name, data); err != nil {
+		return toolResult{}, err
+	}
+	return textResult(fmt.Sprintf("added %s; draw it with Image src=%q", name, name)), nil
+}
+
+func (s *mcpServer) deleteAsset(project, name string) (toolResult, error) {
+	decls, assets, err := s.read(project)
+	if err != nil {
+		return toolResult{}, err
+	}
+	rest := maps.Clone(assets)
+	delete(rest, name)
+	if _, err := s.reg.checkDecls(decls, rest); err != nil {
+		return toolResult{}, fmt.Errorf("not deleted, the project still draws it: %w", err)
+	}
+	if err := s.db.DeleteAsset(project, name); err != nil {
+		return toolResult{}, err
+	}
+	return textResult("deleted " + name), nil
 }
 
 // warned is ok, or withWarnings followed by the design warnings to fix.
@@ -473,16 +553,30 @@ func warned(ok, withWarnings string, probs []Problem) toolResult {
 	return textResult(withWarnings + ", with design warnings to fix:\n" + joinProblems(probs))
 }
 
-func (s *mcpServer) load(project string) (*dsl.File, []Problem, error) {
+// read returns the project's declarations and assets.
+func (s *mcpServer) read(project string) ([]dsl.Decl, map[string][]byte, error) {
 	decls, err := s.db.Decls(project)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.reg.LoadDecls(decls)
+	assets, err := s.db.Assets(project)
+	return decls, assets, err
+}
+
+// load parses the project and readies a session drawing it with its assets.
+func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error) {
+	decls, assets, err := s.read(project)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	f, probs, err := s.reg.LoadDecls(decls, assets)
+	sess := NewSession(s.reg)
+	sess.SetAssets(assets)
+	return f, probs, sess, err
 }
 
 func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolResult, error) {
-	f, probs, err := s.load(project)
+	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -504,7 +598,6 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolRes
 	if len(probs) > 0 {
 		res.Content = append(res.Content, content{Type: "text", Text: "problems:\n" + joinProblems(probs)})
 	}
-	sess := NewSession(s.reg)
 	for _, sc := range screens {
 		img, err := sess.RenderPNG(sc, scale)
 		if err != nil {
@@ -522,7 +615,7 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolRes
 const defaultOverviewScale = 1
 
 func (s *mcpServer) renderOverview(project string, scale float32) (toolResult, error) {
-	f, probs, err := s.load(project)
+	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -532,7 +625,7 @@ func (s *mcpServer) renderOverview(project string, scale float32) (toolResult, e
 	if scale <= 0 {
 		scale = defaultOverviewScale
 	}
-	img, err := NewSession(s.reg).RenderOverview(f.Screens, scale)
+	img, err := sess.RenderOverview(f.Screens, scale)
 	if err != nil {
 		return toolResult{}, err
 	}
