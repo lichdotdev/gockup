@@ -794,7 +794,7 @@ func (a *studio) projectScreen() string {
 	b.WriteString("} } }\n")
 	a.notices(&b)
 	b.WriteString("} }\n}\n")
-	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill left=4 right=4 { Flex axis=horizontal align=center spacing=4 {\n")
+	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill top=6 bottom=6 left=6 right=8 { Flex axis=horizontal align=center spacing=8 {\n")
 	errs := len(Errors(a.probs))
 	switch {
 	case a.loadErr != nil || errs > 0:
