@@ -259,3 +259,62 @@ func TestFitLeavesTheCoveredEdgesOut(t *testing.T) {
 		t.Errorf("focused frame centered at x %d, want the middle of the uncovered board, %d", mid.X, want)
 	}
 }
+
+func TestBoardPlacesLeaveTheDraggedFramesFree(t *testing.T) {
+	var screens []*dsl.Screen
+	// the Project page of the gockup project: Project and Assets dragged down
+	// from the rows they had among every screen, the others sat on them
+	for _, n := range []string{"Project", "Inspector", "Flashlight", "Assets", "Changed", "In a group"} {
+		screens = append(screens, &dsl.Screen{Name: n, Width: 1280, Height: 800})
+	}
+	stored := map[string][2]float32{"Project": {-17, 701}, "Assets": {-9, 3397}}
+	places := boardPlaces(screens, stored)
+	rects := make([]image.Rectangle, len(screens))
+	for i, sc := range screens {
+		p := places[i]
+		rects[i] = image.Rect(int(p.X), int(p.Y), int(p.X)+sc.Width, int(p.Y)+sc.Height)
+		if at, ok := stored[sc.Name]; ok && p != f32.Pt(at[0], at[1]) {
+			t.Errorf("%s moved from where it was dragged: %v", sc.Name, p)
+		}
+	}
+	for i := range rects {
+		for j := i + 1; j < len(rects); j++ {
+			if rects[i].Overlaps(rects[j]) {
+				t.Errorf("%s %v is over %s %v", screens[i].Name, rects[i], screens[j].Name, rects[j])
+			}
+		}
+	}
+}
+
+func TestFrameTitleStaysWithinItsFrame(t *testing.T) {
+	gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(800, 600))}
+	short := layoutFrameTitle(gtx, material.NewTheme(), "Project – model changed", f32.Pt(0, 100), 60)
+	if short.Size.X > 60 {
+		t.Errorf("title %d px wide over a 60 px frame", short.Size.X)
+	}
+	long := layoutFrameTitle(gtx, material.NewTheme(), "Project – model changed", f32.Pt(0, 100), 600)
+	if long.Size.Y != short.Size.Y {
+		t.Errorf("the cut title wraps: %d px tall, %d uncut", short.Size.Y, long.Size.Y)
+	}
+}
+
+func TestRowsHoldSeveralWideScreens(t *testing.T) {
+	var screens []*dsl.Screen
+	for _, n := range []string{"A", "B", "C", "D", "E"} {
+		screens = append(screens, &dsl.Screen{Name: n, Width: 1280, Height: 800})
+	}
+	places := boardPlaces(screens, nil)
+	if places[1].Y != places[0].Y || places[3].Y != places[0].Y || places[4].Y <= places[0].Y {
+		t.Errorf("1280 wide screens, four a row: %v", places)
+	}
+}
+
+func TestTitleFitsOnlyClearOfOtherFrames(t *testing.T) {
+	frames := []image.Rectangle{image.Rect(0, 0, 100, 100), image.Rect(0, 104, 100, 204)}
+	if titleFits(image.Rect(0, 84, 100, 100), frames, 1) {
+		t.Error("the lower frame's title, over the upper frame, fits")
+	}
+	if !titleFits(image.Rect(0, -20, 100, -4), frames, 0) {
+		t.Error("the upper frame's title, over nothing, does not fit")
+	}
+}

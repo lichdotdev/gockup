@@ -149,7 +149,7 @@ fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#
     Inset top=6 bottom=6 left=$indent right=8 {
       Flex axis=horizontal align=center spacing=8 {
         Image src=$icon width=13 color=$iconColor
-        Text text=$name size=13 color=$color weight=1 goto=$open
+        Text text=$name size=13 color=$color lines=1 weight=1 goto=$open
         Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
         Image src="up.svg" width=14 color=$upColor goto=$up
         Image src="down.svg" width=14 color=$downColor goto=$down
@@ -169,7 +169,7 @@ fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#8a8
           Inset all=4 goto=$fold { Image src=$chevron width=10 color=$chevronColor }
           Flex axis=horizontal align=center spacing=8 weight=1 goto=$open {
             Image src=$icon width=13 color=$color
-            Text text=$name size=12 bold=true color=$color weight=1
+            Text text=$name size=12 bold=true color=$color lines=1 weight=1
             Text text=$count size=11 color="#5c5c66"
           }
         }
@@ -239,6 +239,7 @@ fragment ZoomBar zoom="100%" {
         Text text="+" size=16 color="#8a8a93" goto="zoom-in"
         Sized width=1 height=16 { Box color="#26262b" fill=true }
         Text text="Fit" size=12 color="#8a8a93" goto="zoom-fit"
+        Tip text="Tidy up" key="Ctrl+Alt+T" { Text text="Tidy" size=12 color="#8a8a93" goto="tidy" }
       }
     }
   }

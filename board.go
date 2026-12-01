@@ -168,21 +168,66 @@ type boardFrame struct {
 }
 
 // boardPlaces lays the screens out in rows on the board, in dp, but for the
-// ones dragged somewhere, which stay where stored says.
+// ones dragged somewhere, which stay where stored says. The rows go around the
+// dragged frames, so a screen with no place never lands on one, as a new
+// frame in Figma takes free space.
 func boardPlaces(screens []*dsl.Screen, stored map[string][2]float32) []f32.Point {
-	sizes := make([]image.Point, len(screens))
+	gap := boardGap(screens)
+	out := make([]f32.Point, len(screens))
+	var taken []image.Rectangle // with the gap around, so frames keep apart
 	for i, sc := range screens {
-		sizes[i] = image.Pt(sc.Width, sc.Height)
-	}
-	pts, _ := rowPlaces(sizes, boardRowWidth, 2*overviewGap)
-	out := make([]f32.Point, len(pts))
-	for i, p := range pts {
-		out[i] = f32.Pt(float32(p.X), float32(p.Y))
-		if at, ok := stored[screens[i].Name]; ok {
+		if at, ok := stored[sc.Name]; ok {
 			out[i] = f32.Pt(at[0], at[1])
+			min := image.Pt(int(math.Floor(float64(at[0]))), int(math.Floor(float64(at[1]))))
+			taken = append(taken, image.Rectangle{Min: min.Sub(gap), Max: min.Add(image.Pt(sc.Width, sc.Height)).Add(gap)})
 		}
 	}
+	var at image.Point
+	rowH, rowW := 0, rowWidth(screens)
+	for i, sc := range screens {
+		if _, ok := stored[sc.Name]; ok {
+			continue
+		}
+		size := image.Pt(sc.Width, sc.Height)
+		for {
+			if at.X > 0 && at.X+size.X > rowW {
+				at = image.Pt(0, at.Y+max(rowH, 1)+gap.Y)
+				rowH = 0
+			}
+			r := image.Rectangle{Min: at, Max: at.Add(size)}
+			hit := slices.IndexFunc(taken, r.Overlaps)
+			if hit < 0 {
+				break
+			}
+			at.X = taken[hit].Max.X
+		}
+		out[i] = f32.Pt(float32(at.X), float32(at.Y))
+		taken = append(taken, image.Rectangle{Min: at.Sub(gap), Max: at.Add(size).Add(gap)})
+		rowH = max(rowH, size.Y)
+		at.X += size.X + gap.X
+	}
 	return out
+}
+
+// rowWidth is where the board starts a new row of these screens: past
+// boardRowWidth, or past four of the widest, so wide screens still share rows.
+func rowWidth(screens []*dsl.Screen) int {
+	w := 0
+	for _, sc := range screens {
+		w = max(w, sc.Width)
+	}
+	return max(boardRowWidth, 4*w+3*boardGap(screens).X)
+}
+
+// boardGap is the room between frames, in dp: a tenth of the widest screen
+// across, a fifth of the tallest down, so a frame's title still fits above it
+// when Fit zooms far out; 2*overviewGap at least.
+func boardGap(screens []*dsl.Screen) image.Point {
+	var big image.Point
+	for _, sc := range screens {
+		big = image.Pt(max(big.X, sc.Width), max(big.Y, sc.Height))
+	}
+	return image.Pt(max(2*overviewGap, big.X/10), max(2*overviewGap, big.Y/5))
 }
 
 // fitTo returns the zoom and offset framing a box of size (dp) on a canvas
@@ -462,22 +507,30 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	b.frames = b.frames[:0]
 	titleH := gtx.Dp(frameTitle) + gtx.Sp(16)
 	for i, sc := range screens {
-		place := places[i]
 		switch {
 		case b.pressed && b.moved && b.grab == sc.Name:
-			place = b.dragAt
+			places[i] = b.dragAt
 		case b.dropped == sc.Name:
 			// stored only catches up next frame: drawing the old place now
 			// made the frame jump back for a frame
-			place = b.droppedAt
+			places[i] = b.droppedAt
 		}
+	}
+	rects := make([]image.Rectangle, len(screens))
+	for i, sc := range screens {
+		at := b.offset.Add(places[i].Mul(px * b.zoom))
+		size := f32.Pt(float32(gtx.Dp(unit.Dp(sc.Width))), float32(gtx.Dp(unit.Dp(sc.Height))))
+		rects[i] = image.Rectangle{Min: at.Round(), Max: at.Add(size.Mul(b.zoom)).Round()}
+	}
+	for i, sc := range screens {
+		place, r := places[i], rects[i]
 		at := b.offset.Add(place.Mul(px * b.zoom))
 		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
-		end := at.Add(f32.Pt(float32(size.X), float32(size.Y)).Mul(b.zoom)).Round()
-		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: at.Round().Sub(image.Pt(0, titleH)), Max: end}})
-		layoutFrameTitle(gtx, th, sc.Name, at)
+		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: r.Min.Sub(image.Pt(0, titleH)), Max: r.Max}})
+		if titleFits(image.Rect(r.Min.X, r.Min.Y-titleH, r.Max.X, r.Min.Y), rects, i) {
+			layoutFrameTitle(gtx, th, sc.Name, at, r.Dx())
+		}
 
-		r := image.Rectangle{Min: at.Round(), Max: end}
 		radius := int(frameRadius * px * b.zoom)
 		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
 		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
@@ -522,17 +575,32 @@ func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snap
 	return b.snapshotOf(sc, snapKey{b.version, snapScale(b.zoom, px)})
 }
 
+// titleFits reports whether frame i's title, at title, stays clear of every
+// other frame: zoomed out, the rows' gap gets thinner than a title, and a
+// title over the frame above is left out, as Figma does.
+func titleFits(title image.Rectangle, frames []image.Rectangle, i int) bool {
+	for j, f := range frames {
+		if j != i && f.Overlaps(title) {
+			return false
+		}
+	}
+	return true
+}
+
 // layoutFrameTitle draws a frame's name above it, at the same text size
-// whatever the zoom, as a board does.
-func layoutFrameTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point) {
+// whatever the zoom, as a board does; a name wider than the frame (width, in
+// pixels) ends in an ellipsis rather than running over the next frame's.
+func layoutFrameTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point, width int) layout.Dimensions {
 	l := material.Label(th, 12, name)
 	l.Color = frameTitleColor
 	l.Font.Typeface = "sans-serif"
+	l.MaxLines = 1
 	tgtx := gtx
-	tgtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(600), gtx.Dp(40))}
+	tgtx.Constraints = layout.Constraints{Max: image.Pt(max(width, 0), gtx.Dp(40))}
 	m := op.Record(gtx.Ops)
 	dims := l.Layout(tgtx)
 	call := m.Stop()
 	defer op.Offset(image.Pt(int(at.X), int(at.Y)-dims.Size.Y-gtx.Dp(frameTitle))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
+	return dims
 }

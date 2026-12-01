@@ -79,7 +79,14 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 ## Board
 
-- Frames are titled above, rounded, the selected one outlined in lavender.
+- Frames are titled above, rounded, the selected one outlined in lavender. A title is cut with an ellipsis
+  at its frame's width, and left out when it would fall on another frame.
+- A screen with no place of its own takes the next free spot of the rows, around the frames dragged
+  somewhere, so no frame lands on another; dragging one over another stays the user's call. Frames keep
+  a tenth of the widest screen apart across and a fifth of the tallest down; a row holds four of the
+  widest.
+- Tidy up (the zoom bar, Ctrl+Alt+T) lays the frames out in rows again, one change for Ctrl+Z: a page's
+  from where its frames start, every screen as one run of rows per group.
 - Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
   and shortcuts in a tooltip.
 - Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened.

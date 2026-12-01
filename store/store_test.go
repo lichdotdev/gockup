@@ -454,3 +454,29 @@ func TestLastChange(t *testing.T) {
 		t.Errorf("after an undo: %d, want %d", last, first)
 	}
 }
+
+func TestArrange(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Place("P", "A", 5, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Arrange("P", map[string][2]float32{"A": {0, 0}, "B": {400, 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A B @0,0 @400,0" {
+		t.Errorf("arranged: %q", got)
+	}
+	if err := db.Arrange("P", map[string][2]float32{"nope": {1, 1}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("arranging a missing screen: %v", err)
+	}
+	// one change, one undo
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A B @5,5" {
+		t.Errorf("after undo: %q", got)
+	}
+}

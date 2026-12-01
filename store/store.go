@@ -648,6 +648,20 @@ func (d *DB) Place(project, screen string, x, y float32) error {
 	})
 }
 
+// Arrange places many screens at once, one change for Undo: the board's tidy up.
+func (d *DB) Arrange(project string, places map[string][2]float32) error {
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		for _, name := range slices.Sorted(maps.Keys(places)) {
+			p := places[name]
+			res, err := tx.Exec("UPDATE screens SET x = ?, y = ? WHERE project_id = ? AND name = ?", p[0], p[1], id, name)
+			if err := affected(res, err, "screen "+name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Assets returns the project's assets by name.
 func (d *DB) Assets(project string) (map[string][]byte, error) {
 	id, err := projectID(d.db, project)

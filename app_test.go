@@ -393,3 +393,54 @@ func TestAppGroupViews(t *testing.T) {
 		}
 	}
 }
+
+func TestAppTidyUp(t *testing.T) {
+	db := testDB(t)
+	scr := func(name, group string) dsl.Decl {
+		return dsl.Decl{Kind: dsl.ScreenDecl, Name: name, Group: group, Text: `screen "` + name + `" width=360 height=640 { Spacer }`}
+	}
+	if err := db.Replace("P", []dsl.Decl{scr("A", "G1"), scr("B", "G1"), scr("C", "G2"), scr("D", "")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// a mess: frames dragged on top of each other
+	for _, n := range []string{"A", "B", "C", "D"} {
+		if err := db.Place("P", n, 10, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("tidy")
+	places, _ := db.Places("P")
+	rect := func(n string) image.Rectangle {
+		p := places[n]
+		return image.Rect(int(p[0]), int(p[1]), int(p[0])+360, int(p[1])+640)
+	}
+	names := []string{"A", "B", "C", "D"}
+	for i, x := range names {
+		for _, y := range names[i+1:] {
+			if rect(x).Overlaps(rect(y)) {
+				t.Errorf("after tidy up, %s %v is over %s %v", x, rect(x), y, rect(y))
+			}
+		}
+	}
+	// every screen: a row of frames per group, in the sidebar's order
+	if places["A"][1] != places["B"][1] || places["C"][1] <= places["A"][1] || places["D"][1] <= places["C"][1] {
+		t.Errorf("rows by group: %v", places)
+	}
+	if !a.board.fit {
+		t.Error("tidy up does not frame the result")
+	}
+	// one Ctrl+Z puts the mess back
+	a.act("undo")
+	if places, _ := db.Places("P"); places["B"] != [2]float32{10, 10} {
+		t.Errorf("after undo: %v", places)
+	}
+	// inside a page, only its screens move, from where its frames start
+	a.act("page:G1")
+	a.act("tidy")
+	places, _ = db.Places("P")
+	if places["A"] != [2]float32{10, 10} || places["B"][0] <= places["A"][0] || places["C"] != [2]float32{10, 10} {
+		t.Errorf("tidy up of G1: %v", places)
+	}
+}

@@ -269,9 +269,11 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			{Name: "color", Type: Color, Default: textColor},
 			{Name: "bold", Type: Bool, Default: false},
 			{Name: "mono", Type: Bool, Default: false},
+			{Name: "lines", Type: Number, Default: 0, Doc: "at most this many lines, the last cut with an ellipsis; 0 for any"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
 			l := material.Label(th, unit.Sp(c.Number("size")), c.String("text"))
+			l.MaxLines = int(c.Number("lines"))
 			l.Color = c.Color("color")
 			if c.Bool("bold") {
 				l.Font.Weight = font.Bold
@@ -371,6 +373,8 @@ func (a *studio) act(action string) {
 		err = a.undoToast()
 	case "page":
 		a.enterPage(arg)
+	case "tidy":
+		err = a.tidy()
 	case "page-all":
 		a.paged, a.board.fit = false, true
 	case "open":
@@ -619,6 +623,62 @@ func (a *studio) enterPage(group string) {
 	if i := slices.IndexFunc(a.decls, in); i >= 0 {
 		a.selKind, a.selName, a.tab = dsl.ScreenDecl, a.decls[i].Name, dsl.ScreenDecl
 	}
+}
+
+// tidy lays the board's screens out in rows again, one change for Undo, as
+// Figma's tidy up: the open page's from where its frames start; every screen
+// as rows of frames, one run of rows per group in the sidebar's order.
+func (a *studio) tidy() error {
+	screens := a.boardScreens()
+	if len(screens) == 0 {
+		return nil
+	}
+	places := map[string][2]float32{}
+	lay := func(screens []*dsl.Screen, origin image.Point) image.Point {
+		var size image.Point
+		for i, p := range boardPlaces(screens, nil) {
+			p = p.Add(layout.FPt(origin))
+			places[screens[i].Name] = [2]float32{p.X, p.Y}
+			size = image.Pt(max(size.X, int(p.X)+screens[i].Width-origin.X), max(size.Y, int(p.Y)+screens[i].Height-origin.Y))
+		}
+		return size
+	}
+	if a.paged {
+		pts := boardPlaces(screens, a.places)
+		origin := image.Pt(math.MaxInt, math.MaxInt)
+		for _, p := range pts {
+			origin = image.Pt(min(origin.X, int(p.X)), min(origin.Y, int(p.Y)))
+		}
+		lay(screens, origin)
+	} else {
+		y := 0
+		for _, g := range a.screenGroups() {
+			var in []*dsl.Screen
+			for _, sc := range screens {
+				if i := findDecl(a.decls, dsl.ScreenDecl, sc.Name); i >= 0 && a.decls[i].Group == g {
+					in = append(in, sc)
+				}
+			}
+			if len(in) > 0 {
+				// twice the rows' gap between groups, to tell one group's rows from the next
+				y += lay(in, image.Pt(0, y)).Y + 2*boardGap(screens).Y
+			}
+		}
+	}
+	a.board.fit = true
+	return a.db.Arrange(a.project, places)
+}
+
+// screenGroups are the screens' groups in the sidebar's order, the screens in
+// none ("") last.
+func (a *studio) screenGroups() []string {
+	var groups []string
+	for _, d := range a.decls {
+		if d.Kind == dsl.ScreenDecl && d.Group != "" && !slices.Contains(groups, d.Group) {
+			groups = append(groups, d.Group)
+		}
+	}
+	return append(groups, "")
 }
 
 // boardScreens are the screens the board shows: the page's, or every one.
@@ -1174,15 +1234,21 @@ func (a *studio) notices(b *strings.Builder) {
 }
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
-	// no Focus, like the board's tool keys: Ctrl+Z and Ctrl+Shift+Z work wherever the focus is
+	// no Focus, like the board's tool keys: Ctrl+Z, Ctrl+Shift+Z and
+	// Ctrl+Alt+T (Figma's tidy up) work wherever the focus is
 	for {
-		ev, ok := gtx.Event(key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift})
+		ev, ok := gtx.Event(
+			key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
+			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
+		)
 		if !ok {
 			break
 		}
 		e, ok := ev.(key.Event)
 		switch {
 		case !ok || e.State != key.Press:
+		case e.Name == "T":
+			a.act("tidy")
 		case e.Modifiers.Contain(key.ModShift):
 			a.act("redo")
 		default:
