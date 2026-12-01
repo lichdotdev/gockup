@@ -532,3 +532,77 @@ func TestRename(t *testing.T) {
 		t.Errorf("after two undos: %q", got)
 	}
 }
+
+func TestUndoBringsDeletedAssetsBack(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, map[string][]byte{"a.svg": []byte("<svg a/>")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteAsset("P", "a.svg"); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); len(a) != 0 {
+		t.Fatalf("after delete: %v", a)
+	}
+	// the name is free again for a new asset
+	if err := db.PutAsset("P", "a.svg", []byte("<svg new/>")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteAsset("P", "a.svg"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); string(a["a.svg"]) != "<svg new/>" {
+		t.Errorf("undo of the second delete: %q", a)
+	}
+	db.Undo("P", time.Time{}) // the put
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); string(a["a.svg"]) != "<svg a/>" {
+		t.Errorf("undo of the first delete: %q", a)
+	}
+	if err := db.Redo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := db.Assets("P"); len(a) != 0 {
+		t.Errorf("redo of the first delete: %v", a)
+	}
+	// an import over the project gives its assets back on undo too
+	db.Undo("P", time.Time{})
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, map[string][]byte{"b.svg": []byte("<svg b/>")}); err != nil {
+		t.Fatal(err)
+	}
+	db.Undo("P", time.Time{})
+	if a, _ := db.Assets("P"); string(a["a.svg"]) != "<svg a/>" || a["b.svg"] != nil {
+		t.Errorf("undo of the import: %v", a)
+	}
+}
+
+func TestDeletedAssetGoesWithItsLastHistory(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, map[string][]byte{"a.svg": []byte("<svg/>")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteAsset("P", "a.svg"); err != nil {
+		t.Fatal(err)
+	}
+	rows := func() int {
+		var n int
+		db.db.QueryRow("SELECT count(*) FROM assets").Scan(&n)
+		return n
+	}
+	if rows() != 1 {
+		t.Fatal("the deleted asset's bytes are gone at once")
+	}
+	for i := range historyLimit + 1 {
+		if err := db.Place("P", "A", float32(i), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows() != 0 {
+		t.Error("a deleted asset no history needs is still kept")
+	}
+}

@@ -78,6 +78,8 @@ var migrations = []string{
 	`ALTER TABLE history ADD COLUMN at INTEGER NOT NULL DEFAULT 0`,
 	// which stack the state is on: 0 for Undo, 1 for Redo
 	`ALTER TABLE history ADD COLUMN redo INTEGER NOT NULL DEFAULT 0`,
+	// a deleted asset is hidden, its bytes kept while the history may bring it back
+	`ALTER TABLE assets ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -396,7 +398,10 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 	if err != nil {
 		return err
 	}
-	for _, table := range []string{"screens", "components", "assets"} {
+	if _, err := hideAssets(tx, "project_id = ? AND deleted = 0", id); err != nil {
+		return err
+	}
+	for _, table := range []string{"screens", "components"} {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
 		}
@@ -444,7 +449,7 @@ type projectState struct {
 	Places map[string][2]float32
 	// Assets names the assets by their row, which a rename keeps: Undo puts
 	// the names back without a copy of the bytes. nil in states saved before.
-	Assets map[string]int64 `json:",omitempty"`
+	Assets map[string]int64
 }
 
 func state(q querier, id int64) (string, error) {
@@ -481,8 +486,14 @@ func push(tx *sql.Tx, id int64, on stack, st string) error {
 	if _, err := tx.Exec("INSERT INTO history (project_id, state, at, redo) VALUES (?, ?, ?, ?)", id, st, time.Now().UnixNano(), on); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND redo = ?2 AND id <= (
-		SELECT id FROM history WHERE project_id = ?1 AND redo = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`, id, on, historyLimit)
+	if _, err := tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND redo = ?2 AND id <= (
+		SELECT id FROM history WHERE project_id = ?1 AND redo = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`, id, on, historyLimit); err != nil {
+		return err
+	}
+	// a deleted asset no state of the history names is gone for good; a state
+	// names it as "name":row in its Assets
+	_, err := tx.Exec(`DELETE FROM assets WHERE project_id = ?1 AND deleted = 1 AND NOT EXISTS (
+		SELECT 1 FROM history h WHERE h.project_id = ?1 AND (h.state LIKE '%":' || assets.id || ',%' OR h.state LIKE '%":' || assets.id || '}%'))`, id)
 	return err
 }
 
@@ -686,7 +697,7 @@ func (d *DB) Rename(project string, kind dsl.DeclKind, old, name string, next []
 			if err := checkAsset(name, nil); err != nil {
 				return err
 			}
-			res, err = tx.Exec("UPDATE assets SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", name, id, old)
+			res, err = tx.Exec("UPDATE assets SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ? AND deleted = 0", name, id, old)
 		} else {
 			table, terr := table(kind)
 			if terr != nil {
@@ -715,7 +726,7 @@ func (d *DB) Rename(project string, kind dsl.DeclKind, old, name string, next []
 }
 
 func assetRows(q querier, id int64) (map[string]int64, error) {
-	rows, err := q.Query("SELECT name, id FROM assets WHERE project_id = ?", id)
+	rows, err := q.Query("SELECT name, id FROM assets WHERE project_id = ? AND deleted = 0", id)
 	if err != nil {
 		return nil, err
 	}
@@ -732,8 +743,8 @@ func assetRows(q querier, id int64) (map[string]int64, error) {
 	return m, rows.Err()
 }
 
-// restoreAssets puts saved's names back on the asset rows and drops the rows
-// saved had not; a row deleted since is gone with its bytes.
+// restoreAssets brings the asset rows back to saved: the rows it names shown
+// again under their names, deleted ones included, and the others hidden.
 func restoreAssets(tx *sql.Tx, id int64, saved map[string]int64) error {
 	cur, err := assetRows(tx, id)
 	if err != nil {
@@ -745,17 +756,23 @@ func restoreAssets(tx *sql.Tx, id int64, saved map[string]int64) error {
 	}
 	for _, row := range cur {
 		if !keep[row] {
-			if _, err := tx.Exec("DELETE FROM assets WHERE id = ?", row); err != nil {
+			if _, err := hideAssets(tx, "id = ?", row); err != nil {
 				return err
 			}
 		}
 	}
 	for name, row := range saved {
-		if _, err := tx.Exec("UPDATE assets SET name = ? WHERE id = ? AND name <> ?", name, row, name); err != nil {
+		if _, err := tx.Exec("UPDATE assets SET name = ?, deleted = 0 WHERE id = ? AND project_id = ? AND (deleted <> 0 OR name <> ?)", name, row, id, name); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// hideAssets deletes the assets where says, keeping their rows for Undo; the
+// name moves aside (it cannot hold a NUL) so a new asset can take it.
+func hideAssets(tx *sql.Tx, where string, args ...any) (sql.Result, error) {
+	return tx.Exec("UPDATE assets SET deleted = 1, name = name || char(0) || id, updated_at = CURRENT_TIMESTAMP WHERE "+where, args...)
 }
 
 // Assets returns the project's assets by name.
@@ -768,7 +785,7 @@ func (d *DB) Assets(project string) (map[string][]byte, error) {
 }
 
 func assets(q querier, id int64) (map[string][]byte, error) {
-	rows, err := q.Query("SELECT name, data FROM assets WHERE project_id = ?", id)
+	rows, err := q.Query("SELECT name, data FROM assets WHERE project_id = ? AND deleted = 0", id)
 	if err != nil {
 		return nil, err
 	}
@@ -799,7 +816,7 @@ func (d *DB) PutAsset(project, name string, data []byte) error {
 
 func (d *DB) DeleteAsset(project, name string) error {
 	return d.tx(project, func(tx *sql.Tx, id int64) error {
-		res, err := tx.Exec("DELETE FROM assets WHERE project_id = ? AND name = ?", id, name)
+		res, err := hideAssets(tx, "project_id = ? AND name = ? AND deleted = 0", id, name)
 		return affected(res, err, "asset "+name)
 	})
 }
