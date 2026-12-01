@@ -196,3 +196,34 @@ func TestSnapScale(t *testing.T) {
 		}
 	}
 }
+
+func TestCtrlShowsTheHandWithoutClickingTheBoard(t *testing.T) {
+	f, err := dsl.Parse(`screen "A" { Spacer }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := board{zoom: 1}
+	var router input.Router
+	frame := func() bool {
+		ops := new(op.Ops)
+		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(400, 300))}
+		changed := b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+		router.Frame(ops)
+		return changed
+	}
+	frame()
+	// the board never got a click, so it holds no key focus
+	router.Queue(key.Event{Name: key.NameCtrl, State: key.Press})
+	if changed := frame(); !b.hand() || !changed {
+		t.Errorf("Ctrl down: hand %v, changed %v; the tool bar must show the hand", b.hand(), changed)
+	}
+	router.Queue(key.Event{Name: key.NameCtrl, State: key.Release})
+	if changed := frame(); b.hand() || !changed {
+		t.Errorf("Ctrl up: hand %v, changed %v", b.hand(), changed)
+	}
+	router.Queue(key.Event{Name: "H", State: key.Press})
+	frame()
+	if b.tool != toolHand {
+		t.Error("H did not pick the hand without a click on the board")
+	}
+}

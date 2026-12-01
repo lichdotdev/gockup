@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget/material"
@@ -183,5 +186,40 @@ func TestSnapshotsDoNotLayOutWithTheWindow(t *testing.T) {
 		}
 		a.uiSess.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1280, 800))}, a.view)
 		a.mu.Unlock()
+	}
+}
+
+func TestTipShowsWhileThePointerIsOver(t *testing.T) {
+	a := &studio{}
+	ui := a.registry(material.NewTheme())
+	f, err := dsl.Parse(`screen "A" { Inset left=50 top=50 { Tip text="Move" key="V" { Spacer width=20 height=20 } } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(ui)
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		s.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(200, 200))}, f.Screens[0])
+		router.Frame(ops)
+	}
+	hover := func() bool {
+		for _, e := range s.state["A"] {
+			if h, ok := e.v.(*tipState); ok {
+				return h.hover
+			}
+		}
+		return false
+	}
+	frame()
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(60, 60)})
+	frame()
+	if !hover() {
+		t.Error("no tip with the pointer over the button")
+	}
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(150, 150)})
+	frame()
+	if hover() {
+		t.Error("the tip stays after the pointer left")
 	}
 }

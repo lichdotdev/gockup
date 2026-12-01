@@ -213,11 +213,13 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 func (b *board) hand() bool { return b.tool == toolHand || b.space || b.ctrl }
 
 // events reads the keys and the pointer; it reports whether the zoom or the
-// tool changed, which the zoom bar and the tool bar show.
+// tool in hand changed, which the zoom bar and the tool bar show.
 func (b *board) events(gtx layout.Context) bool {
 	zoomed := false
 	for {
-		ev, ok := gtx.Event(key.Filter{Focus: b, Name: key.NameSpace}, key.Filter{Focus: b, Name: key.NameCtrl}, key.Filter{Focus: b, Name: "V"}, key.Filter{Focus: b, Name: "H"})
+		// no Focus: the shortcuts work wherever the window's focus is, as long
+		// as no focused widget (a mockup's editor) takes the key
+		ev, ok := gtx.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameCtrl}, key.Filter{Name: "V"}, key.Filter{Name: "H"})
 		if !ok {
 			break
 		}
@@ -227,9 +229,9 @@ func (b *board) events(gtx layout.Context) bool {
 		}
 		switch {
 		case e.Name == key.NameSpace:
-			b.space = e.State == key.Press
+			b.space, zoomed = e.State == key.Press, true
 		case e.Name == key.NameCtrl:
-			b.ctrl = e.State == key.Press
+			b.ctrl, zoomed = e.State == key.Press, true
 		case e.State == key.Press && e.Name == "V":
 			b.tool, zoomed = toolMove, true
 		case e.State == key.Press && e.Name == "H":

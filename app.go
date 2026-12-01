@@ -20,6 +20,8 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/font/opentype"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -61,6 +63,76 @@ const (
 	errColor   = "#ff5c5c"
 	mutedColor = "#5c5c66"
 )
+
+// tipState is whether the pointer is over a Tip's child.
+type tipState struct{ hover bool }
+
+var (
+	tipBg  = color.NRGBA{R: 0x26, G: 0x26, B: 0x2b, A: 0xff}
+	tipKey = color.NRGBA{R: 0x8a, G: 0x8a, B: 0x93, A: 0xff}
+)
+
+func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
+	gtx := c.Gtx
+	h := State[tipState](c, nil)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: h, Kinds: pointer.Enter | pointer.Leave | pointer.Cancel})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			h.hover = e.Kind == pointer.Enter
+		}
+	}
+	kids := c.Children()
+	items := make([]layout.StackChild, len(kids))
+	for i, k := range kids {
+		items[i] = layout.Stacked(k.Widget)
+	}
+	dims := layout.Stack{}.Layout(gtx, items...)
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	// the child's own handlers (its goto) still get the pointer
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, h)
+	pass.Pop()
+	area.Pop()
+	if !h.hover {
+		return dims
+	}
+	m := op.Record(gtx.Ops)
+	tip := layout.Background{}.Layout(gtx,
+		func(gtx layout.Context) layout.Dimensions {
+			paint.FillShape(gtx.Ops, tipBg, clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(6)).Op(gtx.Ops))
+			return layout.Dimensions{Size: gtx.Constraints.Min}
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 5, Bottom: 5, Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := material.Label(th, 12, c.String("text"))
+						l.Color, l.Font.Typeface = textColor, "sans-serif"
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := material.Label(th, 12, c.String("key"))
+						l.Color, l.Font.Typeface = tipKey, "sans-serif"
+						return l.Layout(gtx)
+					}),
+				)
+			})
+		},
+	)
+	call := m.Stop()
+	// above the child, centered, drawn after everything else so nothing covers it
+	at := image.Pt((dims.Size.X-tip.Size.X)/2, -tip.Size.Y-gtx.Dp(8))
+	m = op.Record(gtx.Ops)
+	st := op.Offset(at).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	st.Pop()
+	op.Defer(gtx.Ops, m.Stop())
+	return dims
+}
 
 // snapshotMu keeps the board's off-screen renders one at a time.
 var snapshotMu sync.Mutex
@@ -180,6 +252,14 @@ func (a *studio) registry(th *material.Theme) *Registry {
 				l.Font.Typeface = "Go Mono"
 			}
 			return l.Layout(c.Gtx)
+		},
+	})
+	ui.Register("Tip", Component{
+		Doc:      "shows text and a shortcut in a tooltip above its child while the pointer is over it",
+		Children: true,
+		Props:    []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}},
+		Layout: func(c *Ctx) layout.Dimensions {
+			return layoutTip(c, th)
 		},
 	})
 	ui.Register("Canvas", Component{Layout: func(c *Ctx) layout.Dimensions { return a.layoutCanvas(c.Gtx) }})
@@ -567,7 +647,7 @@ func (a *studio) projectScreen() string {
 	b.WriteString("Overlay align=ne weight=1 {\nOverlay align=se {\nCanvas\n")
 	if a.selKind == dsl.ScreenDecl {
 		move, hand := "#ececf0", "#8a8a93"
-		if a.board.tool == toolHand {
+		if a.board.hand() {
 			move, hand = hand, move
 		}
 		fmt.Fprintf(&b, "Inset all=16 { Flex axis=horizontal align=center spacing=8 {\nToolBar move=%q hand=%q\nZoomBar zoom=%q\n} }\n",
