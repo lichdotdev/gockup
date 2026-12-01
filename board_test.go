@@ -238,3 +238,24 @@ func TestCtrlShowsTheHandWithoutClickingTheBoard(t *testing.T) {
 		t.Error("V did not pick Move")
 	}
 }
+
+func TestFitLeavesTheCoveredEdgesOut(t *testing.T) {
+	f, err := dsl.Parse(`screen "A" width=360 height=640 { Spacer } screen "B" width=360 height=640 { Spacer }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := board{fit: true, covered: image.Pt(290, 56)}
+	gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1000, 700))}
+	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+	for _, fr := range b.frames {
+		if fr.rect.Min.X < 290 || fr.rect.Min.Y < 56 || fr.rect.Max.X > 1000 || fr.rect.Max.Y > 700 {
+			t.Errorf("frame %s at %v, under the sidebar or the top bar", fr.name, fr.rect)
+		}
+	}
+	b.focus = "A"
+	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+	mid := b.frames[0].rect.Min.Add(b.frames[0].rect.Max).Div(2)
+	if want := (290 + 1000) / 2; mid.X < want-2 || mid.X > want+2 {
+		t.Errorf("focused frame centered at x %d, want the middle of the uncovered board, %d", mid.X, want)
+	}
+}

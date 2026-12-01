@@ -56,6 +56,13 @@ var appCanvasBg = color.NRGBA{R: 0x0f, G: 0x0f, B: 0x12, A: 0xff}
 
 var textColor = color.NRGBA{R: 0xec, G: 0xec, B: 0xf0, A: 0xff}
 
+// sidebarSpan is the board's width, in dp, under app.gockup's floating Sidebar:
+// 270 wide and 10 off the window's edge, 10 more before anything beside it.
+const sidebarSpan = 290
+
+// topSpan is the board's height, in dp, under the top bar's pills.
+const topSpan = 56
+
 // Colors written into the generated UI's source; app.gockup holds the rest.
 const (
 	okColor    = "#3ecf8e"
@@ -374,7 +381,7 @@ func (a *studio) act(action string) {
 			f = 1 / f
 		}
 		if a.board.zoom > 0 {
-			a.board.zoomAt(f32.Pt(float32(a.board.size.X)/2, float32(a.board.size.Y)/2), f)
+			a.board.zoomAt(a.board.middle(), f)
 		}
 	case "tool":
 		a.board.tool = toolMove
@@ -671,19 +678,23 @@ func (a *studio) projectScreen() string {
 			broken[p.File] = warnColor
 		}
 	}
+	// the board runs under everything; the sidebar, the top bar's two pills,
+	// the inspector and the board's tools float over it
 	var b strings.Builder
-	b.WriteString(`screen "project" { Flex axis=horizontal align=stretch {` + "\n")
-	b.WriteString("Sized width=280 { Sidebar {\nBackLink\n")
-	fmt.Fprintf(&b, "Inset top=10 left=8 { Text text=%q size=20 bold=true }\n", a.project)
+	b.WriteString(`screen "project" { Overlay align=se {` + "\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
+	b.WriteString("Sidebar {\nBackLink\n")
+	fmt.Fprintf(&b, "Inset top=10 left=6 { Text text=%q size=20 bold=true }\n", a.project)
 	a.sidebarTree(&b, broken)
-	b.WriteString("} }\nVLine\n")
-	b.WriteString("Flex axis=vertical align=stretch weight=1 {\n")
-	b.WriteString("Box color=\"#0b0b0d\" { Inset top=14 bottom=14 left=20 right=20 { Flex axis=horizontal align=center spacing=8 {\n")
+	b.WriteString("}\n")
+	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", sidebarSpan)
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q\n", mutedColor, a.project)
 	if a.selName != "" {
 		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#ececf0\" bold=true\n", mutedColor, a.selName)
 	}
-	b.WriteString("Spacer weight=1\n")
+	b.WriteString("} } }\n")
+	a.notices(&b)
+	b.WriteString("} }\n}\n")
+	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill left=4 right=4 { Flex axis=horizontal align=center spacing=4 {\n")
 	errs := len(Errors(a.probs))
 	switch {
 	case a.loadErr != nil || errs > 0:
@@ -698,42 +709,44 @@ func (a *studio) projectScreen() string {
 	} else {
 		b.WriteString("InspectorToggle\n")
 	}
-	b.WriteString("} } }\nHLine\n")
-	a.notices(&b)
-	b.WriteString("Overlay align=ne weight=1 {\nOverlay align=se {\nCanvas\n")
+	b.WriteString("} }\n")
+	if a.inspector {
+		a.inspectorPanel(&b)
+	}
+	b.WriteString("} }\n}\n")
 	if a.selKind == dsl.ScreenDecl {
 		on, onBg, off, offBg := "#ececf0", "#9b8cff33", "#8a8a93", "#00000000"
 		tools := fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", on, onBg, off, offBg)
 		if a.board.hand() {
 			tools = fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", off, offBg, on, onBg)
 		}
-		fmt.Fprintf(&b, "Inset all=16 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
+		fmt.Fprintf(&b, "Inset all=10 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
 			tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
-	b.WriteString("}\n")
-	if !a.inspector {
-		b.WriteString("}\n} } }\n")
-		return b.String()
-	}
-	b.WriteString("Inset all=16 { Panel title=\"INSPECTOR\" {\n")
+	b.WriteString("} }\n")
+	return b.String()
+}
+
+// inspectorPanel writes the inspector: problems, then the selected item's source.
+func (a *studio) inspectorPanel(b *strings.Builder) {
+	b.WriteString("Panel title=\"INSPECTOR\" {\n")
 	if a.loadErr != nil {
-		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", a.loadErr.Error(), "#2a1414", errColor)
+		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.loadErr.Error(), "#2a1414", errColor)
 	}
 	for _, p := range a.probs {
 		col := errColor
 		if p.Warning {
 			col = warnColor
 		}
-		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", p.String(), "#1c1c20", col)
+		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", p.String(), "#1c1c20", col)
 	}
 	if i := findDecl(a.decls, a.selKind, a.selName); i >= 0 {
-		fmt.Fprintf(&b, "Text text=\"SOURCE\" size=12 bold=true color=%q\n", mutedColor)
-		fmt.Fprintf(&b, "Text text=%q size=12 mono=true color=\"#c9c9d1\"\n", a.decls[i].Text)
+		fmt.Fprintf(b, "Text text=\"SOURCE\" size=12 bold=true color=%q\n", mutedColor)
+		fmt.Fprintf(b, "Text text=%q size=12 mono=true color=\"#c9c9d1\"\n", a.decls[i].Text)
 	} else if a.selKind == assetKind {
-		fmt.Fprintf(&b, "Text text=%q size=13 color=%q\n", fmt.Sprintf("%s · %d bytes · Image src=%q", a.selName, len(a.assets[a.selName]), a.selName), mutedColor)
+		fmt.Fprintf(b, "Text text=%q size=13 color=%q\n", fmt.Sprintf("%s · %d bytes · Image src=%q", a.selName, len(a.assets[a.selName]), a.selName), mutedColor)
 	}
-	b.WriteString("} }\n}\n} } }\n")
-	return b.String()
+	b.WriteString("}\n")
 }
 
 func arrowColor(action string) string {
@@ -910,7 +923,7 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
 	}
 	menu := "menu:" + ref
-	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bar=\"#9b8cff\" color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bg=\"#9b8cff26\" color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
 		name, icon, iconColor, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
 	if a.menu != ref {
 		return
@@ -966,6 +979,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		}
 	}
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
+		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
 		zoomed := a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.places, a.selName)
 		if name := a.board.clicked; name != "" {
 			a.board.clicked = ""
@@ -988,15 +1002,22 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	}
 	paint.FillShape(gtx.Ops, appCanvasBg, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	if sc := a.canvas; sc != nil {
-		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
-			gtx.Constraints = layout.Exact(size)
-			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-			a.sess.Layout(gtx, sc)
-			return layout.Dimensions{Size: size}
+		layout.Inset{Left: sidebarSpan, Top: topSpan}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return a.layoutComponent(gtx, sc)
 		})
 	}
 	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+// layoutComponent draws a component alone, centered in the room it is given.
+func (a *studio) layoutComponent(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
+		gtx.Constraints = layout.Exact(size)
+		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+		a.sess.Layout(gtx, sc)
+		return layout.Dimensions{Size: size}
+	})
 }
 
 func (a *studio) run(w *app.Window) {

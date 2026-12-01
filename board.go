@@ -85,7 +85,10 @@ type board struct {
 	dragAt f32.Point
 	// size is the canvas at the last frame, for the zoom bar's actions.
 	size image.Point
-	fit  bool
+	// covered is how much of the board, in pixels from its left and top
+	// edges, the floating sidebar and top bar hide; Fit and focus leave it out.
+	covered image.Point
+	fit     bool
 	// focus is a screen to center, picked in the sidebar.
 	focus string
 	// frames are where the last frame drew each screen, for hit tests.
@@ -193,6 +196,11 @@ func fitTo(box f32.Point, canvas image.Point, pxPerDp float32) (float32, f32.Poi
 }
 
 func clampZoom(z float32) float32 { return min(max(z, minZoom), maxZoom) }
+
+// middle is the center of the board's part nothing covers, in pixels.
+func (b *board) middle() f32.Point {
+	return layout.FPt(b.covered.Add(b.size)).Mul(0.5)
+}
 
 // zoomAt scales by factor keeping the board point under at still.
 func (b *board) zoomAt(at f32.Point, factor float32) {
@@ -410,8 +418,8 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			hi = f32.Pt(max(hi.X, places[i].X+float32(sc.Width)), max(hi.Y, places[i].Y+float32(sc.Height)))
 		}
 		if len(screens) > 0 {
-			b.zoom, b.offset = fitTo(hi.Sub(lo), b.size, px)
-			b.offset = b.offset.Sub(lo.Mul(px * b.zoom))
+			b.zoom, b.offset = fitTo(hi.Sub(lo), b.size.Sub(b.covered), px)
+			b.offset = b.offset.Add(layout.FPt(b.covered)).Sub(lo.Mul(px * b.zoom))
 		} else {
 			b.zoom = 1
 		}
@@ -421,7 +429,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		for i, sc := range screens {
 			if sc.Name == b.focus {
 				mid := places[i].Add(f32.Pt(float32(sc.Width), float32(sc.Height)).Mul(0.5)).Mul(px * b.zoom)
-				b.offset = f32.Pt(float32(b.size.X)/2, float32(b.size.Y)/2).Sub(mid)
+				b.offset = b.middle().Sub(mid)
 			}
 		}
 		b.focus = ""
