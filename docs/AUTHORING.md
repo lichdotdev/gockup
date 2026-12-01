@@ -2,13 +2,15 @@
 
 What a mockup of more than one screen needs, learned building lich's screens with its native kit.
 
-## Lay the files out
+## Lay the project out
 
-- A **library** file per design system holds its recurring pieces as fragments (`mockups/lib/lich.gockup`:
-  Window, Sidebar, SessionRow, MenuItem…). Its screens are a showcase: importers take only its fragments.
-- One file per **flow** (`flow.gockup`: Session → Menu → Confirm), `import "lib/…"` at the top. A screen per
-  state; `goto="Screen"` on the node you would click links them, so the preview walks the flow.
+- A project's **fragments** are its component library (Window, Sidebar, SessionRow, MenuItem…): every screen
+  of the project sees all of them, no import needed.
+- A screen per **state** of a flow (Session → Menu → Confirm); `goto="Screen"` on the node you would click
+  links them, so the app walks the flow.
 - `theme=light` on a screen draws it in another look of the registry; copy a screen to compare both.
+- Files are for versioning: `export` writes a project as one `.gockup`, `import` reads one back (its own
+  `import "lib/…"` lines inlined). Outside a project, a library file shared with `import` still works.
 
 ## Fragments
 
@@ -41,12 +43,12 @@ The builtins follow CSS where Gio does not:
 ## Working with the model (MCP)
 
 1. `list_components`: the syntax, the themes and every component with its props and docs.
-2. `write_mockup` for a new file; `edit_mockup` (a unique snippet) for changes, not a full rewrite.
-3. `render_overview` to see the whole flow on one image; `render_mockup screen=…` for one screen at 2x.
+2. `list_projects` / `create_project`, then `write_item` per screen or fragment; `edit_item` (a unique
+   snippet) for changes, not a full rewrite.
+3. `render_overview` to see the whole flow on one image; `render_screen screen=…` for one screen at 2x.
 4. Warnings are design rules (buttons in a row share a size…): the file is written, fix them anyway.
 
-Keep `preview` open on the same file: it reloads on every save, the file's imports included, and rebuilds
-itself when the Go code changes.
+Keep the projects window open: it follows every write, and rebuilds itself when the Go code changes.
 
 ## Wiring a design system
 

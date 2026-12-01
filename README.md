@@ -29,6 +29,19 @@ stay its own showcase). Layout primitives: `Flex`, `Inset`, `Box`, `Center`, `Sp
 `Overlay` (draw an open menu or a dialog over a base). `goto="Screen"` on any node walks a flow in the preview,
 `theme=` on a screen picks a look. [docs/AUTHORING.md](docs/AUTHORING.md) is the guide for mockups of many screens.
 
+## Projects
+
+A project holds screens and fragments (its reusable components), kept in a local SQLite database, one per
+design system binary (`-db` picks another file). Running the binary with no command opens the projects
+window: the project list, then a project's screens and components beside a live canvas that follows every
+write the MCP server makes. Its own UI is a gockup screen too ([app.gockup](app.gockup)).
+
+```sh
+go run ./cmd/gockup-material                                  # projects window
+go run ./cmd/gockup-material import examples/login.gockup     # a file into a project (replaces its content)
+go run ./cmd/gockup-material export login -o login.gockup     # a project back as one file, to version it
+```
+
 ## Try it
 
 ```sh
@@ -61,10 +74,13 @@ func main() {
 ## MCP
 
 ```sh
-claude mcp add gockup -- /path/to/your-gockup-binary mcp -dir ./mockups
+claude mcp add gockup -- /path/to/your-gockup-binary mcp
 ```
 
-Tools: `list_components`, `list_mockups`, `read_mockup`, `write_mockup` (validates, refuses invalid files), `edit_mockup` (replace a snippet), `validate_mockup`, `render_mockup` (PNG via the headless GPU renderer), `render_overview` (every screen on one PNG). Keep `preview` open on the same file to watch the model edit it live.
+Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `read_project`, `read_item`,
+`write_item` (one screen or fragment; the whole project is validated, nothing invalid is written), `edit_item`
+(replace a snippet), `delete_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+`render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
 When the Go source of the binary changes (your adapters, or gockup itself), `preview` and `mcp` rebuild and restart themselves in place; a build error shows up in the preview banner and in tool results while the previous build keeps running. Windows only gets the warning.
 

@@ -18,6 +18,7 @@ package dsl
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type Kind int
@@ -81,6 +82,8 @@ type Screen struct {
 	Theme string
 	Root  *Node
 	Line  int
+	// Source is the declaration's text, the comments above it included.
+	Source string
 }
 
 type File struct {
@@ -97,6 +100,8 @@ type Fragment struct {
 	Root   *Node
 	Line   int
 	File   string
+	// Source is the declaration's text, the comments above it included.
+	Source string
 }
 
 func (f *File) Screen(name string) *Screen {
@@ -137,13 +142,15 @@ type token struct {
 	kind tokKind
 	text string
 	line int
+	// off and end delimit the token's bytes in the source.
+	off, end int
 }
 
 func lex(src string) ([]token, error) {
 	var toks []token
 	line := 1
 	for i := 0; i < len(src); {
-		c := src[i]
+		c, start, n := src[i], i, len(toks)
 		switch {
 		case c == '\n':
 			line++
@@ -155,13 +162,13 @@ func lex(src string) ([]token, error) {
 				i++
 			}
 		case c == '{':
-			toks = append(toks, token{tLBrace, "{", line})
+			toks = append(toks, token{tLBrace, "{", line, 0, 0})
 			i++
 		case c == '}':
-			toks = append(toks, token{tRBrace, "}", line})
+			toks = append(toks, token{tRBrace, "}", line, 0, 0})
 			i++
 		case c == '=':
-			toks = append(toks, token{tEq, "=", line})
+			toks = append(toks, token{tEq, "=", line, 0, 0})
 			i++
 		case c == '"':
 			j := i + 1
@@ -181,14 +188,14 @@ func lex(src string) ([]token, error) {
 			if err != nil {
 				return nil, &Error{line, "invalid string: " + err.Error()}
 			}
-			toks = append(toks, token{tString, s, line})
+			toks = append(toks, token{tString, s, line, 0, 0})
 			i = j + 1
 		case c == '-' || isDigit(c):
 			j := i + 1
 			for j < len(src) && (isDigit(src[j]) || src[j] == '.') {
 				j++
 			}
-			toks = append(toks, token{tNumber, src[i:j], line})
+			toks = append(toks, token{tNumber, src[i:j], line, 0, 0})
 			i = j
 		case c == '$':
 			j := i + 1
@@ -198,20 +205,24 @@ func lex(src string) ([]token, error) {
 			if j == i+1 || !isIdentStart(src[i+1]) {
 				return nil, &Error{line, "expected a parameter name after $"}
 			}
-			toks = append(toks, token{tParam, src[i+1 : j], line})
+			toks = append(toks, token{tParam, src[i+1 : j], line, 0, 0})
 			i = j
 		case isIdentStart(c):
 			j := i + 1
 			for j < len(src) && (isIdentStart(src[j]) || isDigit(src[j]) || src[j] == '-') {
 				j++
 			}
-			toks = append(toks, token{tIdent, src[i:j], line})
+			toks = append(toks, token{tIdent, src[i:j], line, 0, 0})
 			i = j
 		default:
 			return nil, &Error{line, fmt.Sprintf("unexpected character %q", c)}
 		}
+		// the cases above leave the new token's offsets zero
+		if len(toks) > n {
+			toks[n].off, toks[n].end = start, i
+		}
 	}
-	return append(toks, token{tEOF, "", line}), nil
+	return append(toks, token{tEOF, "", line, len(src), len(src)}), nil
 }
 
 func isDigit(c byte) bool      { return c >= '0' && c <= '9' }
@@ -257,6 +268,14 @@ func parseRaw(src string) (*File, []importDecl, error) {
 	p := &parser{toks: toks}
 	f := &File{}
 	var imports []importDecl
+	// from is where the next declaration's text starts: the end of the previous one
+	from := 0
+	source := func() string {
+		end := p.toks[p.pos-1].end
+		text := strings.TrimSpace(src[from:end])
+		from = end
+		return text
+	}
 	for p.peek().kind != tEOF {
 		if t := p.peek(); t.kind == tIdent && t.text == "import" {
 			p.next()
@@ -265,6 +284,7 @@ func parseRaw(src string) (*File, []importDecl, error) {
 				return nil, nil, err
 			}
 			imports = append(imports, importDecl{path.text, t.line})
+			from = path.end
 			continue
 		}
 		if t := p.peek(); t.kind == tIdent && t.text == "fragment" {
@@ -272,6 +292,7 @@ func parseRaw(src string) (*File, []importDecl, error) {
 			if err != nil {
 				return nil, nil, err
 			}
+			fr.Source = source()
 			f.Fragments = append(f.Fragments, fr)
 			continue
 		}
@@ -282,6 +303,7 @@ func parseRaw(src string) (*File, []importDecl, error) {
 		if f.Screen(s.Name) != nil {
 			return nil, nil, &Error{s.Line, fmt.Sprintf("duplicate screen %q", s.Name)}
 		}
+		s.Source = source()
 		f.Screens = append(f.Screens, s)
 	}
 	return f, imports, nil

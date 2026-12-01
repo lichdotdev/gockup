@@ -9,18 +9,18 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/lichdotdev/gockup/dsl"
+	"github.com/lichdotdev/gockup/store"
 )
 
 const mcpProtocolVersion = "2025-06-18"
 
-const fileExt = ".gockup"
+const fileExt = dsl.FileExt
 
 // defaultRenderScale is pixels per dp for render_mockup; 2 keeps text legible to the model.
 const defaultRenderScale = 2
@@ -33,7 +33,7 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   }
 }
 
-- A file holds one or more screens; each screen has exactly one root node.
+- Each screen has exactly one root node.
 - Values: "string", 12 or 1.5 (number), identifiers for enums and true/false. Colors are strings "#rrggbb" or "#rrggbbaa".
 - weight=N on any child of a Flex makes it take a share of the free space.
 - // starts a comment.
@@ -44,10 +44,12 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
     }
     Card title="Profile" weight=1 { Body1 text="..." }
   weight on a call applies to the fragment's root.
-- import "lib/shared.gockup" (relative to the importing file) brings in that file's fragments; its screens
-  stay its own showcase. Keep a design system's recurring pieces in such a library.
+- A project stores each screen and each fragment as its own item (one declaration per write_item);
+  every screen sees every fragment of its project, so a project's fragments are its component library.
+- In a .gockup file, import "lib/shared.gockup" (relative to the importing file) brings in that file's
+  fragments; its screens stay its own showcase. Importing such a file into a project inlines them.
 - Use one screen per state you want to show (e.g. "Login", "Login – error").
-- goto="Screen" on any node makes it open that screen when clicked in the preview, to walk a flow.
+- goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
 
 Components:
 `
@@ -84,7 +86,7 @@ type toolResult struct {
 
 type mcpServer struct {
 	reg *Registry
-	dir string
+	db  *store.DB
 
 	mu      sync.Mutex
 	rebuilt string // binary to restart into, set by the source watch
@@ -95,9 +97,9 @@ type mcpServer struct {
 const replayEnv = "GOCKUP_MCP_REPLAY"
 
 // ServeMCP speaks the Model Context Protocol over newline-delimited JSON-RPC,
-// letting a model read, write and render the mockups under dir.
-func (r *Registry) ServeMCP(dir string, in io.Reader, out io.Writer) error {
-	s := &mcpServer{reg: r, dir: dir}
+// letting a model read, write and render the projects in db.
+func (r *Registry) ServeMCP(db *store.DB, in io.Reader, out io.Writer) error {
+	s := &mcpServer{reg: r, db: db}
 	enc := json.NewEncoder(out)
 	if path := os.Getenv(replayEnv); path != "" {
 		os.Unsetenv(replayEnv)
@@ -178,8 +180,9 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 			"protocolVersion": mcpProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "gockup", "version": "0.1.0"},
-			"instructions": "Build UI mockups with the user's real Gio design system. Call list_components first, " +
-				"write .gockup files with write_mockup, change them with edit_mockup and always check them with render_mockup. Shared fragments live in their own files, pulled in with import.",
+			"instructions": "Build UI mockups with the user's real Gio design system, organized in projects of screens and fragments " +
+				"(reusable components). Call list_components first, then list_projects. Add or replace one screen or fragment per write_item, " +
+				"change one with edit_item and always check them with render_screen.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -213,46 +216,60 @@ func schema(props map[string]any, required ...string) map[string]any {
 }
 
 var (
-	fileArg = map[string]any{"type": "string", "description": "path of the .gockup file, relative to the mockups directory"}
-	tools   = []map[string]any{
+	projectArg = map[string]any{"type": "string", "description": "project name"}
+	kindArg    = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl)}, "description": "screen, or fragment (a reusable component)"}
+	nameArg    = map[string]any{"type": "string", "description": "the screen's or fragment's name"}
+	sourceArg  = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … } or a fragment Name { … }"}
+	tools      = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of the design system with its properties.", "inputSchema": schema(map[string]any{})},
-		{"name": "list_mockups", "description": "List the .gockup files in the mockups directory.", "inputSchema": schema(map[string]any{})},
-		{"name": "read_mockup", "description": "Read a .gockup file.", "inputSchema": schema(map[string]any{"file": fileArg}, "file")},
-		{"name": "write_mockup", "description": "Create or replace a .gockup file. The source is validated first and nothing is written if it has problems.",
-			"inputSchema": schema(map[string]any{"file": fileArg, "source": map[string]any{"type": "string"}}, "file", "source")},
-		{"name": "edit_mockup", "description": "Replace text in a .gockup file without resending all of it: old must occur exactly once " +
-			"(include surrounding lines to make it unique) unless all is true. The result is validated and nothing is written if it has problems.",
+		{"name": "list_projects", "description": "List the projects with how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
+		{"name": "create_project", "description": "Create an empty project.", "inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "rename_project", "description": "Rename a project.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
+		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
+			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+		{"name": "read_item", "description": "Read one screen or fragment of a project.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
+		{"name": "write_item", "description": "Create a screen or fragment, or replace the one of the same kind and name. " +
+			"The whole project is validated with it first and nothing is written if it has problems.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg}, "project", "source")},
+		{"name": "edit_item", "description": "Replace text in a screen or fragment without resending all of it: old must occur exactly once " +
+			"(include surrounding text to make it unique) unless all is true. A changed name renames the item. The project is validated and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{
-				"file": fileArg,
-				"old":  map[string]any{"type": "string", "description": "exact text to replace"},
-				"new":  map[string]any{"type": "string", "description": "replacement text"},
-				"all":  map[string]any{"type": "boolean", "description": "replace every occurrence"},
-			}, "file", "old", "new")},
-		{"name": "validate_mockup", "description": "Check a .gockup file, or source as if it were that file, without writing anything.",
-			"inputSchema": schema(map[string]any{"file": fileArg, "source": map[string]any{"type": "string", "description": "optional; the file on disk when omitted"}}, "file")},
-		{"name": "render_mockup", "description": "Render screens of a .gockup file to PNG with the real components.",
+				"project": projectArg, "kind": kindArg, "name": nameArg,
+				"old": map[string]any{"type": "string", "description": "exact text to replace"},
+				"new": map[string]any{"type": "string", "description": "replacement text"},
+				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
+			}, "project", "kind", "name", "old", "new")},
+		{"name": "delete_item", "description": "Delete a screen or fragment; refused if the rest of the project would stop being valid (a goto or a call still uses it).",
+			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
+		{"name": "validate_item", "description": "Check a declaration as write_item would, without writing anything.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg}, "project", "source")},
+		{"name": "render_screen", "description": "Render screens of a project to PNG with the real components.",
 			"inputSchema": schema(map[string]any{
-				"file":   fileArg,
-				"screen": map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
-				"scale":  map[string]any{"type": "number", "description": "pixels per dp, default 2"},
-			}, "file")},
-		{"name": "render_overview", "description": "Render every screen of a .gockup file side by side on one PNG, to check a whole flow at once.",
+				"project": projectArg,
+				"screen":  map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
+				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 2"},
+			}, "project")},
+		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
-				"file":  fileArg,
-				"scale": map[string]any{"type": "number", "description": "pixels per dp, default 1"},
-			}, "file")},
+				"project": projectArg,
+				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 1"},
+			}, "project")},
 	}
 )
 
 func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	var args struct {
-		File   string  `json:"file"`
-		Source string  `json:"source"`
-		Screen string  `json:"screen"`
-		Scale  float32 `json:"scale"`
-		Old    string  `json:"old"`
-		New    string  `json:"new"`
-		All    bool    `json:"all"`
+		Project string       `json:"project"`
+		Kind    dsl.DeclKind `json:"kind"`
+		Name    string       `json:"name"`
+		Source  string       `json:"source"`
+		Screen  string       `json:"screen"`
+		Scale   float32      `json:"scale"`
+		Old     string       `json:"old"`
+		New     string       `json:"new"`
+		All     bool         `json:"all"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -262,142 +279,192 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	switch name {
 	case "list_components":
 		return textResult(syntaxReference + s.reg.Describe()), nil
-	case "list_mockups":
-		return s.listMockups()
-	case "read_mockup":
-		path, err := s.resolve(args.File)
+	case "list_projects":
+		return s.listProjects()
+	case "create_project":
+		if err := s.db.CreateProject(args.Project); err != nil {
+			return toolResult{}, err
+		}
+		return textResult("created " + args.Project), nil
+	case "rename_project":
+		if err := s.db.RenameProject(args.Project, args.Name); err != nil {
+			return toolResult{}, err
+		}
+		return textResult("renamed to " + args.Name), nil
+	case "read_project":
+		decls, err := s.db.Decls(args.Project)
 		if err != nil {
 			return toolResult{}, err
 		}
-		src, err := os.ReadFile(path)
+		if len(decls) == 0 {
+			return textResult("the project is empty"), nil
+		}
+		return textResult(dsl.JoinDecls(decls)), nil
+	case "read_item":
+		decls, err := s.db.Decls(args.Project)
 		if err != nil {
 			return toolResult{}, err
 		}
-		return textResult(string(src)), nil
-	case "write_mockup":
-		return s.writeMockup(args.File, args.Source)
-	case "edit_mockup":
-		return s.editMockup(args.File, args.Old, args.New, args.All)
-	case "validate_mockup":
-		return s.validateMockup(args.File, args.Source)
-	case "render_mockup":
-		return s.renderMockup(args.File, args.Screen, args.Scale)
+		i := findDecl(decls, args.Kind, args.Name)
+		if i < 0 {
+			return toolResult{}, fmt.Errorf("no %s %q in %s", args.Kind, args.Name, args.Project)
+		}
+		return textResult(decls[i].Text), nil
+	case "write_item":
+		return s.writeItem(args.Project, args.Source, false)
+	case "validate_item":
+		return s.writeItem(args.Project, args.Source, true)
+	case "edit_item":
+		return s.editItem(args.Project, args.Kind, args.Name, args.Old, args.New, args.All)
+	case "delete_item":
+		return s.deleteItem(args.Project, args.Kind, args.Name)
+	case "render_screen":
+		return s.renderScreen(args.Project, args.Screen, args.Scale)
 	case "render_overview":
-		return s.renderOverview(args.File, args.Scale)
+		return s.renderOverview(args.Project, args.Scale)
 	}
 	return toolResult{}, fmt.Errorf("unknown tool %q", name)
 }
 
 func textResult(s string) toolResult { return toolResult{Content: []content{{Type: "text", Text: s}}} }
 
-// resolve keeps the model inside the mockups directory.
-func (s *mcpServer) resolve(file string) (string, error) {
-	if file == "" || filepath.IsAbs(file) || !filepath.IsLocal(file) {
-		return "", fmt.Errorf("file must be a relative path inside the mockups directory, got %q", file)
-	}
-	if filepath.Ext(file) != fileExt {
-		return "", fmt.Errorf("file must end in %s", fileExt)
-	}
-	return filepath.Join(s.dir, file), nil
+func findDecl(decls []dsl.Decl, kind dsl.DeclKind, name string) int {
+	return slices.IndexFunc(decls, func(d dsl.Decl) bool { return d.Kind == kind && d.Name == name })
 }
 
-func (s *mcpServer) listMockups() (toolResult, error) {
-	var files []string
-	err := filepath.WalkDir(s.dir, func(path string, d os.DirEntry, err error) error {
+func (s *mcpServer) listProjects() (toolResult, error) {
+	ps, err := s.db.Projects()
+	if err != nil {
+		return toolResult{}, err
+	}
+	if len(ps) == 0 {
+		return textResult("no projects yet"), nil
+	}
+	lines := make([]string, len(ps))
+	for i, p := range ps {
+		lines[i] = fmt.Sprintf("%s (%d screens, %d fragments)", p.Name, p.Screens, p.Fragments)
+	}
+	return textResult(strings.Join(lines, "\n")), nil
+}
+
+// checkDecls validates a project as it would be with next as its declarations;
+// it returns the warnings, or an error when there is anything worse.
+func (r *Registry) checkDecls(next []dsl.Decl) ([]Problem, error) {
+	_, probs, err := r.LoadDecls(next)
+	if err != nil {
+		return nil, err
+	}
+	if errs := Errors(probs); len(errs) > 0 {
+		return nil, errors.New(joinProblems(probs))
+	}
+	return probs, nil
+}
+
+func (s *mcpServer) writeItem(project, src string, dryRun bool) (toolResult, error) {
+	d, err := dsl.ParseDecl(src)
+	if err != nil {
+		return toolResult{}, err
+	}
+	decls, err := s.db.Decls(project)
+	if err != nil {
+		return toolResult{}, err
+	}
+	next := slices.Clone(decls)
+	if i := findDecl(next, d.Kind, d.Name); i >= 0 {
+		next[i] = d
+	} else {
+		next = append(next, d)
+	}
+	probs, err := s.reg.checkDecls(next)
+	if dryRun {
 		if err != nil {
-			return err
+			return toolResult{}, err
 		}
-		if !d.IsDir() && filepath.Ext(path) == fileExt {
-			rel, _ := filepath.Rel(s.dir, path)
-			files = append(files, rel)
-		}
-		return nil
-	})
-	if err != nil {
-		return toolResult{}, err
+		return warned("ok", "valid", probs), nil
 	}
-	sort.Strings(files)
-	if len(files) == 0 {
-		return textResult("no mockups yet"), nil
-	}
-	return textResult(strings.Join(files, "\n")), nil
-}
-
-func (s *mcpServer) writeMockup(file, src string) (toolResult, error) {
-	path, err := s.resolve(file)
-	if err != nil {
-		return toolResult{}, err
-	}
-	_, probs, err := s.reg.LoadSource(src, path)
 	if err != nil {
 		return toolResult{}, fmt.Errorf("not written: %w", err)
 	}
-	if errs := Errors(probs); len(errs) > 0 {
-		return toolResult{}, errors.New("not written:\n" + joinProblems(probs))
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := s.db.Put(project, "", d); err != nil {
 		return toolResult{}, err
 	}
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		return toolResult{}, err
-	}
-	if len(probs) > 0 {
-		return textResult("wrote " + file + ", with design warnings to fix:\n" + joinProblems(probs)), nil
-	}
-	return textResult("wrote " + file), nil
+	return warned("wrote "+d.Label(), "wrote "+d.Label(), probs), nil
 }
 
-func (s *mcpServer) editMockup(file, old, repl string, all bool) (toolResult, error) {
-	path, err := s.resolve(file)
+func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl string, all bool) (toolResult, error) {
+	decls, err := s.db.Decls(project)
 	if err != nil {
 		return toolResult{}, err
 	}
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return toolResult{}, err
+	i := findDecl(decls, kind, name)
+	if i < 0 {
+		return toolResult{}, fmt.Errorf("no %s %q in %s", kind, name, project)
 	}
 	if old == "" {
 		return toolResult{}, errors.New("old is empty")
 	}
-	n := strings.Count(string(src), old)
+	n := strings.Count(decls[i].Text, old)
 	switch {
 	case n == 0:
-		return toolResult{}, fmt.Errorf("old was not found in %s (read_mockup shows the current text)", file)
+		return toolResult{}, fmt.Errorf("old was not found in %s (read_item shows the current text)", decls[i].Label())
 	case n > 1 && !all:
-		return toolResult{}, fmt.Errorf("old occurs %d times in %s: include more surrounding text, or set all", n, file)
+		return toolResult{}, fmt.Errorf("old occurs %d times in %s: include more surrounding text, or set all", n, decls[i].Label())
 	}
-	return s.writeMockup(file, strings.ReplaceAll(string(src), old, repl))
+	d, err := dsl.ParseDecl(strings.ReplaceAll(decls[i].Text, old, repl))
+	if err != nil {
+		return toolResult{}, fmt.Errorf("not written: %w", err)
+	}
+	if d.Kind != kind {
+		return toolResult{}, fmt.Errorf("not written: the edit turns the %s into a %s", kind, d.Kind)
+	}
+	next := slices.Clone(decls)
+	next[i] = d
+	probs, err := s.reg.checkDecls(next)
+	if err != nil {
+		return toolResult{}, fmt.Errorf("not written: %w", err)
+	}
+	if err := s.db.Put(project, name, d); err != nil {
+		return toolResult{}, err
+	}
+	return warned("wrote "+d.Label(), "wrote "+d.Label(), probs), nil
 }
 
-func (s *mcpServer) validateMockup(file, src string) (toolResult, error) {
-	path, err := s.resolve(file)
+func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (toolResult, error) {
+	decls, err := s.db.Decls(project)
 	if err != nil {
 		return toolResult{}, err
 	}
-	var probs []Problem
-	if src == "" {
-		_, probs, err = s.reg.Load(path)
-	} else {
-		_, probs, err = s.reg.LoadSource(src, path)
+	i := findDecl(decls, kind, name)
+	if i < 0 {
+		return toolResult{}, fmt.Errorf("no %s %q in %s", kind, name, project)
 	}
-	if err != nil {
+	if _, err := s.reg.checkDecls(slices.Delete(slices.Clone(decls), i, i+1)); err != nil {
+		return toolResult{}, fmt.Errorf("not deleted, the rest of the project needs it: %w", err)
+	}
+	if err := s.db.Delete(project, kind, name); err != nil {
 		return toolResult{}, err
 	}
-	if errs := Errors(probs); len(errs) > 0 {
-		return toolResult{}, errors.New(joinProblems(probs))
-	}
-	if len(probs) > 0 {
-		return textResult("valid, with design warnings:\n" + joinProblems(probs)), nil
-	}
-	return textResult("ok"), nil
+	return textResult("deleted " + decls[i].Label()), nil
 }
 
-func (s *mcpServer) renderMockup(file, screen string, scale float32) (toolResult, error) {
-	path, err := s.resolve(file)
-	if err != nil {
-		return toolResult{}, err
+// warned is ok, or withWarnings followed by the design warnings to fix.
+func warned(ok, withWarnings string, probs []Problem) toolResult {
+	if len(probs) == 0 {
+		return textResult(ok)
 	}
-	f, probs, err := s.reg.Load(path)
+	return textResult(withWarnings + ", with design warnings to fix:\n" + joinProblems(probs))
+}
+
+func (s *mcpServer) load(project string) (*dsl.File, []Problem, error) {
+	decls, err := s.db.Decls(project)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.reg.LoadDecls(decls)
+}
+
+func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolResult, error) {
+	f, probs, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
 	}
@@ -408,9 +475,12 @@ func (s *mcpServer) renderMockup(file, screen string, scale float32) (toolResult
 	if screen != "" {
 		sc := f.Screen(screen)
 		if sc == nil {
-			return toolResult{}, fmt.Errorf("no screen %q in %s", screen, file)
+			return toolResult{}, fmt.Errorf("no screen %q in %s", screen, project)
 		}
 		screens = []*dsl.Screen{sc}
+	}
+	if len(screens) == 0 {
+		return toolResult{}, fmt.Errorf("%s has no screens yet", project)
 	}
 	var res toolResult
 	if len(probs) > 0 {
@@ -433,14 +503,13 @@ func (s *mcpServer) renderMockup(file, screen string, scale float32) (toolResult
 // defaultOverviewScale keeps a sheet of several screens within what a model reads at once.
 const defaultOverviewScale = 1
 
-func (s *mcpServer) renderOverview(file string, scale float32) (toolResult, error) {
-	path, err := s.resolve(file)
+func (s *mcpServer) renderOverview(project string, scale float32) (toolResult, error) {
+	f, probs, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
 	}
-	f, probs, err := s.reg.Load(path)
-	if err != nil {
-		return toolResult{}, err
+	if len(f.Screens) == 0 {
+		return toolResult{}, fmt.Errorf("%s has no screens yet", project)
 	}
 	if scale <= 0 {
 		scale = defaultOverviewScale

@@ -38,6 +38,15 @@ func (r *Registry) LoadSource(src, path string) (*dsl.File, []Problem, error) {
 	return f, r.Validate(f), nil
 }
 
+// LoadDecls parses and validates a project's declarations, as LoadSource a file.
+func (r *Registry) LoadDecls(decls []dsl.Decl) (*dsl.File, []Problem, error) {
+	f, err := dsl.ParseDecls(decls)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, r.Validate(f), nil
+}
+
 // settleTime is how far the clock moves before the frame a render keeps:
 // longer than any enter animation a design system plays.
 const settleTime = time.Second

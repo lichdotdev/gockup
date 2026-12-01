@@ -1,0 +1,61 @@
+// The app's own UI, drawn by gockup itself: app.go fills these fragments in
+// with the projects, screens and components read from the database.
+
+fragment Page title="" {
+  Box color="#f6f6f8" fill=true {
+    Inset all=24 {
+      Flex axis=vertical spacing=12 align=stretch {
+        Text text=$title size=24 bold=true
+        Slot
+      }
+    }
+  }
+}
+
+fragment Notice text="" color="#fff3c4" {
+  Box color=$color {
+    Inset all=8 { Text text=$text size=13 }
+  }
+}
+
+fragment ProjectRow name="" detail="" open="" delete="" deleteText="Delete" {
+  Box color="#ffffff" radius=6 {
+    Inset all=12 {
+      Flex axis=horizontal align=center spacing=12 {
+        Flex axis=vertical weight=1 goto=$open {
+          Text text=$name size=16 bold=true
+          Text text=$detail size=12 color="#6e6e78"
+        }
+        Button text="Open" goto=$open
+        Link text=$deleteText goto=$delete
+      }
+    }
+  }
+}
+
+fragment Sidebar {
+  Box color="#ececf0" fill=true {
+    Scroll axis=vertical {
+      Inset all=12 {
+        Flex axis=vertical spacing=4 align=stretch { Slot }
+      }
+    }
+  }
+}
+
+fragment SectionTitle text="" {
+  Inset top=12 { Text text=$text size=12 bold=true color="#6e6e78" }
+}
+
+fragment ItemRow name="" bg="#00000000" open="" up="" down="" delete="" deleteText="del" {
+  Box color=$bg radius=4 {
+    Inset all=4 {
+      Flex axis=horizontal align=center spacing=8 {
+        Text text=$name weight=1 goto=$open
+        Link text="up" goto=$up
+        Link text="down" goto=$down
+        Link text=$deleteText goto=$delete
+      }
+    }
+  }
+}

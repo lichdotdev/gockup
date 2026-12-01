@@ -86,7 +86,7 @@ func TestBuild(t *testing.T) {
 func TestMCPReportsSourceStatus(t *testing.T) {
 	r := NewRegistry()
 	r.src = &sourceWatch{status: "Go source changed: rebuilding…", root: t.TempDir()}
-	resps := mcpCall(t, r, t.TempDir(), call("list_mockups", nil), call("read_mockup", map[string]any{"file": "nope.gockup"}))
+	resps := mcpCall(t, r, testDB(t), call("list_projects", nil), call("read_project", map[string]any{"project": "nope"}))
 	for i, resp := range resps {
 		items := resp["result"].(map[string]any)["content"].([]any)
 		last := items[len(items)-1].(map[string]any)["text"].(string)
@@ -102,7 +102,7 @@ func TestMCPAnswersReplayedRequestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(replayEnv, f)
-	resps := mcpCall(t, NewRegistry(), t.TempDir(), `{"jsonrpc":"2.0","id":"next","method":"ping"}`)
+	resps := mcpCall(t, NewRegistry(), testDB(t), `{"jsonrpc":"2.0","id":"next","method":"ping"}`)
 	if len(resps) != 2 || resps[0]["id"] != "replayed" || resps[1]["id"] != "next" {
 		t.Fatalf("responses = %v", resps)
 	}

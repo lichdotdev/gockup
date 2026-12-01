@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +18,7 @@ import (
 	"gioui.org/widget"
 
 	"github.com/lichdotdev/gockup/dsl"
+	"github.com/lichdotdev/gockup/store"
 )
 
 type counter struct{ n int }
@@ -280,10 +280,20 @@ func TestPropDefaultsAndColor(t *testing.T) {
 	}
 }
 
-func mcpCall(t *testing.T, r *Registry, dir string, reqs ...string) []map[string]any {
+func testDB(t *testing.T) *store.DB {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "gockup.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func mcpCall(t *testing.T, r *Registry, db *store.DB, reqs ...string) []map[string]any {
 	t.Helper()
 	var out bytes.Buffer
-	if err := r.ServeMCP(dir, strings.NewReader(strings.Join(reqs, "\n")), &out); err != nil {
+	if err := r.ServeMCP(db, strings.NewReader(strings.Join(reqs, "\n")), &out); err != nil {
 		t.Fatal(err)
 	}
 	var res []map[string]any
@@ -312,9 +322,8 @@ func call(name string, args map[string]any) string {
 }
 
 func TestMCP(t *testing.T) {
-	dir := t.TempDir()
 	r := NewRegistry()
-	resps := mcpCall(t, r, dir,
+	resps := mcpCall(t, r, testDB(t),
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
@@ -346,63 +355,82 @@ func TestMCP(t *testing.T) {
 }
 
 func TestMCPWrite(t *testing.T) {
-	dir := t.TempDir()
+	db := testDB(t)
 	r := NewRegistry()
-	resps := mcpCall(t, r, dir,
-		call("write_mockup", map[string]any{"file": "../evil.gockup", "source": `screen "A" { Spacer }`}),
-		call("write_mockup", map[string]any{"file": "a.txt", "source": `screen "A" { Spacer }`}),
-		call("write_mockup", map[string]any{"file": "bad.gockup", "source": `screen "A" { Nope }`}),
-		call("write_mockup", map[string]any{"file": "sub/ok.gockup", "source": `screen "A" { Spacer height=4 }`}),
-		call("list_mockups", nil),
-		call("read_mockup", map[string]any{"file": "sub/ok.gockup"}),
+	resps := mcpCall(t, r, db,
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Spacer }`}),
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Nope }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Spacer } screen "B" { Spacer }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Gap }`}),
+		call("write_item", map[string]any{"project": "P", "source": `fragment Gap { Spacer height=4 }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Gap }`}),
+		call("list_projects", nil),
+		call("read_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
+		call("read_project", map[string]any{"project": "P"}),
+		call("rename_project", map[string]any{"project": "P", "name": "Q"}),
 	)
-	for i, wantErr := range []bool{true, true, true, false, false, false} {
-		txt, isErr := toolText(t, resps[i])
-		if isErr != wantErr {
-			t.Errorf("call %d: isError=%v text=%q", i, isErr, txt)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(dir, "..", "evil.gockup")); err == nil {
-		t.Error("escaped the mockups directory")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "bad.gockup")); err == nil {
-		t.Error("invalid mockup was written")
-	}
-	if txt, _ := toolText(t, resps[2]); !strings.Contains(txt, `unknown component "Nope"`) {
-		t.Errorf("problem not reported: %q", txt)
-	}
-	if txt, _ := toolText(t, resps[4]); txt != filepath.Join("sub", "ok.gockup") {
-		t.Errorf("list = %q", txt)
-	}
-	if txt, _ := toolText(t, resps[5]); txt != `screen "A" { Spacer height=4 }` {
-		t.Errorf("read = %q", txt)
-	}
-}
-
-func TestMCPEditAndValidate(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.gockup"), []byte(`screen "A" { Flex { Spacer Spacer } }`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	r := NewRegistry()
-	resps := mcpCall(t, r, dir,
-		call("edit_mockup", map[string]any{"file": "a.gockup", "old": "Spacer", "new": "Center"}),
-		call("edit_mockup", map[string]any{"file": "a.gockup", "old": "Nope", "new": "Center"}),
-		call("edit_mockup", map[string]any{"file": "a.gockup", "old": "Spacer", "new": "Bogus", "all": true}),
-		call("edit_mockup", map[string]any{"file": "a.gockup", "old": "Spacer", "new": "Center", "all": true}),
-		call("validate_mockup", map[string]any{"file": "a.gockup"}),
-		call("validate_mockup", map[string]any{"file": "a.gockup", "source": `screen "A" { Bogus }`}),
-	)
-	wantErr := []string{"occurs 2 times", "was not found", `unknown component "Bogus"`, "", "", `unknown component "Bogus"`}
+	wantErr := []string{"not found", "", `unknown component "Nope"`, "exactly one", `unknown component "Gap"`, "", "", "", "", "", ""}
 	for i, want := range wantErr {
 		txt, isErr := toolText(t, resps[i])
 		if isErr != (want != "") || !strings.Contains(txt, want) {
 			t.Errorf("call %d: isError=%v %q, want error containing %q", i, isErr, txt, want)
 		}
 	}
-	got, _ := os.ReadFile(filepath.Join(dir, "a.gockup"))
-	if string(got) != `screen "A" { Flex { Center Center } }` {
-		t.Errorf("file = %s", got)
+	if txt, _ := toolText(t, resps[7]); txt != "P (1 screens, 1 fragments)" {
+		t.Errorf("list = %q", txt)
+	}
+	if txt, _ := toolText(t, resps[8]); txt != `screen "A" { Gap }` {
+		t.Errorf("read = %q", txt)
+	}
+	if txt, _ := toolText(t, resps[9]); txt != "fragment Gap { Spacer height=4 }\n\nscreen \"A\" { Gap }\n" {
+		t.Errorf("read_project = %q", txt)
+	}
+	if _, err := db.Decls("Q"); err != nil {
+		t.Errorf("renamed project: %v", err)
+	}
+}
+
+func TestMCPEditDeleteAndValidate(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`},
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Flex { Gap Gap } }`},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Box goto="A" }`},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry()
+	edit := func(name, old, repl string, all bool) string {
+		return call("edit_item", map[string]any{"project": "P", "kind": "screen", "name": name, "old": old, "new": repl, "all": all})
+	}
+	resps := mcpCall(t, r, db,
+		edit("A", "Gap", "Center", false),
+		edit("A", "Nope", "Center", false),
+		edit("A", "Gap", "Bogus", true),
+		edit("A", "Gap", "Center", true),
+		edit("A", `screen "A"`, `fragment A`, false),
+		call("validate_item", map[string]any{"project": "P", "source": `screen "C" { Bogus }`}),
+		call("validate_item", map[string]any{"project": "P", "source": `screen "C" { Gap }`}),
+		call("delete_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
+		edit("A", `"A"`, `"A2"`, false),
+		call("delete_item", map[string]any{"project": "P", "kind": "screen", "name": "B"}),
+		call("delete_item", map[string]any{"project": "P", "kind": "fragment", "name": "Gap"}),
+	)
+	wantErr := []string{"occurs 2 times", "was not found", `unknown component "Bogus"`, "", "turns the screen into a fragment",
+		`unknown component "Bogus"`, "", "goto must name a screen", "goto must name a screen", "", ""}
+	for i, want := range wantErr {
+		txt, isErr := toolText(t, resps[i])
+		if isErr != (want != "") || !strings.Contains(txt, want) {
+			t.Errorf("call %d: isError=%v %q, want error containing %q", i, isErr, txt, want)
+		}
+	}
+	decls, err := db.Decls("P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decls) != 1 || decls[0].Text != `screen "A" { Flex { Center Center } }` {
+		t.Errorf("project = %#v", decls)
 	}
 }
 
@@ -608,14 +636,15 @@ func TestRulesWarnWithoutBlocking(t *testing.T) {
 		}
 		return nil
 	})
-	dir := t.TempDir()
-	resps := mcpCall(t, r, dir,
-		call("write_mockup", map[string]any{"file": "a.gockup", "source": "screen \"A\" {\n  Flex { Spacer Spacer height=4 }\n}"}),
-		call("validate_mockup", map[string]any{"file": "a.gockup"}),
-		call("write_mockup", map[string]any{"file": "b.gockup", "source": `screen "A" { Flex { Spacer Nope } }`}),
-	)
+	src := "screen \"A\" {\n  Flex { Spacer Spacer height=4 }\n}"
+	resps := mcpCall(t, r, testDB(t),
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": src}),
+		call("validate_item", map[string]any{"project": "P", "source": src}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "B" { Flex { Spacer Nope } }`}),
+	)[1:]
 	txt, isErr := toolText(t, resps[0])
-	if isErr || !strings.Contains(txt, "wrote a.gockup, with design warnings") || !strings.Contains(txt, "line 2: warning: a Spacer with no size does nothing") {
+	if isErr || !strings.Contains(txt, `wrote screen "A", with design warnings`) || !strings.Contains(txt, `screen "A": line 2: warning: a Spacer with no size does nothing`) {
 		t.Errorf("write: isError=%v %q", isErr, txt)
 	}
 	if txt, isErr := toolText(t, resps[1]); isErr || !strings.Contains(txt, "valid, with design warnings") {

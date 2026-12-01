@@ -1,0 +1,114 @@
+package dsl
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// DeclKind tells a fragment declaration from a screen declaration.
+type DeclKind string
+
+const (
+	FragmentDecl DeclKind = "fragment"
+	ScreenDecl   DeclKind = "screen"
+)
+
+// Decl is one top-level declaration kept on its own, as a project stores it.
+type Decl struct {
+	Kind DeclKind
+	Name string
+	Text string
+}
+
+// Label names the declaration in error messages.
+func (d Decl) Label() string {
+	if d.Kind == ScreenDecl {
+		return "screen " + strconv.Quote(d.Name)
+	}
+	return string(d.Kind) + " " + d.Name
+}
+
+// ParseDecl reads text holding exactly one declaration and no import.
+func ParseDecl(text string) (Decl, error) {
+	f, err := parseOne(text)
+	if err != nil {
+		return Decl{}, err
+	}
+	if len(f.Fragments) == 1 {
+		return Decl{FragmentDecl, f.Fragments[0].Name, f.Fragments[0].Source}, nil
+	}
+	return Decl{ScreenDecl, f.Screens[0].Name, f.Screens[0].Source}, nil
+}
+
+func parseOne(text string) (*File, error) {
+	f, imports, err := parseRaw(text)
+	if err != nil {
+		return nil, err
+	}
+	if len(imports) > 0 {
+		return nil, &Error{imports[0].line, "a stored declaration cannot import; its project's fragments are already in scope"}
+	}
+	if n := len(f.Fragments) + len(f.Screens); n != 1 {
+		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment or screen, got %d", n)}
+	}
+	return f, nil
+}
+
+// ParseDecls assembles declarations stored apart into one file: every screen
+// sees every fragment. Errors and nodes are labeled with their declaration.
+func ParseDecls(decls []Decl) (*File, error) {
+	f := &File{}
+	for _, d := range decls {
+		sub, err := parseOne(d.Text)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", d.Label(), err)
+		}
+		label := d.Label()
+		for _, fr := range sub.Fragments {
+			fr.File = label
+			tagFile(fr.Root, label)
+			for i := range fr.Params {
+				fr.Params[i].File = label
+			}
+		}
+		for _, s := range sub.Screens {
+			if f.Screen(s.Name) != nil {
+				return nil, fmt.Errorf("%s: duplicate screen", label)
+			}
+			tagFile(s.Root, label)
+		}
+		f.Fragments = append(f.Fragments, sub.Fragments...)
+		f.Screens = append(f.Screens, sub.Screens...)
+	}
+	if err := expandFile(f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// SplitFile cuts a file into its declarations, the fragments of its imports
+// included and their screens left out, as a project stores them.
+func SplitFile(path string) ([]Decl, error) {
+	f, err := ParseFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var decls []Decl
+	for _, fr := range f.Fragments {
+		decls = append(decls, Decl{FragmentDecl, fr.Name, fr.Source})
+	}
+	for _, s := range f.Screens {
+		decls = append(decls, Decl{ScreenDecl, s.Name, s.Source})
+	}
+	return decls, nil
+}
+
+// JoinDecls writes declarations back as one file, the inverse of SplitFile.
+func JoinDecls(decls []Decl) string {
+	texts := make([]string, len(decls))
+	for i, d := range decls {
+		texts[i] = d.Text
+	}
+	return strings.Join(texts, "\n\n") + "\n"
+}

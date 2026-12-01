@@ -58,6 +58,9 @@ func expandFile(f *File) error {
 	for _, s := range f.Screens {
 		nodes, err := e.expand(s.Root, nil)
 		if err != nil {
+			if s.Root.File != "" {
+				return fmt.Errorf("%s: %w", s.Root.File, err)
+			}
 			return err
 		}
 		if len(nodes) != 1 {
