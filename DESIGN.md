@@ -79,7 +79,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   right click, floating 8dp past the sidebar's edge, level with the row, over the board. Esc or a click
   outside closes it, and that click still does what it was on (a right click on another row opens that
   row's menu). Delete asks for a second click with the menu still open. A right click never follows a
-  goto, and selects its row where it is: the board neither pans to the screen nor changes page.
+  goto and only opens the menu: the selection, the board and the page stay as they are; the row it was
+  on gets a quiet fill while its menu is open.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 
 ## Board

@@ -148,8 +148,6 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 	return dims
 }
 
-// snapshotMu keeps the board's off-screen renders one at a time.
-var snapshotMu sync.Mutex
 
 // tileColors tell projects apart on the home grid, in turn.
 var tileColors = []string{"#9b8cff", "#4cc9b0", "#f5b14c", "#ff7aa8", "#5ea8ff"}
@@ -513,11 +511,9 @@ func (a *studio) act(action string) {
 	case "menu-close":
 		a.menu = ""
 	case "ctx":
-		// a right click selects the row and opens its menu where it is: the
-		// board neither pans to the screen nor goes to its group
-		kind, name, _ := strings.Cut(arg, ":")
-		a.selKind, a.selName, a.menu = dsl.DeclKind(kind), name, arg
-		a.seen(a.selKind, name)
+		// a right click only opens the row's menu: the selection, the board
+		// and the page stay as they are
+		a.menu = arg
 	case "grp":
 		kind, rest, _ := strings.Cut(arg, ":")
 		name, group, _ := strings.Cut(rest, groupSep)
@@ -893,9 +889,6 @@ func (a *studio) loadProject() {
 	a.board.invalidate = a.invalidate
 	reg, assets := a.reg, a.assets
 	a.board.render = func(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
-		// one off-screen GPU context at a time
-		snapshotMu.Lock()
-		defer snapshotMu.Unlock()
 		s := NewSession(reg)
 		s.SetAssets(assets)
 		s.layoutMu = &a.mu
@@ -1263,29 +1256,33 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	if a.marked[dsl.Decl{Kind: kind, Name: name}.Label()] {
 		dot = okColor
 	}
-	open := a.menu == ref && selected
+	open := a.menu == ref
 	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, menuBeside, "ctx:"+ref)
 	defer b.WriteString("}\n")
-	if !selected {
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
-		return
-	}
-	// up and down move among the siblings of the group, so the position
-	// given is the neighbour's among all items of the kind
 	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
-	var up, down string
-	if kind != assetKind && i > 0 {
-		up = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i-1]), name)
+	switch {
+	case selected:
+		// up and down move among the siblings of the group, so the position
+		// given is the neighbour's among all items of the kind
+		var up, down string
+		if kind != assetKind && i > 0 {
+			up = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i-1]), name)
+		}
+		if kind != assetKind && i < len(siblings)-1 {
+			down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
+		}
+		bg := "#9b8cff26"
+		if a.paged && kind == dsl.ScreenDecl {
+			bg = "#9b8cff14" // lighter than the open page's head right above it
+		}
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+			name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93")
+	case open:
+		// the row a right click opened the menu of, not selected
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#26262b\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
+	default:
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 	}
-	if kind != assetKind && i < len(siblings)-1 {
-		down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
-	}
-	bg := "#9b8cff26"
-	if a.paged && kind == dsl.ScreenDecl {
-		bg = "#9b8cff14" // lighter than the open page's head right above it
-	}
-	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
-		name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93")
 	if !open {
 		return
 	}

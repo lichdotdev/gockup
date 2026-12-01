@@ -475,10 +475,14 @@ func TestAppContextMenu(t *testing.T) {
 	if a.menu != "" || strings.Contains(a.projectScreen(), "Popover open=true") {
 		t.Error("menu-close left the menu open")
 	}
-	// a right click on another row selects it and opens its menu
+	// a right click on another row opens its menu and leaves the selection be
 	a.act("ctx:screen:B")
-	if a.selName != "B" || a.menu != "screen:B" {
+	if a.selName != "A" || a.menu != "screen:B" {
 		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)
+	}
+	ui = a.projectScreen()
+	if !strings.Contains(ui, `Row name="B" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#26262b"`) || !strings.Contains(ui, `MenuItem text="Move to G"`) {
+		t.Errorf("B's menu, B not selected:\n%s", ui)
 	}
 	// Esc closes it
 	var router input.Router
@@ -619,7 +623,7 @@ func TestRightClickDoesNotMoveTheBoard(t *testing.T) {
 	if a.board.focus != "" || a.board.fit || a.page != "G1" {
 		t.Errorf("right click on B: focus %q, fit %v, page %q; the board must stay put", a.board.focus, a.board.fit, a.page)
 	}
-	if a.selName != "B" || a.menu != "screen:B" {
-		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)
+	if a.selName != "A" || a.menu != "screen:B" {
+		t.Errorf("right click on B: selected %s, menu %q; the selection stays on A", a.selName, a.menu)
 	}
 }
