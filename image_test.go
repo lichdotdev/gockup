@@ -78,3 +78,21 @@ func TestMissingAssetIsAProblem(t *testing.T) {
 		t.Errorf("gif accepted: %v", probs)
 	}
 }
+
+func TestClearColorHidesAnImage(t *testing.T) {
+	f, err := dsl.Parse(`screen "A" { Image src="half.svg" color="#00000000" }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(NewRegistry())
+	s.SetAssets(map[string][]byte{"half.svg": []byte(halfSVG)})
+	s.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Constraints{Max: image.Pt(100, 100)}}, f.Screens[0])
+	for k, img := range s.rasters {
+		if a := img.RGBAAt(2, 2).A; a != 0 {
+			t.Errorf("%v: alpha %d under a clear color, want 0", k, a)
+		}
+	}
+	if len(s.rasters) != 1 {
+		t.Errorf("rasters = %d", len(s.rasters))
+	}
+}

@@ -1,60 +1,146 @@
 // The app's own UI, drawn by gockup itself: app.go fills these fragments in
-// with the projects, screens and components read from the database.
+// with the projects, screens, components and assets read from the database.
+// Icons are the SVGs in appicons/.
 
-fragment Page title="" {
-  Box color="#f6f6f8" fill=true {
-    Inset all=24 {
-      Flex axis=vertical spacing=12 align=stretch {
-        Text text=$title size=24 bold=true
-        Slot
+fragment Page {
+  Box color="#0b0b0d" fill=true {
+    Scroll axis=vertical {
+      Inset all=32 {
+        Flex axis=vertical spacing=24 align=stretch { Slot }
       }
     }
   }
 }
 
-fragment Notice text="" color="#fff3c4" {
-  Box color=$color {
-    Inset all=8 { Text text=$text size=13 }
+fragment Header title="" subtitle="" {
+  Flex axis=vertical spacing=4 {
+    Text text=$title size=28 bold=true
+    Text text=$subtitle color="#8a8a93"
   }
 }
 
-fragment ProjectRow name="" detail="" open="" delete="" deleteText="Delete" {
-  Box color="#ffffff" radius=6 {
-    Inset all=12 {
-      Flex axis=horizontal align=center spacing=12 {
-        Flex axis=vertical weight=1 goto=$open {
-          Text text=$name size=16 bold=true
-          Text text=$detail size=12 color="#6e6e78"
+// a pill in the accent color, the one call to action of a view
+fragment PillButton text="" icon="plus.svg" {
+  Box color="#9b8cff" radius=999 {
+    Inset top=8 bottom=8 left=14 right=16 {
+      Flex axis=horizontal align=center spacing=6 {
+        Image src=$icon width=16 color="#0b0b0d"
+        Text text=$text bold=true color="#0b0b0d"
+      }
+    }
+  }
+}
+
+fragment IconTile icon="folder.svg" color="#9b8cff" tint="#9b8cff26" {
+  Box color=$tint radius=10 {
+    Inset all=10 { Image src=$icon width=20 color=$color }
+  }
+}
+
+fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#9b8cff" tint="#9b8cff26" open="" delete="" deleteText="Delete" {
+  Box color="#141416" radius=14 border=1 borderColor="#26262b" {
+    Inset all=20 {
+      Flex axis=vertical spacing=14 align=stretch {
+        Flex axis=horizontal align=center goto=$open {
+          IconTile icon=$icon color=$color tint=$tint
+          Spacer weight=1
+          Image src="arrow.svg" width=18 color="#8a8a93"
         }
-        Button text="Open" goto=$open
-        Link text=$deleteText goto=$delete
+        Flex axis=vertical spacing=4 goto=$open {
+          Text text=$name size=17 bold=true
+          Text text=$detail size=13 color="#8a8a93"
+        }
+        Flex axis=horizontal align=center {
+          Text text=$updated size=12 color="#5c5c66" weight=1
+          Text text=$deleteText size=12 color="#ff5c5c" goto=$delete
+        }
       }
     }
+  }
+}
+
+fragment EmptyCard text="" {
+  Box color="#141416" radius=14 border=1 borderColor="#26262b" {
+    Inset all=24 { Text text=$text color="#8a8a93" }
+  }
+}
+
+fragment Notice text="" color="#2a2410" textColor="#f5d77a" {
+  Box color=$color radius=8 {
+    Inset all=10 { Text text=$text size=13 color=$textColor }
   }
 }
 
 fragment Sidebar {
-  Box color="#ececf0" fill=true {
+  Box color="#111113" fill=true {
     Scroll axis=vertical {
-      Inset all=12 {
-        Flex axis=vertical spacing=4 align=stretch { Slot }
+      Inset all=16 {
+        Flex axis=vertical spacing=2 align=stretch { Slot }
       }
     }
   }
 }
 
-fragment SectionTitle text="" {
-  Inset top=12 { Text text=$text size=12 bold=true color="#6e6e78" }
+fragment VLine {
+  Sized width=1 { Box color="#26262b" fill=true }
 }
 
-fragment ItemRow name="" bg="#00000000" open="" up="" down="" delete="" deleteText="del" {
-  Box color=$bg radius=4 {
-    Inset all=4 {
+fragment HLine {
+  Sized height=1 { Box color="#26262b" fill=true }
+}
+
+fragment BackLink {
+  Flex axis=horizontal align=center spacing=6 goto="home" {
+    Image src="back.svg" width=16 color="#8a8a93"
+    Text text="Projects" size=13 color="#8a8a93"
+  }
+}
+
+fragment SectionHeader icon="screen.svg" title="" count="" {
+  Inset top=18 bottom=6 left=8 right=8 {
+    Flex axis=horizontal align=center spacing=8 {
+      Image src=$icon width=14 color="#8a8a93"
+      Text text=$title size=12 bold=true color="#8a8a93" weight=1
+      Text text=$count size=12 color="#5c5c66"
+    }
+  }
+}
+
+// one screen, component or asset in the sidebar; dot tells valid from broken
+// an arrow with nowhere to go is drawn clear, keeping the row's layout
+fragment NavItem name="" bg="#00000000" dot="#3ecf8e" open="" up="" upColor="#5c5c66" down="" downColor="#5c5c66" delete="" deleteIcon="trash.svg" deleteColor="#5c5c66" {
+  Box color=$bg radius=8 {
+    Inset top=7 bottom=7 left=10 right=8 {
       Flex axis=horizontal align=center spacing=8 {
-        Text text=$name weight=1 goto=$open
-        Link text="up" goto=$up
-        Link text="down" goto=$down
-        Link text=$deleteText goto=$delete
+        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+        Text text=$name size=14 weight=1 goto=$open
+        Image src="up.svg" width=14 color=$upColor goto=$up
+        Image src="down.svg" width=14 color=$downColor goto=$down
+        Image src=$deleteIcon width=14 color=$deleteColor goto=$delete
+      }
+    }
+  }
+}
+
+fragment Crumb text="" color="#8a8a93" bold=false open="" {
+  Text text=$text size=13 color=$color bold=$bold goto=$open
+}
+
+fragment StatusPill text="" color="#3ecf8e" tint="#3ecf8e1f" {
+  Box color=$tint radius=999 {
+    Inset top=4 bottom=4 left=10 right=10 { Text text=$text size=12 bold=true color=$color }
+  }
+}
+
+// floating inspector over the canvas: problems, then the selected item's source
+fragment Panel title="" {
+  Sized width=340 {
+    Box color="#141416f2" radius=14 border=1 borderColor="#26262b" {
+      Inset all=16 {
+        Flex axis=vertical spacing=10 align=stretch {
+          Text text=$title size=13 bold=true color="#8a8a93"
+          Slot
+        }
       }
     }
   }

@@ -50,9 +50,10 @@ func (s *Session) SetAssets(assets map[string][]byte) {
 }
 
 type rasterKey struct {
-	src  string
-	size image.Point
-	tint color.NRGBA
+	src    string
+	size   image.Point
+	tinted bool
+	tint   color.NRGBA
 }
 
 func layoutImage(c *Ctx) layout.Dimensions {
@@ -81,14 +82,14 @@ func layoutImage(c *Ctx) layout.Dimensions {
 	}
 	key := rasterKey{src: src, size: size}
 	if c.Has("color") {
-		key.tint = c.Color("color")
+		key.tinted, key.tint = true, c.Color("color")
 	}
 	img, ok := c.sess.rasters[key]
 	if !ok {
 		if img, err = raster(src, data, size); err != nil {
 			return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
 		}
-		if key.tint.A > 0 {
+		if key.tinted {
 			tint(img, key.tint)
 		}
 		c.sess.rasters[key] = img
