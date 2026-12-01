@@ -74,6 +74,8 @@ var migrations = []string{
 		project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
 		state      TEXT NOT NULL
 	)`,
+	// when the change was made, in Unix nanoseconds; Undo stops at the project's opening
+	`ALTER TABLE history ADD COLUMN at INTEGER NOT NULL DEFAULT 0`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -452,7 +454,7 @@ func record(tx *sql.Tx, id int64, before string) error {
 	if err != nil || after == before {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO history (project_id, state) VALUES (?, ?)", id, before); err != nil {
+	if _, err := tx.Exec("INSERT INTO history (project_id, state, at) VALUES (?, ?, ?)", id, before, time.Now().UnixNano()); err != nil {
 		return err
 	}
 	_, err = tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND id <= (
@@ -461,8 +463,9 @@ func record(tx *sql.Tx, id int64, before string) error {
 }
 
 // Undo puts the project back as it was before its last change, whether the app
-// or the MCP server made it; ErrNotFound when there is none left.
-func (d *DB) Undo(project string) error {
+// or the MCP server made it, as long as it was made after since (when the
+// project was opened, as Figma does); ErrNotFound when there is none left.
+func (d *DB) Undo(project string, since time.Time) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -474,7 +477,7 @@ func (d *DB) Undo(project string) error {
 	}
 	var last int64
 	var saved string
-	err = tx.QueryRow("SELECT id, state FROM history WHERE project_id = ? ORDER BY id DESC LIMIT 1", id).Scan(&last, &saved)
+	err = tx.QueryRow("SELECT id, state FROM history WHERE project_id = ? AND at >= ? ORDER BY id DESC LIMIT 1", id, since.UnixNano()).Scan(&last, &saved)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("project %q has nothing to undo: %w", project, ErrNotFound)
 	}

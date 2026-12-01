@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -308,7 +309,7 @@ func TestGroups(t *testing.T) {
 
 func TestUndo(t *testing.T) {
 	db := open(t)
-	if err := db.Undo("P"); !errors.Is(err, ErrNotFound) {
+	if err := db.Undo("P", time.Time{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("undo with no project: %v", err)
 	}
 	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
@@ -327,15 +328,32 @@ func TestUndo(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"B A(G) @10,20", "B A @10,20", "A B @10,20", "A B", ""} {
-		if err := db.Undo("P"); err != nil {
+		if err := db.Undo("P", time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := describe(t, db); got != want {
 			t.Errorf("after undo: %q, want %q", got, want)
 		}
 	}
-	if err := db.Undo("P"); !errors.Is(err, ErrNotFound) {
+	if err := db.Undo("P", time.Time{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("undo past the import: %v", err)
+	}
+	// a change from before since, when the project was opened, stays
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	opened := time.Now()
+	if err := db.Place("P", "A", 5, 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Undo("P", opened); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Undo("P", opened); !errors.Is(err, ErrNotFound) {
+		t.Errorf("undo of the import made before the project was opened: %v", err)
+	}
+	if got := describe(t, db); got != "A" {
+		t.Errorf("after undo since opening: %q", got)
 	}
 }
 

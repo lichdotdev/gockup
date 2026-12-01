@@ -283,10 +283,9 @@ func TestCtrlZUndoesTheLastChange(t *testing.T) {
 	if len(a.decls) != 2 || a.decls[0].Name != "A" {
 		t.Errorf("after Ctrl+Z: %v, status %q", a.decls, a.status)
 	}
-	// with nothing left to undo, Ctrl+Z is no error
+	// the import came before the project was opened: it stays, and that is no error
 	a.act("undo")
-	a.act("undo")
-	if a.status != "" {
-		t.Errorf("undo past the history: status %q", a.status)
+	if a.status != "" || len(a.decls) != 2 {
+		t.Errorf("undo past the opening: %v, status %q", a.decls, a.status)
 	}
 }

@@ -162,6 +162,8 @@ type studio struct {
 	sess    *Session
 	view    *dsl.Screen
 	project string // "" is the projects list
+	// opened is when the project was opened here, as far back as Ctrl+Z goes.
+	opened  time.Time
 	selKind dsl.DeclKind
 	selName string
 	// confirm is the delete action clicked once, waiting for the second click.
@@ -226,6 +228,7 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
+		a.opened = time.Now()
 	}
 	os.Unsetenv(appStateEnv)
 	a.refresh()
@@ -296,6 +299,7 @@ func (a *studio) act(action string) {
 		a.project = ""
 	case "open":
 		a.project, a.selKind, a.selName = arg, "", ""
+		a.opened = time.Now()
 		a.board = board{fit: true}
 	case "tab":
 		a.tab, a.menu = dsl.DeclKind(arg), ""
@@ -337,7 +341,7 @@ func (a *studio) act(action string) {
 	case "zoom-fit":
 		a.board.fit = true
 	case "undo":
-		if err = a.db.Undo(a.project); errors.Is(err, store.ErrNotFound) {
+		if err = a.db.Undo(a.project, a.opened); errors.Is(err, store.ErrNotFound) {
 			err = nil
 		}
 	case "new-project":
