@@ -121,11 +121,13 @@ func TestAppSidebarGroups(t *testing.T) {
 	a.act("open:P")
 	a.act("tab:fragment")
 	ui := a.projectScreen()
-	if !strings.Contains(ui, `GroupRow name="Auth" count="2"`) || !strings.Contains(ui, `GroupRow name="Ungrouped" count="1"`) {
-		t.Fatalf("library tab:\n%s", ui)
+	for _, want := range []string{`Section title="COMPONENTS · 3"`, `Section title="AUTH"`, `Section title="UNGROUPED"`, `Section title="IMAGES · 0"`} {
+		if !strings.Contains(ui, want) {
+			t.Fatalf("assets tab, no %s:\n%s", want, ui)
+		}
 	}
 	a.act("fold:fragment" + groupSep + "Auth")
-	if strings.Contains(a.projectScreen(), `TreeRow name="Field"`) {
+	if strings.Contains(a.projectScreen(), `Row name="Field"`) {
 		t.Error("a folded group still lists its items")
 	}
 	a.act("fold:fragment" + groupSep + "Auth")
@@ -300,5 +302,37 @@ func TestCtrlZUndoesTheLastChange(t *testing.T) {
 	a.act("undo")
 	if a.status != "" || len(a.decls) != 2 {
 		t.Errorf("undo past the opening: %v, status %q", a.decls, a.status)
+	}
+}
+
+func TestAppPagesGrid(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`},
+		{Kind: dsl.ScreenDecl, Name: "C", Text: `screen "C" { Spacer }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("view:grid")
+	ui := a.projectScreen()
+	if strings.Count(ui, "Cell name=") != 3 || !strings.Contains(ui, `Cell name="A" open="sel:screen:A" border="#9b8cff"`) || strings.Contains(ui, "Row name=") {
+		t.Errorf("grid:\n%s", ui)
+	}
+	a.uiSess.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1200, 800))}, a.view)
+	a.act("sel:screen:B")
+	if a.selName != "B" {
+		t.Errorf("a click on a cell selects %q", a.selName)
+	}
+	a.act("tab:asset")
+	if strings.Contains(a.projectScreen(), "ViewSwitch") {
+		t.Error("the assets tab shows the list or grid switch of the pages")
+	}
+	a.act("tab:screen")
+	a.act("view:list")
+	if strings.Contains(a.projectScreen(), "Cell name=") {
+		t.Error("the list still shows cells")
 	}
 }

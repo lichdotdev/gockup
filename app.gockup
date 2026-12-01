@@ -75,7 +75,7 @@ fragment Sidebar {
   Box color="#111113" fill=true {
     Scroll axis=vertical {
       Inset all=16 {
-        Flex axis=vertical spacing=2 align=stretch { Slot }
+        Flex axis=vertical align=stretch { Slot }
       }
     }
   }
@@ -96,48 +96,58 @@ fragment BackLink {
   }
 }
 
-// one choice of the sidebar's tabs; on paints it as the chosen one
-fragment Segment text="" open="" bg="#00000000" color="#8a8a93" {
-  Box color=$bg radius=6 weight=1 goto=$open {
-    Inset top=6 bottom=6 left=8 right=8 {
-      Center axis=horizontal { Text text=$text size=12 color=$color }
+// one of the sidebar's tabs, a lavender line under the open one
+fragment SideTab text="" color="#6e6e78" line="#00000000" open="" {
+  Overlay align=sw goto=$open {
+    Inset left=2 right=2 bottom=8 { Text text=$text size=13 color=$color }
+    Flex axis=vertical {
+      Spacer weight=1
+      Sized height=2 { Box color=$line radius=1 fill=true }
     }
   }
 }
 
-fragment Segments {
-  Box color="#18181b" radius=8 border=1 borderColor="#26262b" {
-    Inset all=3 {
-      Flex axis=horizontal spacing=2 { Slot }
+// the pages as a list or as a grid of previews
+fragment ViewSwitch list="#ececf0" grid="#6e6e78" {
+  Inset bottom=8 {
+    Flex axis=horizontal align=center spacing=8 {
+      Tip text="List" key="" { Image src="rows.svg" width=14 color=$list goto="view:list" }
+      Tip text="Grid" key="" { Image src="grid.svg" width=14 color=$grid goto="view:grid" }
     }
   }
 }
 
-// a folder of the tree: chevron (open or closed), name, how many inside
-fragment GroupRow name="" count="" chevron="down.svg" open="" {
-  Inset top=5 bottom=5 left=2 right=8 {
+// a part of the sidebar under a small caps title, folded by a click on it
+fragment Section title="" chevron="down.svg" open="" indent=4 {
+  Inset top=14 bottom=4 left=$indent {
     Flex axis=horizontal align=center spacing=6 goto=$open {
-      Image src=$chevron width=14 color="#8a8a93"
-      Image src="folder.svg" width=14 color="#8a8a93"
-      Text text=$name size=14 color="#c9c9d1" weight=1
-      Text text=$count size=12 color="#5c5c66"
+      Image src=$chevron width=10 color="#6e6e78"
+      Text text=$title size=11 bold=true color="#6e6e78"
     }
   }
 }
 
-// a leaf of the tree; the selected one shows its tools: up, down, more
-fragment TreeRow name="" icon="screen.svg" iconColor="#8a8a93" bg="#00000000" dot="#3ecf8e" indent=8 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
-  Box color=$bg radius=6 {
-    Inset top=6 bottom=6 left=$indent right=8 {
+// a row of the sidebar: a bar marks the selected one, which shows its tools: up, down, more
+fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" bar="#00000000" color="#a8a8b2" indent=12 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
+  Flex axis=horizontal align=center {
+    Sized width=2 height=20 { Box color=$bar fill=true }
+    Inset top=6 bottom=6 left=$indent right=8 weight=1 {
       Flex axis=horizontal align=center spacing=8 {
-        Image src=$icon width=14 color=$iconColor
-        Text text=$name size=14 weight=1 goto=$open
-        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+        Image src=$icon width=13 color=$iconColor
+        Text text=$name size=13 color=$color weight=1 goto=$open
         Image src="up.svg" width=14 color=$upColor goto=$up
         Image src="down.svg" width=14 color=$downColor goto=$down
         Image src="more.svg" width=14 color=$moreColor goto=$more
       }
     }
+  }
+}
+
+// a screen in the grid: its preview and its name, the selected one outlined
+fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
+  Flex axis=vertical spacing=5 weight=1 goto=$open {
+    Box radius=4 border=1 borderColor=$border { Thumb name=$name }
+    Text text=$name size=12 color=$color
   }
 }
 

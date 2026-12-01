@@ -58,7 +58,6 @@ var textColor = color.NRGBA{R: 0xec, G: 0xec, B: 0xf0, A: 0xff}
 
 // Colors written into the generated UI's source; app.gockup holds the rest.
 const (
-	selectedBg = "#1f1f24"
 	okColor    = "#3ecf8e"
 	warnColor  = "#f5b14c"
 	errColor   = "#ff5c5c"
@@ -162,6 +161,8 @@ type studio struct {
 	sess    *Session
 	view    *dsl.Screen
 	project string // "" is the projects list
+	// grid shows the pages as previews instead of a list.
+	grid bool
 	// opened is when the project was opened here, as far back as Ctrl+Z goes.
 	opened  time.Time
 	selKind dsl.DeclKind
@@ -266,8 +267,48 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			return layoutTip(c, th)
 		},
 	})
+	ui.Register("Thumb", Component{
+		Doc:   "a screen's preview, the board's snapshot of it, as wide as there is room",
+		Props: []Prop{{Name: "name", Type: String}},
+		Layout: func(c *Ctx) layout.Dimensions {
+			return a.layoutThumb(c.Gtx, c.String("name"))
+		},
+	})
 	ui.Register("Canvas", Component{Layout: func(c *Ctx) layout.Dimensions { return a.layoutCanvas(c.Gtx) }})
 	return ui
+}
+
+// layoutThumb draws the screen's snapshot at the width given, a blank page
+// while there is none yet. It asks for the scale the board draws at, so the
+// two never ask for different ones of the same screen.
+func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions {
+	var sc *dsl.Screen
+	if a.file != nil {
+		for _, s := range a.file.Screens {
+			if s.Name == name {
+				sc = s
+			}
+		}
+	}
+	if sc == nil || sc.Width <= 0 {
+		return layout.Dimensions{}
+	}
+	w := gtx.Constraints.Max.X
+	size := image.Pt(w, w*sc.Height/sc.Width)
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	paint.Fill(gtx.Ops, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	if a.board.render == nil {
+		return layout.Dimensions{Size: size}
+	}
+	snap, ok := a.board.snapshotOf(sc, snapKey{a.board.version, snapScale(a.board.zoom, gtx.Metric.PxPerDp)})
+	if !ok {
+		return layout.Dimensions{Size: size}
+	}
+	k := float32(w) / float32(snap.img.Size().X)
+	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Push(gtx.Ops).Pop()
+	snap.img.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+	return layout.Dimensions{Size: size}
 }
 
 func appIcons() map[string][]byte {
@@ -303,6 +344,8 @@ func (a *studio) act(action string) {
 		a.board = board{fit: true}
 	case "tab":
 		a.tab, a.menu = dsl.DeclKind(arg), ""
+	case "view":
+		a.grid = arg == "grid"
 	case "fold":
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -700,45 +743,72 @@ func arrowColor(action string) string {
 	return mutedColor
 }
 
-// sidebarTab is one of the sidebar's tabs: what it lists, its label, its rows' icon.
-type sidebarTab struct {
-	kind        dsl.DeclKind
-	label       string
-	icon, color string
-}
-
-var sidebarTabs = []sidebarTab{
-	{dsl.ScreenDecl, "Screens", "screen.svg", "#8a8a93"},
-	{dsl.FragmentDecl, "Library", "component.svg", "#9b8cff"},
-	{assetKind, "Assets", "image.svg", "#8a8a93"},
+// kindIcon is the icon of a kind's rows and its color: screens blue,
+// components lavender, images green.
+var kindIcon = map[dsl.DeclKind][2]string{
+	dsl.ScreenDecl:   {"screen.svg", "#5ea8ff"},
+	dsl.FragmentDecl: {"component.svg", "#9b8cff"},
+	assetKind:        {"image.svg", okColor},
 }
 
 // groupSep joins the parts of an action that may hold any character, as
 // names do; it cannot appear in a name typed in the DSL.
 const groupSep = "\x1f"
 
-// sidebarTree writes the tabs and the open tab's tree: its groups as folders
-// that fold, then the items in none; the selected row shows its tools.
-func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
-	tab := sidebarTabs[0]
-	for _, t := range sidebarTabs {
-		if t.kind == a.tab {
-			tab = t
-		}
-	}
-	b.WriteString("Inset top=12 bottom=8 { Segments {\n")
-	for _, t := range sidebarTabs {
-		if t.kind == tab.kind {
-			fmt.Fprintf(b, "Segment text=%q open=%q bg=\"#26262b\" color=\"#ececf0\"\n", t.label, "tab:"+string(t.kind))
-		} else {
-			fmt.Fprintf(b, "Segment text=%q open=%q\n", t.label, "tab:"+string(t.kind))
-		}
-	}
-	b.WriteString("} }\n")
+// pagesTab reports whether the sidebar shows the screens; the other tab,
+// Assets, shows the components and the images.
+func (a *studio) pagesTab() bool { return a.tab == "" || a.tab == dsl.ScreenDecl }
 
-	items := a.tabItems(tab.kind)
+// sidebarTree writes the tabs, Pages and Assets, and the open one's sections.
+func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
+	tab := func(text string, kind dsl.DeclKind, open bool) {
+		if open {
+			fmt.Fprintf(b, "SideTab text=%q color=\"#ececf0\" line=\"#9b8cff\" open=%q\n", text, "tab:"+string(kind))
+		} else {
+			fmt.Fprintf(b, "SideTab text=%q open=%q\n", text, "tab:"+string(kind))
+		}
+	}
+	b.WriteString("Inset top=16 left=4 right=4 { Flex axis=horizontal align=end spacing=14 {\n")
+	tab("Pages", dsl.ScreenDecl, a.pagesTab())
+	tab("Assets", assetKind, !a.pagesTab())
+	if a.pagesTab() {
+		on, off := "#ececf0", "#6e6e78"
+		if a.grid {
+			on, off = off, on
+		}
+		fmt.Fprintf(b, "Spacer weight=1\nViewSwitch list=%q grid=%q\n", on, off)
+	}
+	b.WriteString("} }\nHLine\n")
+	if a.pagesTab() {
+		a.kindTree(b, dsl.ScreenDecl, 4, broken)
+		return
+	}
+	a.kindSection(b, "COMPONENTS", dsl.FragmentDecl, broken)
+	a.kindSection(b, "IMAGES", assetKind, broken)
+}
+
+// kindSection writes a section of the Assets tab, folded with the key kind.
+func (a *studio) kindSection(b *strings.Builder, title string, kind dsl.DeclKind, broken map[string]string) {
+	key := string(kind)
+	fmt.Fprintf(b, "Section title=%q chevron=%q open=%q\n", fmt.Sprintf("%s · %d", title, len(a.tabItems(kind))), chevron(a.folded[key]), "fold:"+key)
+	if !a.folded[key] {
+		a.kindTree(b, kind, 16, broken)
+	}
+}
+
+func chevron(folded bool) string {
+	if folded {
+		return "chevron-right.svg"
+	}
+	return "down.svg"
+}
+
+// kindTree writes a kind's items: its groups as sections that fold, then
+// the items in none.
+func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, broken map[string]string) {
+	items := a.tabItems(kind)
 	if len(items) == 0 {
-		fmt.Fprintf(b, "Inset left=10 top=4 bottom=4 { Text text=%q size=13 color=%q }\n", "none yet", mutedColor)
+		fmt.Fprintf(b, "Inset left=%d top=8 bottom=4 { Text text=%q size=13 color=%q }\n", indent+8, "none yet", mutedColor)
 		return
 	}
 	var groups []string
@@ -754,41 +824,53 @@ func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
 				siblings = append(siblings, it.Name)
 			}
 		}
+		if a.grid && kind == dsl.ScreenDecl {
+			a.cells(b, siblings)
+			return
+		}
 		for i, name := range siblings {
-			a.treeRow(b, tab, items, groups, siblings, i, name, indent, broken)
+			a.treeRow(b, kind, items, groups, siblings, i, name, indent, broken)
 		}
 	}
 	if len(groups) == 0 {
-		rows("", 8)
+		rows("", indent+8)
 		return
 	}
-	folder := func(group, label string) {
-		n := 0
-		for _, it := range items {
-			if it.Group == group {
-				n++
-			}
-		}
-		if n == 0 {
+	section := func(group, title string) {
+		if !slices.ContainsFunc(items, func(d dsl.Decl) bool { return d.Group == group }) {
 			return
 		}
-		key := string(tab.kind) + groupSep + group
-		chevron := "down.svg"
-		if a.folded[key] {
-			chevron = "chevron-right.svg"
-		}
-		fmt.Fprintf(b, "GroupRow name=%q count=%q chevron=%q open=%q\n", label, strconv.Itoa(n), chevron, "fold:"+key)
+		key := string(kind) + groupSep + group
+		fmt.Fprintf(b, "Section title=%q chevron=%q open=%q indent=%d\n", strings.ToUpper(title), chevron(a.folded[key]), "fold:"+key, indent)
 		if !a.folded[key] {
-			rows(group, 28)
+			rows(group, indent+8)
 		}
 	}
 	for _, g := range groups {
-		folder(g, g)
+		section(g, g)
 	}
-	folder("", "Ungrouped")
+	section("", "Ungrouped")
 }
 
-// tabItems lists what a tab shows, in order; assets have no group.
+// cells writes screens as a grid of previews, two a row.
+func (a *studio) cells(b *strings.Builder, names []string) {
+	for i := 0; i < len(names); i += 2 {
+		b.WriteString("Inset top=4 bottom=8 left=4 right=4 { Flex axis=horizontal spacing=10 {\n")
+		for _, name := range names[i:min(i+2, len(names))] {
+			if a.selKind == dsl.ScreenDecl && name == a.selName {
+				fmt.Fprintf(b, "Cell name=%q open=%q border=\"#9b8cff\" color=\"#ececf0\"\n", name, "sel:screen:"+name)
+			} else {
+				fmt.Fprintf(b, "Cell name=%q open=%q\n", name, "sel:screen:"+name)
+			}
+		}
+		if i+1 == len(names) {
+			b.WriteString("Spacer weight=1\n")
+		}
+		b.WriteString("} }\n")
+	}
+}
+
+// tabItems lists a kind's items, in order; assets have no group.
 func (a *studio) tabItems(kind dsl.DeclKind) []dsl.Decl {
 	if kind == assetKind {
 		var out []dsl.Decl
@@ -806,43 +888,43 @@ func (a *studio) tabItems(kind dsl.DeclKind) []dsl.Decl {
 	return out
 }
 
-func (a *studio) treeRow(b *strings.Builder, tab sidebarTab, items []dsl.Decl, groups, siblings []string, i int, name string, indent int, broken map[string]string) {
-	ref := string(tab.kind) + ":" + name
-	dot := okColor
-	if c, ok := broken[dsl.Decl{Kind: tab.kind, Name: name}.Label()]; ok {
-		dot = c
+func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl, groups, siblings []string, i int, name string, indent int, broken map[string]string) {
+	ref := string(kind) + ":" + name
+	icon, iconColor := kindIcon[kind][0], kindIcon[kind][1]
+	if c, ok := broken[dsl.Decl{Kind: kind, Name: name}.Label()]; ok {
+		iconColor = c
 	}
-	selected := tab.kind == a.selKind && name == a.selName
+	selected := kind == a.selKind && name == a.selName
 	if !selected {
-		fmt.Fprintf(b, "TreeRow name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, tab.icon, tab.color, dot, indent, "sel:"+ref)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q indent=%d open=%q\n", name, icon, iconColor, indent, "sel:"+ref)
 		return
 	}
 	// up and down move among the siblings of the group, so the position
 	// given is the neighbour's among all items of the kind
 	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
 	var up, down string
-	if tab.kind != assetKind && i > 0 {
-		up = fmt.Sprintf("move:%s:%d:%s", tab.kind, index(siblings[i-1]), name)
+	if kind != assetKind && i > 0 {
+		up = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i-1]), name)
 	}
-	if tab.kind != assetKind && i < len(siblings)-1 {
-		down = fmt.Sprintf("move:%s:%d:%s", tab.kind, index(siblings[i+1]), name)
+	if kind != assetKind && i < len(siblings)-1 {
+		down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
 	}
 	menu := "menu:" + ref
-	fmt.Fprintf(b, "TreeRow name=%q icon=%q iconColor=%q bg=%q dot=%q indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
-		name, tab.icon, tab.color, selectedBg, dot, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
+	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bar=\"#9b8cff\" color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+		name, icon, iconColor, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
 	if a.menu != ref {
 		return
 	}
-	if tab.kind != assetKind {
+	if kind != assetKind {
 		current := items[index(name)].Group
 		for _, g := range groups {
 			if g != current {
-				fmt.Fprintf(b, "MenuAction text=%q open=%q indent=%d\n", "Move to "+g, "grp:"+string(tab.kind)+":"+name+groupSep+g, indent+22)
+				fmt.Fprintf(b, "MenuAction text=%q open=%q indent=%d\n", "Move to "+g, "grp:"+string(kind)+":"+name+groupSep+g, indent+22)
 			}
 		}
 		fmt.Fprintf(b, "MenuAction text=\"New group\" icon=\"plus.svg\" open=%q indent=%d\n", "newgrp:"+ref, indent+22)
 		if current != "" {
-			fmt.Fprintf(b, "MenuAction text=\"Remove from group\" open=%q indent=%d\n", "grp:"+string(tab.kind)+":"+name+groupSep, indent+22)
+			fmt.Fprintf(b, "MenuAction text=\"Remove from group\" open=%q indent=%d\n", "grp:"+string(kind)+":"+name+groupSep, indent+22)
 		}
 	}
 	delText := "Delete"
