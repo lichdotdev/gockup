@@ -91,6 +91,12 @@ type studio struct {
 	// confirm is the delete action clicked once, waiting for the second click.
 	confirm   string
 	inspector bool
+	// tab is the sidebar's open tab; "" is screens.
+	tab dsl.DeclKind
+	// folded holds the folders closed, by kind and group joined with groupSep.
+	folded map[string]bool
+	// menu is the row whose more menu is open.
+	menu      string
 	board     board
 	th        *material.Theme
 	status    string
@@ -207,6 +213,28 @@ func (a *studio) act(action string) {
 	case "open":
 		a.project, a.selKind, a.selName = arg, "", ""
 		a.board = board{fit: true}
+	case "tab":
+		a.tab, a.menu = dsl.DeclKind(arg), ""
+	case "fold":
+		if a.folded == nil {
+			a.folded = map[string]bool{}
+		}
+		a.folded[arg] = !a.folded[arg]
+	case "menu":
+		if a.menu == arg {
+			a.menu = ""
+		} else {
+			a.menu = arg
+		}
+	case "grp":
+		kind, rest, _ := strings.Cut(arg, ":")
+		name, group, _ := strings.Cut(rest, groupSep)
+		err = a.db.SetGroup(a.project, dsl.DeclKind(kind), name, group)
+		a.menu = ""
+	case "newgrp":
+		kind, name, _ := strings.Cut(arg, ":")
+		err = a.db.SetGroup(a.project, dsl.DeclKind(kind), name, a.newGroupName(dsl.DeclKind(kind)))
+		a.menu = ""
 	case "inspector":
 		a.inspector = !a.inspector
 	case "zoom-in", "zoom-out":
@@ -227,7 +255,10 @@ func (a *studio) act(action string) {
 		}
 	case "sel":
 		kind, name, _ := strings.Cut(arg, ":")
-		a.selKind, a.selName = dsl.DeclKind(kind), name
+		if a.selKind != dsl.DeclKind(kind) || a.selName != name {
+			a.menu = ""
+		}
+		a.selKind, a.selName, a.tab = dsl.DeclKind(kind), name, dsl.DeclKind(kind)
 		a.board.focus = name
 	case "move":
 		kind, rest, _ := strings.Cut(arg, ":")
@@ -262,6 +293,16 @@ func (a *studio) confirmed(action string) bool {
 	}
 	a.confirm = action
 	return false
+}
+
+// newGroupName is the first "Group N" no item of kind uses.
+func (a *studio) newGroupName(kind dsl.DeclKind) string {
+	for i := 1; ; i++ {
+		name := fmt.Sprintf("Group %d", i)
+		if !slices.ContainsFunc(a.decls, func(d dsl.Decl) bool { return d.Kind == kind && d.Group == name }) {
+			return name
+		}
+	}
 }
 
 // untitledTries bounds the search for a free "Untitled N" name.
@@ -478,50 +519,7 @@ func (a *studio) projectScreen() string {
 	b.WriteString(`screen "project" { Flex axis=horizontal align=stretch {` + "\n")
 	b.WriteString("Sized width=280 { Sidebar {\nBackLink\n")
 	fmt.Fprintf(&b, "Inset top=10 left=8 { Text text=%q size=20 bold=true }\n", a.project)
-	sections := []struct {
-		kind  dsl.DeclKind
-		icon  string
-		title string
-		names []string
-	}{{dsl.ScreenDecl, "screen.svg", "SCREENS", nil}, {dsl.FragmentDecl, "component.svg", "COMPONENTS", nil}, {assetKind, "image.svg", "ASSETS", nil}}
-	for i := range sections {
-		for _, d := range a.decls {
-			if d.Kind == sections[i].kind {
-				sections[i].names = append(sections[i].names, d.Name)
-			}
-		}
-	}
-	sections[2].names = slices.Sorted(maps.Keys(a.assets))
-	for _, sec := range sections {
-		fmt.Fprintf(&b, "SectionHeader icon=%q title=%q count=%q\n", sec.icon, sec.title, strconv.Itoa(len(sec.names)))
-		if len(sec.names) == 0 {
-			fmt.Fprintf(&b, "Inset left=10 top=4 bottom=4 { Text text=%q size=13 color=%q }\n", "none yet", mutedColor)
-		}
-		for i, name := range sec.names {
-			ref := string(sec.kind) + ":" + name
-			bg := "#00000000"
-			if sec.kind == a.selKind && name == a.selName {
-				bg = selectedBg
-			}
-			dot := okColor
-			if c, ok := broken[dsl.Decl{Kind: sec.kind, Name: name}.Label()]; ok {
-				dot = c
-			}
-			var up, down string
-			if sec.kind != assetKind && i > 0 {
-				up = fmt.Sprintf("move:%s:%d:%s", sec.kind, i-1, name)
-			}
-			if sec.kind != assetKind && i < len(sec.names)-1 {
-				down = fmt.Sprintf("move:%s:%d:%s", sec.kind, i+1, name)
-			}
-			delIcon, delColor := "trash.svg", mutedColor
-			if a.confirm == "del:"+ref {
-				delIcon, delColor = "alert.svg", errColor
-			}
-			fmt.Fprintf(&b, "NavItem name=%q bg=%q dot=%q open=%q up=%q upColor=%q down=%q downColor=%q delete=%q deleteIcon=%q deleteColor=%q\n",
-				name, bg, dot, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "del:"+ref, delIcon, delColor)
-		}
-	}
+	a.sidebarTree(&b, broken)
 	b.WriteString("} }\nVLine\n")
 	b.WriteString("Flex axis=vertical align=stretch weight=1 {\n")
 	b.WriteString("Box color=\"#0b0b0d\" { Inset top=14 bottom=14 left=20 right=20 { Flex axis=horizontal align=center spacing=8 {\n")
@@ -581,6 +579,158 @@ func arrowColor(action string) string {
 		return "#00000000"
 	}
 	return mutedColor
+}
+
+// sidebarTab is one of the sidebar's tabs: what it lists, its label, its rows' icon.
+type sidebarTab struct {
+	kind        dsl.DeclKind
+	label       string
+	icon, color string
+}
+
+var sidebarTabs = []sidebarTab{
+	{dsl.ScreenDecl, "Screens", "screen.svg", "#8a8a93"},
+	{dsl.FragmentDecl, "Library", "component.svg", "#9b8cff"},
+	{assetKind, "Assets", "image.svg", "#8a8a93"},
+}
+
+// groupSep joins the parts of an action that may hold any character, as
+// names do; it cannot appear in a name typed in the DSL.
+const groupSep = "\x1f"
+
+// sidebarTree writes the tabs and the open tab's tree: its groups as folders
+// that fold, then the items in none; the selected row shows its tools.
+func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
+	tab := sidebarTabs[0]
+	for _, t := range sidebarTabs {
+		if t.kind == a.tab {
+			tab = t
+		}
+	}
+	b.WriteString("Inset top=12 bottom=8 { Segments {\n")
+	for _, t := range sidebarTabs {
+		if t.kind == tab.kind {
+			fmt.Fprintf(b, "Segment text=%q open=%q bg=\"#26262b\" color=\"#ececf0\"\n", t.label, "tab:"+string(t.kind))
+		} else {
+			fmt.Fprintf(b, "Segment text=%q open=%q\n", t.label, "tab:"+string(t.kind))
+		}
+	}
+	b.WriteString("} }\n")
+
+	items := a.tabItems(tab.kind)
+	if len(items) == 0 {
+		fmt.Fprintf(b, "Inset left=10 top=4 bottom=4 { Text text=%q size=13 color=%q }\n", "none yet", mutedColor)
+		return
+	}
+	var groups []string
+	for _, it := range items {
+		if it.Group != "" && !slices.Contains(groups, it.Group) {
+			groups = append(groups, it.Group)
+		}
+	}
+	rows := func(group string, indent int) {
+		var siblings []string
+		for _, it := range items {
+			if it.Group == group {
+				siblings = append(siblings, it.Name)
+			}
+		}
+		for i, name := range siblings {
+			a.treeRow(b, tab, items, groups, siblings, i, name, indent, broken)
+		}
+	}
+	if len(groups) == 0 {
+		rows("", 8)
+		return
+	}
+	folder := func(group, label string) {
+		n := 0
+		for _, it := range items {
+			if it.Group == group {
+				n++
+			}
+		}
+		if n == 0 {
+			return
+		}
+		key := string(tab.kind) + groupSep + group
+		chevron := "down.svg"
+		if a.folded[key] {
+			chevron = "chevron-right.svg"
+		}
+		fmt.Fprintf(b, "GroupRow name=%q count=%q chevron=%q open=%q\n", label, strconv.Itoa(n), chevron, "fold:"+key)
+		if !a.folded[key] {
+			rows(group, 28)
+		}
+	}
+	for _, g := range groups {
+		folder(g, g)
+	}
+	folder("", "Ungrouped")
+}
+
+// tabItems lists what a tab shows, in order; assets have no group.
+func (a *studio) tabItems(kind dsl.DeclKind) []dsl.Decl {
+	if kind == assetKind {
+		var out []dsl.Decl
+		for _, name := range slices.Sorted(maps.Keys(a.assets)) {
+			out = append(out, dsl.Decl{Kind: assetKind, Name: name})
+		}
+		return out
+	}
+	var out []dsl.Decl
+	for _, d := range a.decls {
+		if d.Kind == kind {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (a *studio) treeRow(b *strings.Builder, tab sidebarTab, items []dsl.Decl, groups, siblings []string, i int, name string, indent int, broken map[string]string) {
+	ref := string(tab.kind) + ":" + name
+	dot := okColor
+	if c, ok := broken[dsl.Decl{Kind: tab.kind, Name: name}.Label()]; ok {
+		dot = c
+	}
+	selected := tab.kind == a.selKind && name == a.selName
+	if !selected {
+		fmt.Fprintf(b, "TreeRow name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, tab.icon, tab.color, dot, indent, "sel:"+ref)
+		return
+	}
+	// up and down move among the siblings of the group, so the position
+	// given is the neighbour's among all items of the kind
+	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
+	var up, down string
+	if tab.kind != assetKind && i > 0 {
+		up = fmt.Sprintf("move:%s:%d:%s", tab.kind, index(siblings[i-1]), name)
+	}
+	if tab.kind != assetKind && i < len(siblings)-1 {
+		down = fmt.Sprintf("move:%s:%d:%s", tab.kind, index(siblings[i+1]), name)
+	}
+	menu := "menu:" + ref
+	fmt.Fprintf(b, "TreeRow name=%q icon=%q iconColor=%q bg=%q dot=%q indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+		name, tab.icon, tab.color, selectedBg, dot, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
+	if a.menu != ref {
+		return
+	}
+	if tab.kind != assetKind {
+		current := items[index(name)].Group
+		for _, g := range groups {
+			if g != current {
+				fmt.Fprintf(b, "MenuAction text=%q open=%q indent=%d\n", "Move to "+g, "grp:"+string(tab.kind)+":"+name+groupSep+g, indent+22)
+			}
+		}
+		fmt.Fprintf(b, "MenuAction text=\"New group\" icon=\"plus.svg\" open=%q indent=%d\n", "newgrp:"+ref, indent+22)
+		if current != "" {
+			fmt.Fprintf(b, "MenuAction text=\"Remove from group\" open=%q indent=%d\n", "grp:"+string(tab.kind)+":"+name+groupSep, indent+22)
+		}
+	}
+	delText := "Delete"
+	if a.confirm == "del:"+ref {
+		delText = "Click again to delete"
+	}
+	fmt.Fprintf(b, "MenuAction text=%q icon=\"trash.svg\" color=%q open=%q indent=%d\n", delText, errColor, "del:"+ref, indent+22)
 }
 
 func plural(n int, word string) string {

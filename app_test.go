@@ -99,3 +99,55 @@ func TestAppReopensWhereItWasAfterARestart(t *testing.T) {
 		t.Error("state env leaked to a later restart")
 	}
 }
+
+func TestAppSidebarGroups(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.FragmentDecl, Name: "Tab", Text: `fragment Tab { Spacer }`, Group: "Auth"},
+		{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`},
+		{Kind: dsl.FragmentDecl, Name: "Field", Text: `fragment Field { Spacer }`, Group: "Auth"},
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Tab }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("tab:fragment")
+	ui := a.projectScreen()
+	if !strings.Contains(ui, `GroupRow name="Auth" count="2"`) || !strings.Contains(ui, `GroupRow name="Ungrouped" count="1"`) {
+		t.Fatalf("library tab:\n%s", ui)
+	}
+	a.act("fold:fragment" + groupSep + "Auth")
+	if strings.Contains(a.projectScreen(), `TreeRow name="Field"`) {
+		t.Error("a folded group still lists its items")
+	}
+	a.act("fold:fragment" + groupSep + "Auth")
+	// down from Tab goes past Gap, which is in no group, to after Field
+	a.act("sel:fragment:Tab")
+	a.act("move:fragment:2:Tab")
+	if d, _ := db.Decls("P"); d[2].Name != "Tab" {
+		t.Errorf("order = %v", d)
+	}
+	a.act("menu:fragment:Gap")
+	a.act("sel:fragment:Gap")
+	a.act("menu:fragment:Gap")
+	if !strings.Contains(a.projectScreen(), `text="Move to Auth"`) {
+		t.Error("the more menu does not offer the other groups")
+	}
+	a.act("newgrp:fragment:Gap")
+	a.act("grp:fragment:Tab" + groupSep)
+	d, _ := db.Decls("P")
+	groups := map[string]string{}
+	for _, x := range d {
+		groups[x.Name] = x.Group
+	}
+	if groups["Gap"] != "Group 1" || groups["Tab"] != "" || groups["Field"] != "Auth" || a.menu != "" {
+		t.Errorf("groups = %v, menu %q", groups, a.menu)
+	}
+	check := a.ui.Validate(&dsl.File{Screens: []*dsl.Screen{a.view}})
+	for _, p := range check {
+		if !strings.Contains(p.Msg, "goto") {
+			t.Errorf("app UI problem: %s", p)
+		}
+	}
+}

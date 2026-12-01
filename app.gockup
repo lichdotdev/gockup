@@ -96,28 +96,57 @@ fragment BackLink {
   }
 }
 
-fragment SectionHeader icon="screen.svg" title="" count="" {
-  Inset top=18 bottom=6 left=8 right=8 {
-    Flex axis=horizontal align=center spacing=8 {
-      Image src=$icon width=14 color="#8a8a93"
-      Text text=$title size=12 bold=true color="#8a8a93" weight=1
+// one choice of the sidebar's tabs; on paints it as the chosen one
+fragment Segment text="" open="" bg="#00000000" color="#8a8a93" {
+  Box color=$bg radius=6 weight=1 goto=$open {
+    Inset top=6 bottom=6 left=8 right=8 {
+      Center axis=horizontal { Text text=$text size=12 color=$color }
+    }
+  }
+}
+
+fragment Segments {
+  Box color="#18181b" radius=8 border=1 borderColor="#26262b" {
+    Inset all=3 {
+      Flex axis=horizontal spacing=2 { Slot }
+    }
+  }
+}
+
+// a folder of the tree: chevron (open or closed), name, how many inside
+fragment GroupRow name="" count="" chevron="down.svg" open="" {
+  Inset top=5 bottom=5 left=2 right=8 {
+    Flex axis=horizontal align=center spacing=6 goto=$open {
+      Image src=$chevron width=14 color="#8a8a93"
+      Image src="folder.svg" width=14 color="#8a8a93"
+      Text text=$name size=14 color="#c9c9d1" weight=1
       Text text=$count size=12 color="#5c5c66"
     }
   }
 }
 
-// one screen, component or asset in the sidebar; dot tells valid from broken
-// an arrow with nowhere to go is drawn clear, keeping the row's layout
-fragment NavItem name="" bg="#00000000" dot="#3ecf8e" open="" up="" upColor="#5c5c66" down="" downColor="#5c5c66" delete="" deleteIcon="trash.svg" deleteColor="#5c5c66" {
-  Box color=$bg radius=8 {
-    Inset top=7 bottom=7 left=10 right=8 {
+// a leaf of the tree; the selected one shows its tools: up, down, more
+fragment TreeRow name="" icon="screen.svg" iconColor="#8a8a93" bg="#00000000" dot="#3ecf8e" indent=8 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
+  Box color=$bg radius=6 {
+    Inset top=6 bottom=6 left=$indent right=8 {
       Flex axis=horizontal align=center spacing=8 {
-        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+        Image src=$icon width=14 color=$iconColor
         Text text=$name size=14 weight=1 goto=$open
+        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
         Image src="up.svg" width=14 color=$upColor goto=$up
         Image src="down.svg" width=14 color=$downColor goto=$down
-        Image src=$deleteIcon width=14 color=$deleteColor goto=$delete
+        Image src="more.svg" width=14 color=$moreColor goto=$more
       }
+    }
+  }
+}
+
+// one action of a row's more menu, under the row
+fragment MenuAction text="" icon="folder.svg" color="#c9c9d1" open="" indent=30 {
+  Inset top=5 bottom=5 left=$indent right=8 {
+    Flex axis=horizontal align=center spacing=8 goto=$open {
+      Image src=$icon width=13 color=$color
+      Text text=$text size=13 color=$color
     }
   }
 }

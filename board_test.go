@@ -107,7 +107,7 @@ func TestCancelPutsTheFlashlightOut(t *testing.T) {
 	}
 }
 
-func TestDragMovesAFrameAndClickSelects(t *testing.T) {
+func TestClickSelectsThenDragMovesTheFrame(t *testing.T) {
 	f, err := dsl.Parse(`screen "A" width=100 height=100 { Spacer } screen "B" width=100 height=100 { Spacer }`)
 	if err != nil {
 		t.Fatal(err)
@@ -115,10 +115,11 @@ func TestDragMovesAFrameAndClickSelects(t *testing.T) {
 	sess := NewSession(NewRegistry())
 	b := board{zoom: 1}
 	var router input.Router
+	selected := ""
 	frame := func() {
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(800, 600))}
-		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, "")
+		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, selected)
 		router.Frame(ops)
 	}
 	press := func(evs ...event.Event) { router.Queue(evs...); frame() }
@@ -130,16 +131,26 @@ func TestDragMovesAFrameAndClickSelects(t *testing.T) {
 	a := b.frames[0].rect.Min.Add(image.Pt(50, 70)) // inside A, below its title
 	ax, ay := float32(a.X), float32(a.Y)
 
+	// a drag over a frame not selected pans, so moving around never moves one
+	off := b.offset
+	press(at(ax, ay, pointer.Press), at(ax+60, ay+30, pointer.Move), at(ax+60, ay+30, pointer.Release))
+	if b.dropped != "" || b.offset != off.Add(f32.Pt(60, 30)) {
+		t.Errorf("drag over an unselected frame: dropped %q, offset %v", b.dropped, b.offset)
+	}
+	a = b.frames[0].rect.Min.Add(image.Pt(50, 70))
+	ax, ay = float32(a.X), float32(a.Y)
+
 	press(at(ax, ay, pointer.Press), at(ax, ay, pointer.Release))
 	if b.clicked != "A" || b.dropped != "" {
 		t.Errorf("click: clicked %q dropped %q", b.clicked, b.dropped)
 	}
+	selected = b.clicked
 	start := b.frames[0].place
 	press(at(ax, ay, pointer.Press), at(ax+60, ay+30, pointer.Move), at(ax+60, ay+30, pointer.Release))
 	if b.dropped != "A" || b.droppedAt != start.Add(f32.Pt(60, 30)) {
 		t.Errorf("drag: dropped %q at %v, want A at %v", b.dropped, b.droppedAt, start.Add(f32.Pt(60, 30)))
 	}
-	off := b.offset
+	off = b.offset
 	press(at(5, 590, pointer.Press), at(45, 570, pointer.Move), at(45, 570, pointer.Release))
 	if b.offset != off.Add(f32.Pt(40, -20)) {
 		t.Errorf("ground drag: offset %v, want %v", b.offset, off.Add(f32.Pt(40, -20)))

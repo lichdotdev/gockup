@@ -48,8 +48,9 @@ var (
 )
 
 // board is a project's canvas: every screen laid out live as a frame over a
-// dotted ground whose dots light up around the pointer. Dragging a frame moves
-// it, dragging the ground or scrolling pans, Ctrl+scroll and the zoom bar zoom.
+// dotted ground whose dots light up around the pointer. A click selects a
+// frame and dragging the selected one moves it; any other drag or a scroll
+// pans, Ctrl+scroll and the zoom bar zoom.
 type board struct {
 	// zoom is 0 until the first Fit.
 	zoom float32
@@ -57,12 +58,15 @@ type board struct {
 	offset  f32.Point
 	pointer f32.Point
 	hover   bool
-	// a press: where it went down and last moved, and the frame it grabbed
-	// ("" is the ground); moved tells a drag from a click
+	// a press: where it went down and last moved, the frame under it, and the
+	// frame it grabbed: only the selected one moves, anything else pans, so
+	// panning over the frames never moves one by accident. moved tells a
+	// drag from a click.
 	pressed    bool
 	from, last f32.Point
-	grab       string
+	hit, grab  string
 	moved      bool
+	selected   string
 	// dragAt is the grabbed frame's place while it is dragged, in dp.
 	dragAt f32.Point
 	// size is the canvas at the last frame, for the zoom bar's actions.
@@ -165,10 +169,13 @@ func (b *board) events(gtx layout.Context) bool {
 		switch e.Kind {
 		case pointer.Press:
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons.Contain(pointer.ButtonTertiary) {
-				b.pressed, b.from, b.last, b.moved, b.grab = true, e.Position, e.Position, false, ""
+				b.pressed, b.from, b.last, b.moved, b.hit, b.grab = true, e.Position, e.Position, false, "", ""
 				for _, f := range slices.Backward(b.frames) {
 					if e.Position.Round().In(f.rect) {
-						b.grab, b.dragAt = f.name, f.place
+						b.hit = f.name
+						if f.name == b.selected {
+							b.grab, b.dragAt = f.name, f.place
+						}
 						break
 					}
 				}
@@ -189,11 +196,12 @@ func (b *board) events(gtx layout.Context) bool {
 				b.dragAt = b.dragAt.Add(step.Mul(1 / (b.zoom * pxPerDp(gtx))))
 			}
 		case pointer.Release:
-			if b.pressed && b.grab != "" {
-				if b.moved {
+			if b.pressed {
+				switch {
+				case b.moved && b.grab != "":
 					b.dropped, b.droppedAt = b.grab, b.dragAt
-				} else {
-					b.clicked = b.grab
+				case !b.moved && b.hit != "":
+					b.clicked = b.hit
 				}
 			}
 			b.pressed = false
@@ -284,7 +292,7 @@ func pxPerDp(gtx layout.Context) float32 {
 // layout draws the board with sess; stored holds the frames dragged by hand.
 // It reports whether the zoom changed, for the zoom bar's label.
 func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, selected string) bool {
-	b.size = gtx.Constraints.Max
+	b.size, b.selected = gtx.Constraints.Max, selected
 	zoomed := b.events(gtx)
 	places := boardPlaces(screens, stored)
 	px := pxPerDp(gtx)
