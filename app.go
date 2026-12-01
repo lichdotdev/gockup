@@ -300,7 +300,7 @@ func (a *studio) registry(th *material.Theme) *Registry {
 	})
 	ui.Register("Popover", Component{
 		Doc: "its first child, and the others floating dx beside it over everything while open, as a context menu; " +
-			"a right click on the first child does menu, a click outside the open one closes it",
+			"a right click on the first child does menu (ctx:<kind>:<name>), a press outside the open one closes it",
 		Children: true,
 		Props: []Prop{
 			{Name: "open", Type: Bool, Default: false},
@@ -368,6 +368,19 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	if len(kids) == 0 {
 		return layout.Dimensions{}
 	}
+	// a press closes this menu before a right click opens one, this one again
+	// or another row's; each closes only its own, whatever order the rows
+	// are laid out in
+	own := strings.TrimPrefix(c.String("menu"), "ctx:")
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &st.outside, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if _, ok := ev.(pointer.Event); ok && a.menu == own {
+			a.act("menu-close")
+		}
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &st.anchor, Kinds: pointer.Press})
 		if !ok {
@@ -375,15 +388,6 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 		}
 		if e, ok := ev.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
 			a.act(c.String("menu"))
-		}
-	}
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &st.outside, Kinds: pointer.Press})
-		if !ok {
-			break
-		}
-		if _, ok := ev.(pointer.Event); ok {
-			a.act("menu-close")
 		}
 	}
 	dims := kids[0].Widget(gtx)
@@ -400,8 +404,12 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	// draws over everything, out of the sidebar's clip
 	m := op.Record(gtx.Ops)
 	const everywhere = 1 << 20
+	// the press outside goes on to what is under it: a right click on another
+	// row opens its menu, a click selects
 	outside := clip.Rect{Min: image.Pt(-everywhere, -everywhere), Max: image.Pt(everywhere, everywhere)}.Push(gtx.Ops)
+	pass = pointer.PassOp{}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &st.outside)
+	pass.Pop()
 	outside.Pop()
 	off := op.Offset(image.Pt(gtx.Dp(c.Dp("dx")), 0)).Push(gtx.Ops)
 	mgtx := gtx

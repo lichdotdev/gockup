@@ -405,7 +405,8 @@ func (s *Session) layoutGoto(c *Ctx, screen string) layout.Dimensions {
 		}
 		switch e, _ := ev.(pointer.Event); e.Kind {
 		case pointer.Press:
-			click.pressed = true
+			// a right click is a context menu's, not a goto
+			click.pressed = e.Source != pointer.Mouse || e.Buttons.Contain(pointer.ButtonPrimary)
 		case pointer.Release:
 			if click.pressed {
 				s.Goto(screen)

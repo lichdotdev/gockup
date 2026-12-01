@@ -77,7 +77,9 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   down, more. An item with problems paints its icon red or yellow.
 - A row's actions (move to a group, new group, delete) are a context menu: from the row's more button or a
   right click, floating 8dp past the sidebar's edge, level with the row, over the board. Esc or a click
-  outside closes it; Delete asks for a second click with the menu still open.
+  outside closes it, and that click still does what it was on (a right click on another row opens that
+  row's menu). Delete asks for a second click with the menu still open. A right click never follows a
+  goto.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 
 ## Board

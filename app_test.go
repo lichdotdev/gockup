@@ -551,3 +551,54 @@ func TestPopoverOpensBesideItsAnchor(t *testing.T) {
 		t.Errorf("right click on the anchor: menu %q", a.menu)
 	}
 }
+
+func TestRightClickMovesTheContextMenu(t *testing.T) {
+	a := newStudio(NewRegistry(), testDB(t), func() {})
+	f, err := dsl.Parse(`screen "S" { Inset left=10 top=50 { Flex axis=vertical {
+		Popover open=true dx=200 menu="ctx:screen:A" {
+			Box goto="sel:screen:A" { Sized width=100 height=20 { Spacer } }
+			Box { Sized width=80 height=20 { Spacer } }
+		}
+		Popover dx=200 menu="ctx:screen:B" {
+			Box goto="sel:screen:B" { Sized width=100 height=20 { Spacer } }
+		}
+	} } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(a.ui)
+	var got []string
+	s.Goto = func(target string) { got = append(got, target) }
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		s.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(600, 400))}, f.Screens[0])
+		router.Frame(ops)
+	}
+	click := func(at f32.Point, b pointer.Buttons) {
+		router.Queue(
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: b, Position: at},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at},
+		)
+		frame()
+		frame()
+	}
+	frame()
+	// a right click on a row, its own click (goto) there, opens its menu
+	a.menu = ""
+	click(f32.Pt(30, 60), pointer.ButtonSecondary)
+	if a.menu != "screen:A" || len(got) != 0 {
+		t.Errorf("right click on A: menu %q, gotos %v", a.menu, got)
+	}
+	// with A's menu open, a right click on B opens B's
+	click(f32.Pt(30, 80), pointer.ButtonSecondary)
+	if a.menu != "screen:B" {
+		t.Errorf("right click on B with A's menu open: menu %q", a.menu)
+	}
+	// with A's menu open, a click on B closes it and selects B
+	a.menu = "screen:A"
+	click(f32.Pt(30, 80), pointer.ButtonPrimary)
+	if a.menu != "" || !slices.Contains(got, "sel:screen:B") {
+		t.Errorf("click on B with A's menu open: menu %q, gotos %v", a.menu, got)
+	}
+}
