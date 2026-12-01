@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -67,7 +68,16 @@ var migrations = []string{
 	// the folder a screen or component sits in, group "Name" { … } in a file
 	`ALTER TABLE screens ADD COLUMN grp TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE components ADD COLUMN grp TEXT NOT NULL DEFAULT ''`,
+	// the project as it was before each change, for Undo; the newest is the highest id
+	`CREATE TABLE history (
+		id         INTEGER PRIMARY KEY,
+		project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+		state      TEXT NOT NULL
+	)`,
 }
+
+// historyLimit is how many changes of a project Undo can take back.
+const historyLimit = 100
 
 // tables maps a declaration kind to the table holding it; it is also the
 // whitelist that keeps a kind from a client out of the SQL text.
@@ -370,6 +380,10 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 			return err
 		}
 	}
+	before, err := state(tx, id)
+	if err != nil {
+		return err
+	}
 	for _, table := range []string{"screens", "components", "assets"} {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
@@ -380,8 +394,21 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 			return err
 		}
 	}
+	if err := insertDecls(tx, id, next); err != nil {
+		return err
+	}
+	if err := record(tx, id, before); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP, synced_hash = ? WHERE id = ?", hash(next, nextAssets), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertDecls(tx *sql.Tx, id int64, decls []dsl.Decl) error {
 	pos := map[dsl.DeclKind]int{}
-	for _, dc := range next {
+	for _, dc := range decls {
 		table, err := table(dc.Kind)
 		if err != nil {
 			return err
@@ -395,7 +422,86 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 		}
 		pos[dc.Kind]++
 	}
-	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP, synced_hash = ? WHERE id = ?", hash(next, nextAssets), id); err != nil {
+	return nil
+}
+
+// projectState is what Undo brings back: the items and where the screens sit
+// on the board. Assets are left out, a snapshot of them would weigh megabytes.
+type projectState struct {
+	Decls  []dsl.Decl
+	Places map[string][2]float32
+}
+
+func state(q querier, id int64) (string, error) {
+	var st projectState
+	var err error
+	if st.Decls, err = decls(q, id); err != nil {
+		return "", err
+	}
+	if st.Places, err = places(q, id); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(st)
+	return string(b), err
+}
+
+// record keeps before as the state Undo returns to, unless the change left
+// the project as it was, and forgets what is past historyLimit.
+func record(tx *sql.Tx, id int64, before string) error {
+	after, err := state(tx, id)
+	if err != nil || after == before {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO history (project_id, state) VALUES (?, ?)", id, before); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM history WHERE project_id = ?1 AND id <= (
+		SELECT id FROM history WHERE project_id = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`, id, historyLimit)
+	return err
+}
+
+// Undo puts the project back as it was before its last change, whether the app
+// or the MCP server made it; ErrNotFound when there is none left.
+func (d *DB) Undo(project string) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	id, err := projectID(tx, project)
+	if err != nil {
+		return err
+	}
+	var last int64
+	var saved string
+	err = tx.QueryRow("SELECT id, state FROM history WHERE project_id = ? ORDER BY id DESC LIMIT 1", id).Scan(&last, &saved)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("project %q has nothing to undo: %w", project, ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	var st projectState
+	if err := json.Unmarshal([]byte(saved), &st); err != nil {
+		return err
+	}
+	for _, table := range []string{"screens", "components"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
+			return err
+		}
+	}
+	if err := insertDecls(tx, id, st.Decls); err != nil {
+		return err
+	}
+	for name, p := range st.Places {
+		if _, err := tx.Exec("UPDATE screens SET x = ?, y = ? WHERE project_id = ? AND name = ?", p[0], p[1], id, name); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM history WHERE id = ?", last); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -460,7 +566,11 @@ func (d *DB) Places(project string) (map[string][2]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := d.db.Query("SELECT name, x, y FROM screens WHERE project_id = ? AND x IS NOT NULL", id)
+	return places(d.db, id)
+}
+
+func places(q querier, id int64) (map[string][2]float32, error) {
+	rows, err := q.Query("SELECT name, x, y FROM screens WHERE project_id = ? AND x IS NOT NULL", id)
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +641,8 @@ func (d *DB) DeleteAsset(project, name string) error {
 	})
 }
 
-// tx runs fn on the project in a transaction and marks the project updated.
+// tx runs fn on the project in a transaction, records the change for Undo
+// and marks the project updated.
 func (d *DB) tx(project string, fn func(tx *sql.Tx, id int64) error) error {
 	tx, err := d.db.Begin()
 	if err != nil {
@@ -542,7 +653,14 @@ func (d *DB) tx(project string, fn func(tx *sql.Tx, id int64) error) error {
 	if err != nil {
 		return err
 	}
+	before, err := state(tx, id)
+	if err != nil {
+		return err
+	}
 	if err := fn(tx, id); err != nil {
+		return err
+	}
+	if err := record(tx, id, before); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", id); err != nil {

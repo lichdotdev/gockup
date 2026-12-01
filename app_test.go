@@ -9,6 +9,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -253,5 +254,39 @@ func TestTipKeepsItsButtonClickable(t *testing.T) {
 	frame()
 	if got != "tool:hand" {
 		t.Errorf("click on the tipped button: goto %q", got)
+	}
+}
+
+func TestCtrlZUndoesTheLastChange(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("move:screen:0:B")
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		a.uiSess.Layout(layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(1200, 800))}, a.view)
+		router.Frame(ops)
+	}
+	frame()
+	router.Queue(
+		key.Event{Name: "Z", State: key.Press, Modifiers: key.ModShortcut},
+		key.Event{Name: "Z", State: key.Release, Modifiers: key.ModShortcut},
+	)
+	frame()
+	if len(a.decls) != 2 || a.decls[0].Name != "A" {
+		t.Errorf("after Ctrl+Z: %v, status %q", a.decls, a.status)
+	}
+	// with nothing left to undo, Ctrl+Z is no error
+	a.act("undo")
+	a.act("undo")
+	if a.status != "" {
+		t.Errorf("undo past the history: status %q", a.status)
 	}
 }

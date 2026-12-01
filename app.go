@@ -21,6 +21,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/font/opentype"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -335,6 +336,10 @@ func (a *studio) act(action string) {
 		}
 	case "zoom-fit":
 		a.board.fit = true
+	case "undo":
+		if err = a.db.Undo(a.project); errors.Is(err, store.ErrNotFound) {
+			err = nil
+		}
 	case "new-project":
 		err = a.newProject()
 	case "del-project":
@@ -855,6 +860,16 @@ func (a *studio) notices(b *strings.Builder) {
 }
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
+	// no Focus, like the board's tool keys: Ctrl+Z works wherever the focus is
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: "Z", Required: key.ModShortcut})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			a.act("undo")
+		}
+	}
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
 		zoomed := a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.places, a.selName)
 		if name := a.board.clicked; name != "" {

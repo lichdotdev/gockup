@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -302,4 +304,58 @@ func TestGroups(t *testing.T) {
 	if err != nil || decls[0].Group != "Flow" || decls[1].Group != "Flow" {
 		t.Errorf("an overwrite must keep the group, SetGroup trims it: %#v, %v", decls, err)
 	}
+}
+
+func TestUndo(t *testing.T) {
+	db := open(t)
+	if err := db.Undo("P"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("undo with no project: %v", err)
+	}
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	steps := []func() error{
+		func() error { return db.Place("P", "A", 10, 20) },
+		func() error { return db.Move("P", dsl.ScreenDecl, "B", 0) },
+		func() error { return db.Move("P", dsl.ScreenDecl, "B", 0) }, // changes nothing, so nothing to undo
+		func() error { return db.SetGroup("P", dsl.ScreenDecl, "A", "G") },
+		func() error { return db.Delete("P", dsl.ScreenDecl, "A") },
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []string{"B A(G) @10,20", "B A @10,20", "A B @10,20", "A B", ""} {
+		if err := db.Undo("P"); err != nil {
+			t.Fatal(err)
+		}
+		if got := describe(t, db); got != want {
+			t.Errorf("after undo: %q, want %q", got, want)
+		}
+	}
+	if err := db.Undo("P"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("undo past the import: %v", err)
+	}
+}
+
+func describe(t *testing.T, db *DB) string {
+	t.Helper()
+	decls, err := db.Decls("P")
+	if err != nil {
+		t.Fatal(err)
+	}
+	places, _ := db.Places("P")
+	var parts []string
+	for _, d := range decls {
+		s := d.Name
+		if d.Group != "" {
+			s += "(" + d.Group + ")"
+		}
+		parts = append(parts, s)
+	}
+	for _, name := range slices.Sorted(maps.Keys(places)) {
+		parts = append(parts, fmt.Sprintf("@%g,%g", places[name][0], places[name][1]))
+	}
+	return strings.Join(parts, " ")
 }
