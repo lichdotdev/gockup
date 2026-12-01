@@ -44,6 +44,8 @@ type appState struct {
 	Project string
 	Kind    dsl.DeclKind
 	Name    string
+	Paged   bool   `json:",omitempty"`
+	Page    string `json:",omitempty"`
 }
 
 //go:embed app.gockup
@@ -178,6 +180,10 @@ type studio struct {
 	toastFrom, lastChange int64
 	// toastShown counts the toasts, so an old one's timer leaves a newer be.
 	toastShown int
+	// paged is the board showing only the screens of the group page, as a
+	// Figma page does; "" is the screens in no group.
+	paged bool
+	page  string
 	// grid shows the pages as previews instead of a list.
 	grid bool
 	// opened is when the project was opened here, as far back as Ctrl+Z goes.
@@ -246,6 +252,7 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
+		a.paged, a.page = st.Paged, st.Page
 		a.opened = time.Now()
 	}
 	os.Unsetenv(appStateEnv)
@@ -340,7 +347,7 @@ func appIcons() map[string][]byte {
 
 // savedState is the open project and selection, for appStateEnv; a.mu must be held.
 func (a *studio) savedState() string {
-	b, _ := json.Marshal(appState{a.project, a.selKind, a.selName})
+	b, _ := json.Marshal(appState{a.project, a.selKind, a.selName, a.paged, a.page})
 	return string(b)
 }
 
@@ -362,8 +369,13 @@ func (a *studio) act(action string) {
 		a.project = ""
 	case "toast-undo":
 		err = a.undoToast()
+	case "page":
+		a.enterPage(arg)
+	case "page-all":
+		a.paged, a.board.fit = false, true
 	case "open":
 		a.marked, a.outlined = nil, nil
+		a.paged = false
 		a.project, a.selKind, a.selName = arg, "", ""
 		a.opened = time.Now()
 		a.board = board{fit: true}
@@ -428,6 +440,9 @@ func (a *studio) act(action string) {
 			a.menu = ""
 		}
 		a.selKind, a.selName, a.tab = dsl.DeclKind(kind), name, dsl.DeclKind(kind)
+		if i := findDecl(a.decls, a.selKind, name); a.paged && a.selKind == dsl.ScreenDecl && i >= 0 && a.decls[i].Group != a.page {
+			a.enterPage(a.decls[i].Group)
+		}
 		a.board.focus = name
 		a.seen(a.selKind, name)
 	case "move":
@@ -593,6 +608,36 @@ func (a *studio) refreshFromOutside() {
 	a.regen()
 }
 
+// enterPage shows only the group's screens on the board, framed, with one of
+// them selected.
+func (a *studio) enterPage(group string) {
+	a.paged, a.page, a.board.fit = true, group, true
+	in := func(d dsl.Decl) bool { return d.Kind == dsl.ScreenDecl && d.Group == group }
+	if i := findDecl(a.decls, a.selKind, a.selName); i >= 0 && in(a.decls[i]) {
+		return
+	}
+	if i := slices.IndexFunc(a.decls, in); i >= 0 {
+		a.selKind, a.selName, a.tab = dsl.ScreenDecl, a.decls[i].Name, dsl.ScreenDecl
+	}
+}
+
+// boardScreens are the screens the board shows: the page's, or every one.
+func (a *studio) boardScreens() []*dsl.Screen {
+	if a.file == nil {
+		return nil
+	}
+	if !a.paged {
+		return a.file.Screens
+	}
+	var out []*dsl.Screen
+	for _, sc := range a.file.Screens {
+		if i := findDecl(a.decls, dsl.ScreenDecl, sc.Name); i >= 0 && a.decls[i].Group == a.page {
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
 // seen takes the model's marks off an item the user went to.
 func (a *studio) seen(kind dsl.DeclKind, name string) {
 	delete(a.marked, dsl.Decl{Kind: kind, Name: name}.Label())
@@ -726,6 +771,10 @@ func (a *studio) loadProject() {
 			a.selKind, a.selName = first.Kind, first.Name
 		}
 	}
+	if a.paged && !slices.ContainsFunc(decls, func(d dsl.Decl) bool { return d.Kind == dsl.ScreenDecl && d.Group == a.page }) {
+		// the page's last screen went to another group or away
+		a.paged, a.board.fit = false, true
+	}
 	a.canvas = a.canvasScreen()
 }
 
@@ -787,7 +836,10 @@ func (a *studio) projectScreen() string {
 	a.sidebarTree(&b, broken)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", sidebarSpan)
-	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q\n", mutedColor, a.project)
+	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
+	if a.paged {
+		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#c9c9d1\"\n", mutedColor, groupTitle(a.page))
+	}
 	if a.selName != "" {
 		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#ececf0\" bold=true\n", mutedColor, a.selName)
 	}
@@ -958,6 +1010,10 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 		rows("", indent+8)
 		return
 	}
+	if kind == dsl.ScreenDecl {
+		a.pageHeads(b, items, groups, rows)
+		return
+	}
 	section := func(group, title string) {
 		if !slices.ContainsFunc(items, func(d dsl.Decl) bool { return d.Group == group }) {
 			return
@@ -972,6 +1028,44 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 		section(g, g)
 	}
 	section("", "Ungrouped")
+}
+
+// pageHeads writes the Pages tab's groups as pages: All screens, then each
+// group, whose name enters it and whose chevron folds its rows.
+func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string, rows func(group string, indent int)) {
+	head := func(name, count, icon, chevron, chevronColor, fold, open string, on bool) {
+		bg, col := "#00000000", "#8a8a93"
+		if on {
+			bg, col = "#9b8cff26", "#ececf0"
+		}
+		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q\n",
+			name, count, bg, col, icon, chevron, chevronColor, fold, open)
+	}
+	head("All screens", strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", !a.paged)
+	for _, g := range append(slices.Clone(groups), "") {
+		n := 0
+		for _, it := range items {
+			if it.Group == g {
+				n++
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		key := string(dsl.ScreenDecl) + groupSep + g
+		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(a.folded[key]), "#6e6e78", "fold:"+key, "page:"+g, a.paged && a.page == g)
+		if !a.folded[key] {
+			rows(g, 30)
+		}
+	}
+}
+
+// groupTitle is how a group is named in the UI; "" is the items in none.
+func groupTitle(group string) string {
+	if group == "" {
+		return "Ungrouped"
+	}
+	return group
 }
 
 // cells writes screens as a grid of previews, two a row.
@@ -1036,8 +1130,12 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
 	}
 	menu := "menu:" + ref
-	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bg=\"#9b8cff26\" color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
-		name, icon, iconColor, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
+	bg := "#9b8cff26"
+	if a.paged && kind == dsl.ScreenDecl {
+		bg = "#9b8cff14" // lighter than the open page's head right above it
+	}
+	fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
+		name, icon, iconColor, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), menu, "#8a8a93")
 	if a.menu != ref {
 		return
 	}
@@ -1094,7 +1192,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
 		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
 		a.board.outlined = a.outlined
-		zoomed := a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.places, a.selName)
+		zoomed := a.board.layout(gtx, a.th, a.sess, a.boardScreens(), a.places, a.selName)
 		if name := a.board.clicked; name != "" {
 			a.board.clicked = ""
 			a.selKind, a.selName = dsl.ScreenDecl, name

@@ -3,6 +3,7 @@ package gockup
 import (
 	"image"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -334,5 +335,61 @@ func TestAppPagesGrid(t *testing.T) {
 	a.act("view:list")
 	if strings.Contains(a.projectScreen(), "Cell name=") {
 		t.Error("the list still shows cells")
+	}
+}
+
+func TestAppGroupViews(t *testing.T) {
+	db := testDB(t)
+	scr := func(name, group string) dsl.Decl {
+		return dsl.Decl{Kind: dsl.ScreenDecl, Name: name, Group: group, Text: `screen "` + name + `" { Spacer }`}
+	}
+	if err := db.Replace("P", []dsl.Decl{scr("A", "G1"), scr("B", "G1"), scr("C", "G2"), scr("D", "")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	onBoard := func() []string {
+		var names []string
+		for _, sc := range a.boardScreens() {
+			names = append(names, sc.Name)
+		}
+		return names
+	}
+	if got := onBoard(); len(got) != 4 {
+		t.Errorf("all screens: %v", got)
+	}
+	a.act("page:G1")
+	ui := a.projectScreen()
+	if got := onBoard(); !slices.Equal(got, []string{"A", "B"}) || !strings.Contains(ui, `Crumb text="G1"`) || !strings.Contains(ui, `GroupHead name="G1" count="2" bg="#9b8cff26"`) {
+		t.Errorf("inside G1: board %v\n%s", got, ui)
+	}
+	if !a.board.fit {
+		t.Error("entering a group does not frame its screens")
+	}
+	// a screen of another group takes the board to its group
+	a.act("sel:screen:C")
+	if got := onBoard(); !slices.Equal(got, []string{"C"}) {
+		t.Errorf("after selecting C: %v", got)
+	}
+	a.act("page:")
+	if got := onBoard(); !slices.Equal(got, []string{"D"}) || a.selName != "D" {
+		t.Errorf("ungrouped: %v, selected %s", got, a.selName)
+	}
+	// a group emptied by a move leaves the board on every screen
+	a.act("page:G2")
+	a.act("grp:screen:C" + groupSep + "G1")
+	if got := onBoard(); len(got) != 4 {
+		t.Errorf("after G2 emptied: %v", got)
+	}
+	a.act("page:G1")
+	a.act("page-all")
+	if got := onBoard(); len(got) != 4 || strings.Contains(a.projectScreen(), `Crumb text="G1"`) {
+		t.Errorf("all again: %v", got)
+	}
+	check := a.ui.Validate(&dsl.File{Screens: []*dsl.Screen{a.view}})
+	for _, p := range check {
+		if !strings.Contains(p.Msg, "goto") {
+			t.Errorf("app UI problem: %s", p)
+		}
 	}
 }

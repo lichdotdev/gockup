@@ -67,8 +67,12 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 - Two tabs, **Pages** and **Assets**, plain text with a lavender line under the open one. Pages holds the
   screens; Assets holds the components and the images, each a section.
-- Groups are sections with a small caps title that fold; items in none go under UNGROUPED (shown only when
-  there are groups).
+- In Pages, the groups are pages, as in Figma: All screens on top, then each group with its count. A click
+  on a group's name enters it and the board shows only its screens, framed; the chevron only folds its
+  rows. Selecting a screen of another group goes to that group; the crumbs show the group entered. The open
+  page is a lavender pill, and the selected row under it a lighter one.
+- In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
+  under Ungrouped, shown only when there are groups.
 - A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its tools: up,
   down, more. An item with problems paints its icon red or yellow.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.

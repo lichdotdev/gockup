@@ -159,6 +159,25 @@ fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#
   }
 }
 
+// a group of the Pages tab, a page: a click on its name shows only its screens on the
+// board, the chevron folds its rows; the open page is a lavender pill
+fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#8a8a93" chevron="down.svg" chevronColor="#6e6e78" fold="" open="" {
+  Inset top=6 bottom=2 {
+    Box color=$bg radius=8 {
+      Inset top=4 bottom=4 left=2 right=10 {
+        Flex axis=horizontal align=center spacing=4 {
+          Inset all=4 goto=$fold { Image src=$chevron width=10 color=$chevronColor }
+          Flex axis=horizontal align=center spacing=8 weight=1 goto=$open {
+            Image src=$icon width=13 color=$color
+            Text text=$name size=12 bold=true color=$color weight=1
+            Text text=$count size=11 color="#5c5c66"
+          }
+        }
+      }
+    }
+  }
+}
+
 // a screen in the grid: its preview and its name, the selected one outlined
 fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
   Flex axis=vertical spacing=5 weight=1 goto=$open {
