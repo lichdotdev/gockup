@@ -487,6 +487,18 @@ func (d *DB) Undo(project string, since time.Time) error {
 	return d.travel(project, since, undoStack, redoStack)
 }
 
+// LastChange is the newest change Undo would take back, an id that only
+// grows; 0 when there is none.
+func (d *DB) LastChange(project string) (int64, error) {
+	id, err := projectID(d.db, project)
+	if err != nil {
+		return 0, err
+	}
+	var last int64
+	err = d.db.QueryRow("SELECT coalesce(max(id), 0) FROM history WHERE project_id = ? AND redo = ?", id, undoStack).Scan(&last)
+	return last, err
+}
+
 // Redo brings back what the last Undo took away; ErrNotFound when there is
 // nothing undone, or a change was made since.
 func (d *DB) Redo(project string, since time.Time) error {

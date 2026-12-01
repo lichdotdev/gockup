@@ -144,12 +144,13 @@ fragment Section title="" chevron="down.svg" open="" indent=4 {
 }
 
 // a row of the sidebar: the selected one is a lavender pill that shows its tools: up, down, more
-fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" bg="#00000000" color="#a8a8b2" indent=10 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
+fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#00000000" color="#a8a8b2" indent=10 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
   Box color=$bg radius=8 {
     Inset top=6 bottom=6 left=$indent right=8 {
       Flex axis=horizontal align=center spacing=8 {
         Image src=$icon width=13 color=$iconColor
         Text text=$name size=13 color=$color weight=1 goto=$open
+        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
         Image src="up.svg" width=14 color=$upColor goto=$up
         Image src="down.svg" width=14 color=$downColor goto=$down
         Image src="more.svg" width=14 color=$moreColor goto=$more
@@ -232,6 +233,26 @@ fragment Panel title="" {
         Flex axis=vertical spacing=10 align=stretch {
           Text text=$title size=13 bold=true color="#8a8a93"
           Slot
+        }
+      }
+    }
+  }
+}
+
+// what the model changed from outside the window, at the bottom of the board, with Undo
+fragment ToastPill text="" name="" more="" {
+  Box color="#1c1c20" radius=999 border=1 borderColor="#2e2e35" {
+    Inset top=8 bottom=8 left=14 right=8 {
+      Flex axis=horizontal align=center spacing=10 {
+        Image src="edit.svg" width=14 color="#9b8cff"
+        Flex axis=horizontal align=center spacing=4 {
+          Text text=$text size=13 color="#a8a8b2"
+          Text text=$name size=13 bold=true
+          Text text=$more size=13 color="#a8a8b2"
+        }
+        Sized width=1 height=16 { Box color="#2e2e35" fill=true }
+        Box color="#9b8cff1f" radius=999 goto="toast-undo" {
+          Inset top=4 bottom=4 left=10 right=10 { Text text="Undo" size=12 color="#9b8cff" }
         }
       }
     }

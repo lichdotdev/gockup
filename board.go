@@ -88,7 +88,9 @@ type board struct {
 	// covered is how much of the board, in pixels from its left and top
 	// edges, the floating sidebar and top bar hide; Fit and focus leave it out.
 	covered image.Point
-	fit     bool
+	// outlined are the screens the model changed, outlined until seen.
+	outlined map[string]bool
+	fit      bool
 	// focus is a screen to center, picked in the sidebar.
 	focus string
 	// frames are where the last frame drew each screen, for hit tests.
@@ -196,6 +198,21 @@ func fitTo(box f32.Point, canvas image.Point, pxPerDp float32) (float32, f32.Poi
 }
 
 func clampZoom(z float32) float32 { return min(max(z, minZoom), maxZoom) }
+
+// changedColor outlines a frame the model changed.
+var changedColor = color.NRGBA{R: 0x3e, G: 0xcf, B: 0x8e, A: 0xff}
+
+// outlineColor is the outline of a frame, if it has one: the selected one's,
+// or the one of a frame the model changed.
+func (b *board) outlineColor(name, selected string) (color.NRGBA, bool) {
+	switch {
+	case name == selected:
+		return accent, true
+	case b.outlined[name]:
+		return changedColor, true
+	}
+	return color.NRGBA{}, false
+}
 
 // middle is the center of the board's part nothing covers, in pixels.
 func (b *board) middle() f32.Point {
@@ -479,10 +496,10 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			st.Pop()
 		}
 		rounded.Pop()
-		if sc.Name == selected {
+		if col, ok := b.outlineColor(sc.Name, selected); ok {
 			w := gtx.Dp(2)
 			outline := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
-			paint.FillShape(gtx.Ops, accent, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
+			paint.FillShape(gtx.Ops, col, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
 	}
 	switch {

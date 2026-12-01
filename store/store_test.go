@@ -431,3 +431,26 @@ func TestRedo(t *testing.T) {
 		t.Errorf("undo of the new change: %q", got)
 	}
 }
+
+func TestLastChange(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := db.LastChange("P")
+	if err != nil || first == 0 {
+		t.Fatalf("after the import: %d, %v", first, err)
+	}
+	if err := db.Place("P", "A", 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := db.LastChange("P"); last <= first {
+		t.Errorf("a change left the last change at %d, was %d", last, first)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := db.LastChange("P"); last != first {
+		t.Errorf("after an undo: %d, want %d", last, first)
+	}
+}

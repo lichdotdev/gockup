@@ -168,6 +168,16 @@ type studio struct {
 	sess    *Session
 	view    *dsl.Screen
 	project string // "" is the projects list
+	// What the model changed from outside the window: marked items keep a
+	// dot in the sidebar and outlined screens a green outline until they are
+	// selected; toast is the batch the toast at the bottom tells about.
+	marked, outlined map[string]bool
+	toast            []change
+	// toastFrom is the project's last change before the toast's batch, where
+	// its Undo stops; lastChange is the last change at the last load.
+	toastFrom, lastChange int64
+	// toastShown counts the toasts, so an old one's timer leaves a newer be.
+	toastShown int
 	// grid shows the pages as previews instead of a list.
 	grid bool
 	// opened is when the project was opened here, as far back as Ctrl+Z goes.
@@ -341,11 +351,19 @@ func (a *studio) act(action string) {
 	}
 	verb, arg, _ := strings.Cut(action, ":")
 	a.status = ""
+	if slices.Contains([]string{"home", "open", "move", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
+		// the toast's Undo goes back past the model's changes only: once the
+		// user changes something too, it would take theirs as well
+		a.toast = nil
+	}
 	var err error
 	switch verb {
 	case "home":
 		a.project = ""
+	case "toast-undo":
+		err = a.undoToast()
 	case "open":
+		a.marked, a.outlined = nil, nil
 		a.project, a.selKind, a.selName = arg, "", ""
 		a.opened = time.Now()
 		a.board = board{fit: true}
@@ -411,6 +429,7 @@ func (a *studio) act(action string) {
 		}
 		a.selKind, a.selName, a.tab = dsl.DeclKind(kind), name, dsl.DeclKind(kind)
 		a.board.focus = name
+		a.seen(a.selKind, name)
 	case "move":
 		kind, rest, _ := strings.Cut(arg, ":")
 		pos, name, _ := strings.Cut(rest, ":")
@@ -510,7 +529,7 @@ func (a *studio) watch() {
 		a.srcStatus = status
 		if err == nil && v != last {
 			last = v
-			a.refresh()
+			a.refreshFromOutside()
 			redraw = true
 		}
 		a.mu.Unlock()
@@ -519,6 +538,86 @@ func (a *studio) watch() {
 		}
 	}
 }
+
+// toastFor is how long the toast stays after the model's last change.
+const toastFor = 5 * time.Second
+
+// refreshFromOutside is refresh after another process (the model, through
+// the MCP server) wrote to the database: what it changed in the open project
+// is marked and told by the toast. a.mu must be held.
+func (a *studio) refreshFromOutside() {
+	project, old, from := a.project, a.decls, a.lastChange
+	a.refresh()
+	if project == "" || project != a.project {
+		return
+	}
+	cs := declChanges(old, a.decls)
+	if len(cs) == 0 {
+		return
+	}
+	if a.marked == nil {
+		a.marked, a.outlined = map[string]bool{}, map[string]bool{}
+	}
+	frags := map[string]bool{}
+	for _, c := range cs {
+		if c.verb == "deleted" {
+			continue
+		}
+		a.marked[c.decl.Label()] = true
+		if c.decl.Kind == dsl.ScreenDecl {
+			a.outlined[c.decl.Name] = true
+		} else {
+			frags[c.decl.Label()] = true
+		}
+	}
+	if a.file != nil {
+		for _, name := range screensUsing(a.file, frags) {
+			a.outlined[name] = true
+		}
+	}
+	if len(a.toast) == 0 {
+		a.toastFrom = from
+	}
+	a.toast = append(a.toast, cs...)
+	a.toastShown++
+	shown := a.toastShown
+	time.AfterFunc(toastFor, func() {
+		a.mu.Lock()
+		if a.toastShown == shown {
+			a.toast = nil
+			a.regen()
+		}
+		a.mu.Unlock()
+		a.invalidate()
+	})
+	a.regen()
+}
+
+// seen takes the model's marks off an item the user went to.
+func (a *studio) seen(kind dsl.DeclKind, name string) {
+	delete(a.marked, dsl.Decl{Kind: kind, Name: name}.Label())
+	if kind == dsl.ScreenDecl {
+		delete(a.outlined, name)
+	}
+}
+
+// undoToast takes back the toast's whole batch: every change since toastFrom.
+func (a *studio) undoToast() error {
+	for range historyLimitGuard {
+		last, err := a.db.LastChange(a.project)
+		if err != nil || last <= a.toastFrom {
+			return err
+		}
+		if err := a.db.Undo(a.project, a.opened); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// historyLimitGuard bounds undoToast's loop should the history misbehave;
+// the store keeps 100 changes a project.
+const historyLimitGuard = 100
 
 // refresh rereads the database and regenerates the app's UI; a.mu must be held.
 func (a *studio) refresh() {
@@ -589,6 +688,7 @@ func (a *studio) loadProject() {
 		return
 	}
 	a.decls, a.loadErr = decls, err
+	a.lastChange, _ = a.db.LastChange(a.project)
 	a.file, a.probs, a.canvas = nil, nil, nil
 	if err == nil {
 		a.assets, a.loadErr = a.db.Assets(a.project)
@@ -681,7 +781,7 @@ func (a *studio) projectScreen() string {
 	// the board runs under everything; the sidebar, the top bar's two pills,
 	// the inspector and the board's tools float over it
 	var b strings.Builder
-	b.WriteString(`screen "project" { Overlay align=se {` + "\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
+	b.WriteString(`screen "project" { Overlay align=sw {` + "\nOverlay align=se {\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
 	b.WriteString("Sidebar {\nBackLink\n")
 	fmt.Fprintf(&b, "Inset top=10 left=6 { Text text=%q size=20 bold=true }\n", a.project)
 	a.sidebarTree(&b, broken)
@@ -722,6 +822,15 @@ func (a *studio) projectScreen() string {
 		}
 		fmt.Fprintf(&b, "Inset all=10 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
 			tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
+	}
+	b.WriteString("}\n")
+	if len(a.toast) > 0 {
+		first, more := a.toast[0], ""
+		if n := len(a.toast) - 1; n > 0 {
+			more = fmt.Sprintf(" and %d more", n)
+		}
+		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q\nSpacer weight=1\n} }\n",
+			sidebarSpan, "The model "+first.verb, first.decl.Name, more)
 	}
 	b.WriteString("} }\n")
 	return b.String()
@@ -908,8 +1017,12 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		iconColor = c
 	}
 	selected := kind == a.selKind && name == a.selName
+	dot := "#00000000"
+	if a.marked[dsl.Decl{Kind: kind, Name: name}.Label()] {
+		dot = okColor
+	}
 	if !selected {
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q indent=%d open=%q\n", name, icon, iconColor, indent, "sel:"+ref)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 		return
 	}
 	// up and down move among the siblings of the group, so the position
@@ -980,16 +1093,19 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	}
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
 		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
+		a.board.outlined = a.outlined
 		zoomed := a.board.layout(gtx, a.th, a.sess, a.file.Screens, a.places, a.selName)
 		if name := a.board.clicked; name != "" {
 			a.board.clicked = ""
 			a.selKind, a.selName = dsl.ScreenDecl, name
+			a.seen(dsl.ScreenDecl, name)
 			zoomed = true
 		}
 		if name := a.board.dropped; name != "" {
 			a.board.dropped = ""
 			at := a.board.droppedAt
 			a.places[name] = [2]float32{at.X, at.Y}
+			a.toast = nil
 			if err := a.db.Place(a.project, name, at.X, at.Y); err != nil {
 				a.status = err.Error()
 			}
