@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,5 +139,82 @@ func TestVersionSeesOtherConnections(t *testing.T) {
 	}
 	if v2, _ := a.Version(); v2 == v1 {
 		t.Error("version did not change after another connection wrote")
+	}
+}
+
+func TestMigrations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "g.db")
+	// a database from before migrations: the first schema, user_version 0
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(schema + `INSERT INTO projects (name) VALUES ('Old');`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkSynced("Old", nil); err != nil {
+		t.Errorf("synced_hash missing after migrating an old database: %v", err)
+	}
+	var v int
+	db.db.QueryRow("PRAGMA user_version").Scan(&v)
+	if v != len(migrations) {
+		t.Errorf("user_version = %d, want %d", v, len(migrations))
+	}
+	// opening again applies nothing twice
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if _, err := db.db.Exec(fmt.Sprintf("PRAGMA user_version = %d", len(migrations)+1)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer than this build") {
+		t.Errorf("a newer database opened: %v", err)
+	}
+}
+
+func TestReplaceUnchanged(t *testing.T) {
+	db := open(t)
+	v1 := []dsl.Decl{screen("A")}
+	v2 := []dsl.Decl{screen("A"), screen("B")}
+	if err := db.ReplaceUnchanged("P", v1); err != nil {
+		t.Fatalf("new project: %v", err)
+	}
+	if err := db.ReplaceUnchanged("P", v2); err != nil {
+		t.Fatalf("project unchanged since the import: %v", err)
+	}
+	if err := db.Put("P", "", screen("C")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceUnchanged("P", v1); !errors.Is(err, ErrChanged) {
+		t.Errorf("work after the import was overwritten: %v", err)
+	}
+	if got := names(t, db, "P"); got != "screen:A screen:B screen:C" {
+		t.Errorf("refused import still changed the project: %s", got)
+	}
+	cur, _ := db.Decls("P")
+	if err := db.MarkSynced("P", cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceUnchanged("P", v1); err != nil {
+		t.Errorf("after an export: %v", err)
+	}
+	if err := db.Put("P", "", screen("D")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Replace("P", v2); err != nil {
+		t.Errorf("forced: %v", err)
+	}
+	if err := db.CreateProject("Empty"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReplaceUnchanged("Empty", v1); err != nil {
+		t.Errorf("an empty project has nothing to lose: %v", err)
 	}
 }

@@ -3,6 +3,8 @@
 package store
 
 import (
+	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -43,6 +45,14 @@ CREATE TABLE IF NOT EXISTS components (
 );
 `
 
+// migrations bring a database up to date, in order and each once; PRAGMA
+// user_version counts those applied. Append only: never edit a released one.
+var migrations = []string{
+	schema,
+	// the hash of the content at the last import or export, to refuse an import over later work
+	`ALTER TABLE projects ADD COLUMN synced_hash TEXT`,
+}
+
 // tables maps a declaration kind to the table holding it; it is also the
 // whitelist that keeps a kind from a client out of the SQL text.
 var tables = map[dsl.DeclKind]string{dsl.FragmentDecl: "components", dsl.ScreenDecl: "screens"}
@@ -72,11 +82,48 @@ func Open(path string) (*DB, error) {
 	}
 	// one connection, so Version always asks the connection that saw the last read
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db, migrations); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &DB{db: db}, nil
+}
+
+func migrate(db *sql.DB, migrations []string) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// IMMEDIATE takes the write lock up front, so two processes opening a new
+	// database wait for each other instead of both migrating
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	if err := applyMigrations(ctx, conn, migrations); err != nil {
+		conn.ExecContext(ctx, "ROLLBACK")
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "COMMIT")
+	return err
+}
+
+func applyMigrations(ctx context.Context, conn *sql.Conn, migrations []string) error {
+	var v int
+	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	if v > len(migrations) {
+		return fmt.Errorf("the database is at schema version %d, newer than this build's %d: update gockup", v, len(migrations))
+	}
+	for i := v; i < len(migrations); i++ {
+		if _, err := conn.ExecContext(ctx, migrations[i]); err != nil {
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+	}
+	_, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations)))
+	return err
 }
 
 func (d *DB) Close() error { return d.db.Close() }
@@ -145,9 +192,13 @@ func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decls(d.db, id)
+}
+
+func decls(q querier, id int64) ([]dsl.Decl, error) {
 	var decls []dsl.Decl
 	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl} {
-		rows, err := d.db.Query("SELECT name, source FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
+		rows, err := q.Query("SELECT name, source FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
 		if err != nil {
 			return nil, err
 		}
@@ -246,9 +297,28 @@ func (d *DB) Move(project string, kind dsl.DeclKind, name string, to int) error 
 	})
 }
 
+// ErrChanged refuses an import over a project changed since its last import or export.
+var ErrChanged = errors.New("changed since its last import or export")
+
 // Replace makes decls the whole content of the project, creating it if needed:
-// the import of a file over a project.
+// the import of a file over a project, whatever the project holds.
 func (d *DB) Replace(project string, decls []dsl.Decl) error {
+	return d.replace(project, decls, false)
+}
+
+// ReplaceUnchanged is Replace refusing with ErrChanged when the project has
+// work its last import or export did not see.
+func (d *DB) ReplaceUnchanged(project string, decls []dsl.Decl) error {
+	return d.replace(project, decls, true)
+}
+
+// MarkSynced records decls as the project's content at an export.
+func (d *DB) MarkSynced(project string, decls []dsl.Decl) error {
+	res, err := d.db.Exec("UPDATE projects SET synced_hash = ? WHERE name = ?", hash(decls), project)
+	return affected(res, err, "project "+project)
+}
+
+func (d *DB) replace(project string, next []dsl.Decl, unchangedOnly bool) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
@@ -261,14 +331,18 @@ func (d *DB) Replace(project string, decls []dsl.Decl) error {
 	if err != nil {
 		return err
 	}
-	pos := map[dsl.DeclKind]int{}
-	for kind, table := range tables {
+	if unchangedOnly {
+		if err := checkUnchanged(tx, id, project, next); err != nil {
+			return err
+		}
+	}
+	for _, table := range tables {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
 		}
-		pos[kind] = 0
 	}
-	for _, dc := range decls {
+	pos := map[dsl.DeclKind]int{}
+	for _, dc := range next {
 		table, err := table(dc.Kind)
 		if err != nil {
 			return err
@@ -282,10 +356,32 @@ func (d *DB) Replace(project string, decls []dsl.Decl) error {
 		}
 		pos[dc.Kind]++
 	}
-	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", id); err != nil {
+	if _, err := tx.Exec("UPDATE projects SET updated_at = CURRENT_TIMESTAMP, synced_hash = ? WHERE id = ?", hash(next), id); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// checkUnchanged passes an empty project, one whose content is the last
+// synced one, and one that already holds next.
+func checkUnchanged(tx *sql.Tx, id int64, project string, next []dsl.Decl) error {
+	cur, err := decls(tx, id)
+	if err != nil {
+		return err
+	}
+	var synced sql.NullString
+	if err := tx.QueryRow("SELECT synced_hash FROM projects WHERE id = ?", id).Scan(&synced); err != nil {
+		return err
+	}
+	h := hash(cur)
+	if len(cur) == 0 || h == synced.String || h == hash(next) {
+		return nil
+	}
+	return fmt.Errorf("project %q: %w", project, ErrChanged)
+}
+
+func hash(decls []dsl.Decl) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(dsl.JoinDecls(decls))))
 }
 
 // tx runs fn on the project in a transaction and marks the project updated.
@@ -310,6 +406,7 @@ func (d *DB) tx(project string, fn func(tx *sql.Tx, id int64) error) error {
 
 type querier interface {
 	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
 }
 
 func projectID(q querier, name string) (int64, error) {
