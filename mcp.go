@@ -185,7 +185,7 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 	case "initialize":
 		return map[string]any{
 			"protocolVersion": mcpProtocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "gockup", "version": "0.1.0"},
 			"instructions": "Build UI mockups with the user's real Gio design system, organized in projects of screens and fragments " +
 				"(reusable components). Call list_components first, then list_projects. Add or replace one screen or fragment per write_item, " +
@@ -195,6 +195,10 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 		return map[string]any{}, nil
 	case "tools/list":
 		return map[string]any{"tools": tools}, nil
+	case "prompts/list":
+		return map[string]any{"prompts": prompts}, nil
+	case "prompts/get":
+		return s.getPrompt(req.Params)
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`

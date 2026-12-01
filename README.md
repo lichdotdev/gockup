@@ -91,6 +91,10 @@ Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `
 (replace a snippet), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
 `render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
+The `from_app` prompt (`/mcp__gockup__from_app` in Claude Code) mocks up an app you already have: the
+model reads its UI code and rebuilds every screen as a project, with the components your binary registers,
+listing the widgets none of them draws.
+
 When the Go source of the binary changes (your adapters, or gockup itself), `preview` and `mcp` rebuild and restart themselves in place; a build error shows up in the preview banner and in tool results while the previous build keeps running. Windows only gets the warning.
 
 Rendering needs a GPU context (EGL on Linux, Metal on macOS, D3D11 on Windows).

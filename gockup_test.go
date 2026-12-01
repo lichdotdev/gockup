@@ -777,3 +777,39 @@ func TestMCPGroups(t *testing.T) {
 		t.Errorf("read_project = %q, want %q", txt, want)
 	}
 }
+
+func TestMCPFromAppPrompt(t *testing.T) {
+	r := NewRegistry()
+	r.Register("PrimaryButton", Component{Props: []Prop{{Name: "text", Type: String}}, Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{} }})
+	resps := mcpCall(t, r, testDB(t),
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"prompts/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"from_app","arguments":{"project":"Shop","path":"internal/ui"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"from_app"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"nope"}}`,
+	)
+	caps := resps[0]["result"].(map[string]any)["capabilities"].(map[string]any)
+	if _, ok := caps["prompts"]; !ok {
+		t.Error("initialize does not declare prompts")
+	}
+	listed := resps[1]["result"].(map[string]any)["prompts"].([]any)
+	if len(listed) != 1 || listed[0].(map[string]any)["name"] != "from_app" {
+		t.Fatalf("prompts = %v", listed)
+	}
+	text := func(resp map[string]any) string {
+		msgs := resp["result"].(map[string]any)["messages"].([]any)
+		return msgs[0].(map[string]any)["content"].(map[string]any)["text"].(string)
+	}
+	got := text(resps[2])
+	for _, want := range []string{`"Shop"`, "internal/ui", "PrimaryButton", "write_item", "render_screen"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("from_app text has no %q:\n%s", want, got)
+		}
+	}
+	if got := text(resps[3]); !strings.Contains(got, "named after the app") {
+		t.Errorf("from_app with no arguments:\n%s", got)
+	}
+	if resps[4]["error"].(map[string]any)["code"].(float64) != -32602 {
+		t.Error("an unknown prompt should be -32602")
+	}
+}
