@@ -148,7 +148,6 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 	return dims
 }
 
-
 // tileColors tell projects apart on the home grid, in turn.
 var tileColors = []string{"#9b8cff", "#4cc9b0", "#f5b14c", "#ff7aa8", "#5ea8ff"}
 
@@ -307,6 +306,11 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		},
 		Layout: a.layoutPopover,
 	})
+	ui.Register("Surface", Component{
+		Doc:      "its children, taking the pointer over them from what is under (the board's flashlight); their own buttons still get it",
+		Children: true,
+		Layout:   layoutSurface,
+	})
 	ui.Register("HoverBox", Component{
 		Doc:      "its children on a rounded background while the pointer is over them",
 		Children: true,
@@ -417,6 +421,23 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	}
 	off.Pop()
 	op.Defer(gtx.Ops, m.Stop())
+	return dims
+}
+
+// surfaceTag is a Surface's handler: it filters nothing, its area only stops
+// the pointer from reaching what is under it.
+type surfaceTag struct{}
+
+func layoutSurface(c *Ctx) layout.Dimensions {
+	gtx := c.Gtx
+	m := op.Record(gtx.Ops)
+	dims := stacked(c.Children())(gtx)
+	call := m.Stop()
+	// under the children, so their handlers sit above it and still get the pointer
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, State[surfaceTag](c, nil))
+	area.Pop()
+	call.Add(gtx.Ops)
 	return dims
 }
 

@@ -13,6 +13,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
@@ -352,6 +353,47 @@ screen "About" width=360 height=640 { Spacer }`)
 			if a < b && ra.Overlaps(rb) {
 				t.Errorf("%s is over %s", a, b)
 			}
+		}
+	}
+}
+
+func TestFlashlightOnlyOverTheBackground(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" width=360 height=640 { Spacer }`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("menu:screen:A")
+	var router input.Router
+	frame := func() {
+		ops := new(op.Ops)
+		a.uiSess.Layout(layout.Context{Ops: ops, Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1200, 800))}, a.view)
+		router.Frame(ops)
+	}
+	frame()
+	frame()
+	move := func(at f32.Point) bool {
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at})
+		frame()
+		return a.board.flashlight()
+	}
+	if !move(f32.Pt(320, 780)) {
+		t.Error("no flashlight over the bare board")
+	}
+	mid := a.board.middle()
+	if move(mid) {
+		t.Errorf("flashlight over the frame at %v", mid)
+	}
+	for name, at := range map[string]f32.Point{
+		"sidebar":      f32.Pt(140, 400),
+		"crumbs pill":  f32.Pt(330, 30),
+		"zoom bar":     f32.Pt(1150, 775),
+		"context menu": f32.Pt(300, 200),
+	} {
+		move(f32.Pt(320, 780))
+		if move(at) {
+			t.Errorf("flashlight over the %s at %v", name, at)
 		}
 	}
 }

@@ -414,6 +414,17 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 
 const anyModifier = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt | key.ModSuper
 
+// flashlight reports whether the dots light up around the pointer: over the
+// bare board only. Over a frame the board still has the pointer; over the
+// floating UI (the app's Surfaces) it has left the board.
+func (b *board) flashlight() bool {
+	if !b.hover {
+		return false
+	}
+	at := b.pointer.Round()
+	return !slices.ContainsFunc(b.frames, func(f boardFrame) bool { return at.In(f.rect) })
+}
+
 func (b *board) hand() bool { return b.tool == toolHand || b.space || b.ctrl }
 
 // events reads the keys and the pointer; it reports whether the zoom or the
@@ -544,7 +555,7 @@ func (b *board) layoutDots(gtx layout.Context) {
 	b.dots.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	st.Pop()
-	if !b.hover {
+	if !b.flashlight() {
 		return
 	}
 	r := float32(gtx.Dp(flashlightRange))

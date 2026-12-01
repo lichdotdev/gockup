@@ -75,7 +75,7 @@ fragment Notice text="" color="#2a2410" textColor="#f5d77a" {
 fragment Sidebar {
   Inset all=10 {
     Sized width=270 {
-      Box color="#141416" radius=16 border=1 borderColor="#26262b" fill=true {
+      Surface { Box color="#141416" radius=16 border=1 borderColor="#26262b" fill=true {
         Inset top=8 bottom=8 {
           Scroll axis=vertical {
             Inset top=6 bottom=6 left=14 right=14 {
@@ -83,18 +83,18 @@ fragment Sidebar {
             }
           }
         }
-      }
+      } }
     }
   }
 }
 
 // a pill floating over the board, for the top bar's crumbs and status
 fragment Pill top=4 bottom=4 left=16 right=16 {
-  Box color="#141416" radius=999 border=1 borderColor="#26262b" {
+  Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
     Inset top=$top bottom=$bottom left=$left right=$right {
       Flex axis=horizontal align=center { Slot }
     }
-  }
+  } }
 }
 
 fragment VLine {
@@ -189,11 +189,11 @@ fragment Cell name="" open="" border="#26262b" color="#a8a8b2" {
 // a row's actions, floating beside it
 fragment ContextMenu {
   Sized width=220 {
-    Box color="#1c1c20" radius=12 border=1 borderColor="#2e2e35" {
+    Surface { Box color="#1c1c20" radius=12 border=1 borderColor="#2e2e35" {
       Inset all=5 {
         Flex axis=vertical align=stretch { Slot }
       }
-    }
+    } }
   }
 }
 
@@ -234,7 +234,7 @@ fragment InspectorToggle color="#8a8a93" bg="#00000000" {
 
 // the board's tools: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans
 fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000000" {
-  Box color="#141416" radius=999 border=1 borderColor="#26262b" {
+  Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
     Inset all=4 {
       Flex axis=horizontal align=center spacing=4 {
         Tip text="Move" key="V" {
@@ -245,12 +245,12 @@ fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000
         }
       }
     }
-  }
+  } }
 }
 
 // zoom of the board: out, level, in, and frame every screen
 fragment ZoomBar zoom="100%" {
-  Box color="#141416" radius=999 border=1 borderColor="#26262b" {
+  Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
     Inset top=6 bottom=6 left=14 right=14 {
       Flex axis=horizontal align=center spacing=14 {
         Text text="−" size=16 color="#8a8a93" goto="zoom-out"
@@ -261,26 +261,26 @@ fragment ZoomBar zoom="100%" {
         Tip text="Tidy up" key="Ctrl+Alt+T" { Text text="Tidy" size=12 color="#8a8a93" goto="tidy" }
       }
     }
-  }
+  } }
 }
 
 // floating inspector over the canvas: problems, then the selected item's source
 fragment Panel title="" {
   Sized width=340 {
-    Box color="#141416" radius=14 border=1 borderColor="#26262b" {
+    Surface { Box color="#141416" radius=14 border=1 borderColor="#26262b" {
       Inset all=16 {
         Flex axis=vertical spacing=10 align=stretch {
           Text text=$title size=13 bold=true color="#8a8a93"
           Slot
         }
       }
-    }
+    } }
   }
 }
 
 // what the model changed from outside the window, at the bottom of the board, with Undo
 fragment ToastPill text="" name="" more="" {
-  Box color="#1c1c20" radius=999 border=1 borderColor="#2e2e35" {
+  Surface { Box color="#1c1c20" radius=999 border=1 borderColor="#2e2e35" {
     Inset top=8 bottom=8 left=14 right=8 {
       Flex axis=horizontal align=center spacing=10 {
         Image src="edit.svg" width=14 color="#9b8cff"
@@ -295,5 +295,5 @@ fragment ToastPill text="" name="" more="" {
         }
       }
     }
-  }
+  } }
 }

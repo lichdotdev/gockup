@@ -54,7 +54,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 ## Layout
 
 - **Board** under the whole window: subtle dots (`#36363e`) that light up in the accent around the
-  pointer (the flashlight). Fit, focus and the zoom buttons leave out what the sidebar and the top bar
+  pointer (the flashlight), over the bare board only: never over a frame or anything floating (the
+  sidebar, the pills, a menu, the toast, the inspector). Fit, focus and the zoom buttons leave out what the sidebar and the top bar
   cover.
 - **Sidebar**: a floating card, 270dp wide, on the left. Back link, project name, then the tabs.
 - **Top bar**: two floating pills, the crumbs (Projects / project / item) on the left beside the sidebar,
