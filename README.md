@@ -3,11 +3,13 @@
 Mockups for [Gio](https://gioui.org) apps rendered with your **real** design system components, plus an MCP server so a model can write and look at them.
 
 ```sh
-git clone https://github.com/lichdotdev/gockup ~/.local/share/gockup && go install -C ~/.local/share/gockup ./cmd/gockup
-claude mcp add gockup -- gockup mcp
+curl -fsSL https://raw.githubusercontent.com/lichdotdev/gockup/main/install.sh | sh
 ```
 
-(`go install …@latest` refuses gockup: its `go.mod` replaces `gioui.org` with the
+It needs `git` and `go`, keeps a checkout in `~/.local/share/gockup` (run it again to update), installs
+`gockup` and registers its MCP server with Claude Code; another client takes `gockup mcp` over stdio.
+
+(Not `go install …@latest`: Go refuses it for gockup, whose `go.mod` replaces `gioui.org` with the
 [lichdotdev fork](https://github.com/lichdotdev/gio).) Then ask your model for mockups drawn with your design system. It adds the design system (an adapter it
 writes, then `add_design_system`), creates the project, writes the screens and renders them to check. Run
 `gockup` to watch it work in the projects window.
