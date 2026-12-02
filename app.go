@@ -364,6 +364,13 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			return layout.Dimensions{Size: size}
 		},
 	})
+	ui.Register("Working", Component{
+		Doc:   "three dots pulsing one after the other: the model at work",
+		Props: []Prop{{Name: "color", Type: Color, Default: accent}},
+		Layout: func(c *Ctx) layout.Dimensions {
+			return layoutWorking(c.Gtx, c.Color("color"))
+		},
+	})
 	ui.Register("Tip", Component{
 		Doc:      "shows text and a shortcut in a tooltip above its child while the pointer is over it",
 		Children: true,
@@ -938,28 +945,45 @@ func (a *studio) refreshFromOutside() {
 		a.marked, a.outlined = map[string]bool{}, map[string]bool{}
 	}
 	frags := map[string]bool{}
+	var added, edited []string
 	for _, c := range cs {
 		if c.verb == "deleted" {
 			continue
 		}
 		a.marked[c.decl.Label()] = true
-		if c.decl.Kind == dsl.ScreenDecl {
-			a.outlined[c.decl.Name] = true
-		} else {
+		switch {
+		case c.decl.Kind != dsl.ScreenDecl:
 			frags[c.decl.Label()] = true
+			continue
+		case c.verb == "added":
+			added = append(added, c.decl.Name)
+		default:
+			edited = append(edited, c.decl.Name)
 		}
+		a.outlined[c.decl.Name] = true
 	}
 	if a.file != nil {
 		for _, name := range screensUsing(a.file, frags) {
 			a.outlined[name] = true
+			edited = append(edited, name)
 		}
 	}
+	a.board.modelChanged(time.Now(), added, edited)
 	if len(a.toast) == 0 {
 		a.toastFrom = from
 	}
 	a.toast = append(a.toast, cs...)
 	a.toastShown++
 	shown := a.toastShown
+	// the toast stops telling the model is at work
+	time.AfterFunc(workingFor, func() {
+		a.mu.Lock()
+		if a.toastShown == shown {
+			a.regen()
+		}
+		a.mu.Unlock()
+		a.invalidate()
+	})
 	time.AfterFunc(toastFor, func() {
 		a.mu.Lock()
 		if a.toastShown == shown {
@@ -1324,8 +1348,12 @@ func (a *studio) projectScreen() string {
 		if n := len(a.toast) - 1; n > 0 {
 			more = fmt.Sprintf(" and %d more", n)
 		}
-		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q\nSpacer weight=1\n} }\n",
-			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more)
+		icon := `Image src="edit.svg" width=14 color="#9b8cff"`
+		if time.Now().Before(a.board.workingUntil) {
+			icon = `Working color="#9b8cff"`
+		}
+		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q { %s }\nSpacer weight=1\n} }\n",
+			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, icon)
 	}
 	b.WriteString("} }\n")
 	return b.String()

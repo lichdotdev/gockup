@@ -97,7 +97,12 @@ type board struct {
 	covered image.Point
 	// outlined are the screens the model changed, outlined until seen.
 	outlined map[string]bool
-	fit      bool
+	// motion are the frames the model changed still moving; working the one
+	// it is at work on, till workingUntil.
+	motion       map[string]motion
+	working      string
+	workingUntil time.Time
+	fit          bool
 	// focus is a screen to center, picked in the sidebar.
 	focus string
 	// frames are where the last frame drew each screen, for hit tests.
@@ -729,6 +734,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			// left most frames' snapshots to render before the visible ones
 			continue
 		}
+		arriving := b.layoutArriving(gtx, sc.Name, r)
 		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
 		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
 			k := px * b.zoom / snap.key.scale
@@ -760,6 +766,8 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			edge := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
 			paint.FillShape(gtx.Ops, frameEdge, clip.Stroke{Path: edge.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
+		b.layoutMotion(gtx, sc.Name, r, radius)
+		arriving()
 	}
 	framePlaces := make(map[string]f32.Point, len(b.frames))
 	for _, f := range b.frames {

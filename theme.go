@@ -33,6 +33,7 @@ var lightColors = map[string]string{
 	"#9b8cff": "#7c6cf0", // accent, deeper for contrast on white
 	"#5ea8ff": "#2f80ed", // screens
 	"#3ecf8e": "#16a36a", // valid, changed by the model, images
+	"#c8f7e1": "#7fe0b3", // the light round the frame the model is at work on
 	"#f5b14c": "#d9890d", // warning
 	"#ff5c5c": "#e5484d", // error
 	"#2a1414": "#fde8e8", // error notice
@@ -58,7 +59,7 @@ var (
 	themed = []*color.NRGBA{
 		&appCanvasBg, &textColor, &tipBg, &tipKey, &dotColor, &dotLit, &frameTitleColor, &accent,
 		&changedColor, &highlightColor, &noteBg, &noteBorder, &noteTextColor, &noteMuted, &noteAccent,
-		&noteDelete, &todoColor, &doingColor, &decidedColor, &noteSelect,
+		&noteDelete, &todoColor, &doingColor, &decidedColor, &noteSelect, &lapColor,
 	}
 	darks = func() []color.NRGBA {
 		out := make([]color.NRGBA, len(themed))

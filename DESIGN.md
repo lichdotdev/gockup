@@ -182,3 +182,13 @@ A change from outside the window (the model through MCP) shows:
 - a green dot on the changed item's row.
 
 The outline and the dot stay until the item is selected.
+
+The changed frames move as they come (board_motion.go), so the user sees the model at work:
+
+- a new screen fades and grows in, from 94%, in 250ms;
+- an edited screen has a green band sweep down it in 600ms;
+- then the outline glows once, for 500ms, and stays as above;
+- while the model's writes keep coming (3 seconds apart at most), a light runs round the outline of the
+  frame it touched last and the toast's pencil is three pulsing dots.
+
+The model writes a screen whole, in one write: the window animates its coming, not its building.
