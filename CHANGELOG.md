@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **gockup is on the AUR**, as `gockup-bin`.
+
 ## [0.1.0] - 2026-12-02
 
 The first release.
