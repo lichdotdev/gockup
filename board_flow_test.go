@@ -7,9 +7,29 @@ import (
 	"gioui.org/f32"
 )
 
+func TestCrosses(t *testing.T) {
+	r := image.Rect(10, 10, 20, 20)
+	for _, c := range []struct {
+		a, b f32.Point
+		want bool
+	}{
+		{f32.Pt(0, 15), f32.Pt(30, 15), true},  // through
+		{f32.Pt(0, 0), f32.Pt(11, 11), true},   // into a corner
+		{f32.Pt(0, 21), f32.Pt(21, 0), true},   // across a corner, by a hair
+		{f32.Pt(0, 19), f32.Pt(9, 19), false},  // short of it
+		{f32.Pt(0, 10), f32.Pt(30, 10), false}, // along its edge
+		{f32.Pt(0, 0), f32.Pt(30, 0), false},   // past it
+	} {
+		if got := crosses(c.a, c.b, r); got != c.want {
+			t.Errorf("crosses %v–%v = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
 func TestFlowArrowsGoFromEdgeToEdge(t *testing.T) {
 	f, _, err := NewRegistry().LoadSource(`
-screen "A" { Box goto="B" { Box goto="C" { Box goto="B" { Spacer } } } }
+fragment ToC { Box goto="C" { Spacer } }
+screen "A" { Box goto="B" { Box goto="B" { ToC } } }
 screen "B" { Box goto="A" { Box goto="B" { Box goto="Nowhere" { Spacer } } } }
 screen "C" { Spacer }
 `, "flow.gockup")
@@ -24,7 +44,7 @@ screen "C" { Spacer }
 	got := flowArrows(f.Screens, rects, "C", 0)
 	want := []flowArrow{
 		{from: f32.Pt(100, 100), to: f32.Pt(200, 100)},          // A → B, once
-		{from: f32.Pt(50, 200), to: f32.Pt(50, 300), lit: true}, // A → C, the selected
+		{from: f32.Pt(50, 200), to: f32.Pt(50, 300), lit: true}, // A → C, through a component; the selected
 		{from: f32.Pt(200, 100), to: f32.Pt(100, 100)},          // B → A; not to itself
 	}
 	if len(got) != len(want) {

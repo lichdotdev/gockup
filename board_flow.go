@@ -87,18 +87,26 @@ func flowArc(r, s image.Rectangle, lit bool) flowArrow {
 	return flowArrow{from: from, to: to, c1: f32.Pt(from.X, out), c2: f32.Pt(to.X, out), arc: true, lit: lit}
 }
 
-// crosses is whether the segment from a to b goes through r.
+// crosses is whether the segment from a to b goes through r's inside, by
+// cutting the segment down to r one side at a time (Liang–Barsky).
 func crosses(a, b f32.Point, r image.Rectangle) bool {
-	// shortcut: sampled, so a line can graze a corner unseen; frames are far
-	// bigger than a step
-	const steps = 64
-	for n := range steps + 1 {
-		p := a.Add(b.Sub(a).Mul(float32(n) / steps))
-		if p.X > float32(r.Min.X) && p.X < float32(r.Max.X) && p.Y > float32(r.Min.Y) && p.Y < float32(r.Max.Y) {
-			return true
+	d := b.Sub(a)
+	lo, hi := float32(0), float32(1)
+	for _, s := range [4][2]float32{
+		{-d.X, a.X - float32(r.Min.X)}, {d.X, float32(r.Max.X) - a.X},
+		{-d.Y, a.Y - float32(r.Min.Y)}, {d.Y, float32(r.Max.Y) - a.Y},
+	} {
+		p, q := s[0], s[1]
+		switch {
+		case p == 0 && q <= 0:
+			return false
+		case p < 0:
+			lo = max(lo, q/p)
+		case p > 0:
+			hi = min(hi, q/p)
 		}
 	}
-	return false
+	return lo < hi
 }
 
 // edgeToward is where the line from c, r's middle, toward p leaves r.
