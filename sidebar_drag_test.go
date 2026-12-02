@@ -53,12 +53,14 @@ func TestDraggingARowReordersIt(t *testing.T) {
 	// find C's row: the list's targets are in its own pixels
 	var at f32.Point
 	for y := float32(0); y < 800 && at == (f32.Point{}); y += 2 {
-		p := f32.Pt(120, y)
+		p := f32.Pt(180, y) // right of the tabs
 		s.send(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: p})
 		if l.pressed == "C" {
 			at = p
 		}
 		s.send(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: p})
+		// a click on the search field opens the search over the rows
+		s.a.act("dialog-close")
 	}
 	if at == (f32.Point{}) {
 		t.Fatal("no press reached C's row")

@@ -238,6 +238,12 @@ type studio struct {
 	// settings is whether the settings page is open, over the view it was
 	// opened from
 	settings bool
+	// dialog is the one over the window: "search", "shortcuts" or none;
+	// searchQuery and searchPick the quick search's field and picked result,
+	// searchOpened counts its openings, for its field to start empty.
+	dialog                   string
+	searchQuery              string
+	searchPick, searchOpened int
 	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
 	// at sideFrom (dp from the card's left) with the width sideStart; sideLaid
 	// is the width the edge's handle was last laid out at, which the pointer's
@@ -388,6 +394,24 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Children: true,
 		Props:    []Prop{{Name: "item", Type: String}, {Name: "group", Type: String}},
 		Layout:   a.layoutDrag,
+	})
+	ui.Register("WindowKeys", Component{
+		Doc: "the keys the whole window answers: Ctrl+K, Ctrl+/ and Esc",
+		Layout: func(c *Ctx) layout.Dimensions {
+			a.windowKeys(c.Gtx)
+			return layout.Dimensions{}
+		},
+	})
+	ui.Register("Veil", Component{
+		Doc:    "the dialogs' backdrop: it dims the window and a click on it closes the dialog",
+		Props:  []Prop{{Name: "color", Type: Color, Default: textColor}},
+		Layout: a.layoutVeil,
+	})
+	ui.Register("SearchInput", Component{
+		Doc: "the quick search's field: typing filters the results, the arrows pick, Enter goes, Esc closes",
+		Layout: func(c *Ctx) layout.Dimensions {
+			return a.layoutSearchInput(c, th)
+		},
 	})
 	ui.Register("Working", Component{
 		Doc:   "three dots pulsing one after the other: the model at work",
@@ -655,7 +679,7 @@ func (a *studio) act(action string) {
 	}
 	verb, arg, _ := strings.Cut(action, ":")
 	a.status = ""
-	if slices.Contains([]string{"home", "open", "move", "drop", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
+	if slices.Contains([]string{"home", "open", "move", "drop", "dup", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
 		// the toast's Undo goes back past the model's changes only: once the
 		// user changes something too, it would take theirs as well
 		a.toast = nil
@@ -691,8 +715,18 @@ func (a *studio) act(action string) {
 		a.layer = ref
 	case "theme":
 		err = a.pickTheme(arg)
+	case "search":
+		a.dialog, a.searchQuery, a.searchPick, a.menu = "search", "", 0, ""
+		a.searchOpened++
+	case "shortcuts":
+		a.dialog, a.menu = "shortcuts", ""
+	case "dialog-close":
+		a.dialog = ""
+	case "search-go":
+		i, _ := strconv.Atoi(arg)
+		a.searchGo(i)
 	case "settings":
-		a.settings, a.menu = true, ""
+		a.settings, a.menu, a.dialog = true, "", ""
 	case "settings-close":
 		a.settings = false
 	case "folder":
@@ -804,6 +838,10 @@ func (a *studio) act(action string) {
 		err = a.db.Move(a.project, dsl.DeclKind(kind), name, to)
 	case "drop":
 		err = a.dropAction(arg)
+	case "dup":
+		kind, name, _ := strings.Cut(arg, ":")
+		err = a.duplicate(dsl.DeclKind(kind), name)
+		a.menu = ""
 	case "del":
 		if a.confirmed(action) {
 			kind, name, _ := strings.Cut(arg, ":")
@@ -1135,6 +1173,7 @@ func (a *studio) regen() {
 	case a.project != "":
 		src = a.projectScreen()
 	}
+	src = a.overPage(src)
 	src = appLibrary + "\n" + src
 	if a.light {
 		src = lightSource(src)
@@ -1321,6 +1360,7 @@ func (a *studio) projectScreen() string {
 	} else {
 		fmt.Fprintf(&b, "Inset top=10 left=6 { Text text=%q size=20 bold=true goto=\"title\" }\n", a.project)
 	}
+	b.WriteString("SearchField\n")
 	a.sidebarTree(&b, broken)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", a.sidebarSpan())
@@ -1652,6 +1692,7 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	b.WriteString("ContextMenu {\n")
 	fmt.Fprintf(b, "MenuItem text=\"Rename\" icon=\"edit.svg\" open=%q\n", "rename:"+ref)
 	if kind != assetKind {
+		fmt.Fprintf(b, "MenuItem text=\"Duplicate\" icon=\"copy.svg\" key=\"Ctrl+D\" open=%q\n", "dup:"+ref)
 		current := items[index(name)].Group
 		for _, g := range groups {
 			if g != current {
@@ -1694,7 +1735,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		ev, ok := gtx.Event(
 			key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
-			key.Filter{Name: key.NameEscape},
+			key.Filter{Name: "D", Required: key.ModShortcut},
 		)
 		if !ok {
 			break
@@ -1704,12 +1745,9 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
-		case e.Name == key.NameEscape && a.board.cancelNote():
-		case e.Name == key.NameEscape && a.renaming != "":
-			a.act("rename-cancel")
-		case e.Name == key.NameEscape:
-			if a.menu != "" {
-				a.act("menu-close")
+		case e.Name == "D":
+			if a.selKind == dsl.ScreenDecl || a.selKind == dsl.FragmentDecl {
+				a.act("dup:" + string(a.selKind) + ":" + a.selName)
 			}
 		case e.Modifiers.Contain(key.ModShift):
 			a.act("redo")

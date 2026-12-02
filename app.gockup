@@ -270,12 +270,13 @@ fragment ContextMenu {
 }
 
 // one action of a context menu, filled while the pointer is over it
-fragment MenuItem text="" icon="folder.svg" color="#c9c9d1" open="" {
+fragment MenuItem text="" icon="folder.svg" color="#c9c9d1" open="" key="" {
   HoverBox color="#26262b" radius=6 goto=$open {
     Inset top=7 bottom=7 left=10 right=12 {
       Flex axis=horizontal align=center spacing=10 {
         Image src=$icon width=14 color=$color
         Text text=$text size=13 color=$color lines=1 weight=1
+        Text text=$key size=12 color="#5c5c66"
       }
     }
   }
@@ -430,4 +431,104 @@ fragment ToastPill text="" name="" more="" {
       }
     }
   } }
+}
+
+// the sidebar's way into the quick search, under the project's name: a field look, the shortcut
+fragment SearchField {
+  Inset top=12 {
+    Box color="#0f0f12" radius=8 border=1 borderColor="#26262b" goto="search" {
+      Inset top=7 bottom=7 left=10 right=8 {
+        Flex axis=horizontal align=center spacing=8 {
+          Image src="search.svg" width=13 color="#6e6e78"
+          Text text="Search" size=13 color="#6e6e78" weight=1
+          Keycap text="Ctrl K"
+        }
+      }
+    }
+  }
+}
+
+// a key as written on the keyboard
+fragment Keycap text="" {
+  Box color="#26262b" radius=5 { Inset top=2 bottom=2 left=6 right=6 { Text text=$text size=11 color="#a8a8b2" } }
+}
+
+// the quick search, Ctrl+K: the field over its results (the Slot), by kind
+fragment SearchPalette {
+  Sized width=560 {
+    Box color="#1c1c20" radius=14 border=1 borderColor="#2e2e35" {
+      Flex axis=vertical align=stretch {
+        Inset top=14 bottom=14 left=16 right=16 {
+          Flex axis=horizontal align=center spacing=10 {
+            Image src="search.svg" width=16 color="#8a8a93"
+            SearchInput weight=1
+            Keycap text="Esc"
+          }
+        }
+        HLine
+        Inset all=6 { Flex axis=vertical align=stretch { Slot } }
+      }
+    }
+  }
+}
+
+// a kind's heading among the quick search's results
+fragment SearchSection text="" {
+  Inset top=8 bottom=4 left=10 { Text text=$text size=11 bold=true color="#6e6e78" }
+}
+
+// a result of the quick search: kind icon, the name with the typed part bright, where it lives
+fragment SearchRow icon="screen.svg" iconColor="#5ea8ff" pre="" match="" post="" where="" bg="#00000000" key="" open="" {
+  HoverBox color="#26262b" radius=8 goto=$open {
+    Box color=$bg radius=8 {
+      Inset top=8 bottom=8 left=10 right=12 {
+        Flex axis=horizontal align=center spacing=10 {
+          Image src=$icon width=14 color=$iconColor
+          Flex axis=horizontal align=center weight=1 {
+            Text text=$pre size=13 color="#a8a8b2" lines=1
+            Text text=$match size=13 bold=true lines=1
+            Text text=$post size=13 color="#a8a8b2" lines=1
+          }
+          Text text=$where size=12 color="#6e6e78" lines=1
+          Text text=$key size=12 color="#6e6e78"
+        }
+      }
+    }
+  }
+}
+
+// the shortcuts dialog, Ctrl+/: its title over the groups (the Slot) in columns
+fragment ShortcutsBox {
+  Sized width=640 {
+    Box color="#1c1c20" radius=14 border=1 borderColor="#2e2e35" {
+      Flex axis=vertical align=stretch {
+        Inset top=14 bottom=14 left=20 right=16 {
+          Flex axis=horizontal align=center {
+            Text text="Keyboard shortcuts" size=16 bold=true weight=1
+            Keycap text="Esc"
+          }
+        }
+        HLine
+        Inset top=16 bottom=20 left=20 right=20 { Flex axis=horizontal spacing=32 { Slot } }
+      }
+    }
+  }
+}
+
+// a group of the shortcuts list under its heading
+fragment ShortcutGroup title="" {
+  Flex axis=vertical align=stretch {
+    Inset bottom=4 { Text text=$title size=11 bold=true color="#6e6e78" }
+    Slot
+  }
+}
+
+// one shortcut of the list: what it does, its keys right
+fragment ShortcutRow text="" {
+  Inset top=6 bottom=6 {
+    Flex axis=horizontal align=center spacing=6 {
+      Text text=$text size=13 color="#c9c9d1" weight=1
+      Slot
+    }
+  }
 }

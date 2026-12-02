@@ -17,30 +17,31 @@ import (
 // and the Go code write it, and the one that takes its role in the light.
 // An alpha written after a color (#9b8cff26) stays.
 var lightColors = map[string]string{
-	"#0f0f12": "#f4f4f6", // board ground
-	"#0b0b0d": "#f7f7f9", // projects page ground
-	"#141416": "#ffffff", // floating surface: cards, pills, panels
-	"#1c1c20": "#ffffff", // toast, menus and notes
-	"#26262b": "#e4e4e9", // borders and rules
-	"#2e2e35": "#dcdce3", // toast and menu borders
-	"#36363e": "#d4d4dc", // board dots
-	"#ececf0": "#18181b", // text
-	"#c9c9d1": "#3f3f46",
-	"#a8a8b2": "#52525b", // secondary text
-	"#8a8a93": "#71717a",
-	"#6e6e78": "#8a8a93", // muted text
-	"#5c5c66": "#a1a1aa",
-	"#9b8cff": "#7c6cf0", // accent, deeper for contrast on white
-	"#5ea8ff": "#2f80ed", // screens
-	"#3ecf8e": "#16a36a", // valid, changed by the model, images
-	"#c8f7e1": "#7fe0b3", // the light round the frame the model is at work on
-	"#f5b14c": "#d9890d", // warning
-	"#ff5c5c": "#e5484d", // error
-	"#2a1414": "#fde8e8", // error notice
-	"#2a2410": "#fdf3dc", // warning notice
-	"#f5d77a": "#8a6100",
-	"#4cc9b0": "#0f9d84",
-	"#ff7aa8": "#d6336c",
+	"#00000066": "#18181b26", // the dialogs' veil
+	"#0f0f12":   "#f4f4f6",   // board ground
+	"#0b0b0d":   "#f7f7f9",   // projects page ground
+	"#141416":   "#ffffff",   // floating surface: cards, pills, panels
+	"#1c1c20":   "#ffffff",   // toast, menus and notes
+	"#26262b":   "#e4e4e9",   // borders and rules
+	"#2e2e35":   "#dcdce3",   // toast and menu borders
+	"#36363e":   "#d4d4dc",   // board dots
+	"#ececf0":   "#18181b",   // text
+	"#c9c9d1":   "#3f3f46",
+	"#a8a8b2":   "#52525b", // secondary text
+	"#8a8a93":   "#71717a",
+	"#6e6e78":   "#8a8a93", // muted text
+	"#5c5c66":   "#a1a1aa",
+	"#9b8cff":   "#7c6cf0", // accent, deeper for contrast on white
+	"#5ea8ff":   "#2f80ed", // screens
+	"#3ecf8e":   "#16a36a", // valid, changed by the model, images
+	"#c8f7e1":   "#7fe0b3", // the light round the frame the model is at work on
+	"#f5b14c":   "#d9890d", // warning
+	"#ff5c5c":   "#e5484d", // error
+	"#2a1414":   "#fde8e8", // error notice
+	"#2a2410":   "#fdf3dc", // warning notice
+	"#f5d77a":   "#8a6100",
+	"#4cc9b0":   "#0f9d84",
+	"#ff7aa8":   "#d6336c",
 }
 
 var lightReplacer = func() *strings.Replacer {

@@ -28,8 +28,10 @@ file is the trap alone.
   tag does nothing.
 - **Events queued between two frames are in the last frame's places**: a handle that moves with what it
   drags (the sidebar's edge) measures from where it was laid out (`sideLaid`), or it overshoots and flickers.
-- **Esc is read in the board's layout** (`layoutCanvas`): a page without the board, such as the settings,
-  never sees it.
+- **A goto passes its click on** to what is under it, so nested gotos all fire. Something that must take a
+  click alone, as a dialog's veil, is a builtin with an area of its own (`Veil`), never a `Box goto`.
+- **The window's keys are read on every page** by the `WindowKeys` builtin `overPage` adds; a key for the
+  whole window goes in `windowKeys` and in the `shortcuts` table, which Ctrl+/ shows.
 
 ## Theme
 

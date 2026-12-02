@@ -672,3 +672,30 @@ func TestMoveIntoIsOneChange(t *testing.T) {
 		t.Errorf("after undo: %q", got)
 	}
 }
+
+func TestDuplicate(t *testing.T) {
+	db := open(t)
+	a := screen("A")
+	a.Group = "G"
+	if err := db.Replace("P", []dsl.Decl{a, screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Duplicate("P", "A", screen("A copy"), &[2]float32{400, 0}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A(G) A copy(G) B @400,0" {
+		t.Errorf("after Duplicate: %q", got)
+	}
+	if err := db.Duplicate("P", "A", screen("A copy"), nil); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("a second copy of the same name: %v", err)
+	}
+	if err := db.Duplicate("P", "nope", screen("X"), nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a copy of nothing: %v", err)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A(G) B" {
+		t.Errorf("after undo: %q", got)
+	}
+}

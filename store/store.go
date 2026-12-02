@@ -321,6 +321,46 @@ func (d *DB) Put(project, replaces string, dc dsl.Decl) error {
 	})
 }
 
+// Duplicate stores dc, a copy of the item named of, right after it and in its
+// group, the screen copy at place if not nil: one change for Undo.
+func (d *DB) Duplicate(project, of string, dc dsl.Decl, place *[2]float32) error {
+	table, err := table(dc.Kind)
+	if err != nil {
+		return err
+	}
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		var pos int
+		var grp string
+		err := tx.QueryRow("SELECT position, grp FROM "+table+" WHERE project_id = ? AND name = ?", id, of).Scan(&pos, &grp)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%s %s: %w", dc.Kind, of, ErrNotFound)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO `+table+` (project_id, name, position, source, grp)
+			VALUES (?1, ?2, (SELECT coalesce(max(position), -1) + 1 FROM `+table+` WHERE project_id = ?1), ?3, ?4)`,
+			id, dc.Name, dc.Text, grp)
+		if isUnique(err) {
+			return fmt.Errorf("%s already exists", dc.Label())
+		}
+		if err != nil {
+			return err
+		}
+		var before int
+		if err := tx.QueryRow("SELECT count(*) FROM "+table+" WHERE project_id = ? AND position < ?", id, pos).Scan(&before); err != nil {
+			return err
+		}
+		if err := move(tx, table, id, dc.Kind, dc.Name, before+1); err != nil {
+			return err
+		}
+		if place != nil {
+			_, err = tx.Exec("UPDATE screens SET x = ?, y = ? WHERE project_id = ? AND name = ?", place[0], place[1], id, dc.Name)
+		}
+		return err
+	})
+}
+
 // SetGroup puts an item in a group; "" takes it out of any.
 func (d *DB) SetGroup(project string, kind dsl.DeclKind, name, group string) error {
 	table, err := table(kind)

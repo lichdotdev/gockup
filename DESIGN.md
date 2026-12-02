@@ -103,12 +103,14 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   2dp lavender line shows where it drops, before or after the row under the pointer; dropped on a group's
   head it goes first in that group, dropped among another group's rows it moves to that group. One change
   for Undo.
-- A row's actions (move to a group, new group, delete) are a context menu: from the row's more button or a
+- A row's actions (rename, duplicate, move to a group, new group, delete) are a context menu: from the row's more button or a
   right click, floating 8dp past the sidebar's edge, level with the row, over the board. Esc or a click
   outside closes it, and that click still does what it was on (a right click on another row opens that
   row's menu). Delete asks for a second click with the menu still open. A right click never follows a
   goto and only opens the menu: the selection, the board and the page stay as they are; the row it was
   on gets a quiet fill while its menu is open.
+- Duplicate (or Ctrl+D on the selected item) adds "Name copy" (a component "NameCopy") right under the
+  original, in its group; a placed screen's copy goes right of it on the board, and the copy is selected.
 - Renaming happens in the row itself: from the menu's Rename or a double click on the name, the row turns
   into a field of its size with the name selected. Enter keeps the new name, Esc or a click elsewhere
   drops it. A screen's gotos, a fragment's calls and an image's srcs follow the new name, in one change
@@ -120,6 +122,20 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   none of its own); a click on a layer gives it a faint lavender fill and outlines it
   in lavender, 2dp, where it is drawn on its frame; a second click lets it go.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
+- Under the project's name, a search field with its `Ctrl K` keycap opens the quick search.
+
+## Dialogs
+
+A dialog opens over the whole window, behind a veil (black at 40% in the dark, `#18181b` at 15% in the
+light); a click on the veil or Esc closes it and does nothing else.
+
+- **Quick search** (Ctrl+K or the sidebar's field): a 560dp box near the top, the field over the results
+  in sections, Screens, Components, Notes, 6 each at most. The typed part of a name is bold; names starting
+  with it come first; with nothing typed it lists the screens. The arrows move the lavender pick, Enter or
+  a click goes to it: a screen or a component is selected and centered, a note goes to its screen.
+- **Shortcuts** (Ctrl+/): every key of the window, by what it acts on, in two columns, each key a keycap.
+- Esc closes what is open, innermost first: a dialog, the note being written, a rename, a menu, the
+  settings.
 
 ## Board
 
