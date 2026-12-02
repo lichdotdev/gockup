@@ -170,6 +170,10 @@ func gockupSource() (dir, version string, err error) {
 	if sourceDir != "" {
 		return sourceDir, "", nil
 	}
+	// a build from a checkout without -trimpath: that checkout, as it is now
+	if _, file, _, ok := runtime.Caller(0); ok && filepath.IsAbs(file) && isFile(filepath.Join(filepath.Dir(file), "go.mod")) {
+		return filepath.Dir(file), "", nil
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		m := &bi.Main
 		if m.Path != modulePath {
@@ -189,10 +193,7 @@ func gockupSource() (dir, version string, err error) {
 			return "", m.Version, nil
 		}
 	}
-	if _, file, _, ok := runtime.Caller(0); ok && filepath.IsAbs(file) {
-		return filepath.Dir(file), "", nil
-	}
-	return "", "", errors.New("cannot tell which gockup this is: install it with go install " + modulePath + "/cmd/gockup@latest")
+	return "", "", errors.New("cannot tell which gockup this is: install it from a checkout, go install ./cmd/gockup")
 }
 
 // buildMu keeps a build from the tool and one from the watch apart.

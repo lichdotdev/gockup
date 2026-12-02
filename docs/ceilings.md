@@ -62,6 +62,10 @@ file is the trap alone.
 
 ## Design systems
 
+- **gockup installs from a checkout, not with `go install …@version`**: its `go.mod` replaces `gioui.org`
+  with the lichdotdev fork, and Go refuses `@version` installs of a module with replaces. The checkout stays:
+  a build of the installed design systems compiles gockup from it.
+
 - **Every installed design system compiles into one build, on one `go.mod`**: they share a version of every
   module, Gio included. A design system's `replace` wins over gockup's (its fork of Gio, say); two design
   systems replacing the same module differently cannot be installed together, and `add_design_system` says so.
