@@ -17,8 +17,8 @@ func TestThemePickedInTheSettings(t *testing.T) {
 	a := newStudio(NewRegistry(), db, func() {})
 	a.loadTheme(false)
 	a.act("open:P")
-	if !strings.Contains(a.projectScreen(), "SettingsButton") {
-		t.Fatal("no way to the settings from a project")
+	if !strings.Contains(a.projectScreen(), "ProjectSidebar") || !strings.Contains(appLibrary, `open="settings"`) {
+		t.Fatal("no way to the settings from a project's sidebar")
 	}
 	a.act("settings")
 	if !a.settings || !strings.Contains(a.settingsScreen(), `ThemeSegment name="System" bg="#26262b"`) {

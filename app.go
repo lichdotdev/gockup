@@ -1236,7 +1236,7 @@ func (a *studio) projectScreen() string {
 	// the inspector and the board's tools float over it
 	var b strings.Builder
 	b.WriteString(`screen "project" { Overlay align=sw {` + "\nOverlay align=se {\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
-	fmt.Fprintf(&b, "Sidebar width=%d {\nBackLink\n", a.sideWidth)
+	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nBackLink\n", a.sideWidth)
 	if ref := "project:" + a.project; a.renaming == ref {
 		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
 	} else {
@@ -1265,7 +1265,6 @@ func (a *studio) projectScreen() string {
 	default:
 		fmt.Fprintf(&b, "StatusPill text=\"Valid\" color=%q tint=%q\n", okColor, okColor+"1f")
 	}
-	b.WriteString("SettingsButton\n")
 	if a.inspector {
 		b.WriteString("InspectorToggle color=\"#9b8cff\" bg=\"#9b8cff26\"\n")
 	} else {

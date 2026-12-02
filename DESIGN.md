@@ -75,7 +75,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 ## Settings
 
-- The gear beside the status (and beside New project on the projects page) opens the settings over the
+- Settings is a row at the foot of a project's sidebar, under a rule, there whatever the list's length (the
+  rows scroll above it); on the projects page, a gear beside New project. Either opens the settings over the
   view it was opened from; the arrow before the title goes back to it.
 - Laid out as a project: the sections are rows in the floating sidebar, under "← Settings"; the open one
   fills the rest of the window as a card titled level with the sidebar's title. The ground is the plain
