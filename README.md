@@ -2,6 +2,15 @@
 
 Mockups for [Gio](https://gioui.org) apps rendered with your **real** design system components, plus an MCP server so a model can write and look at them.
 
+```sh
+go install github.com/lichdotdev/gockup/cmd/gockup@latest
+claude mcp add gockup -- gockup mcp
+```
+
+Then ask your model for mockups drawn with your design system. It adds the design system (an adapter it
+writes, then `add_design_system`), creates the project, writes the screens and renders them to check. Run
+`gockup` to watch it work in the projects window.
+
 ```
 screen "Login" width=360 height=640 {
   Inset all=24 {
@@ -33,15 +42,16 @@ leaves context on the board for whoever reads the project next, the model includ
 
 ## Projects
 
-A project holds screens and fragments (its reusable components), kept in a local SQLite database, one per
-design system binary (`-db` picks another file). Running the binary with no command opens the projects
+A project holds screens and fragments (its reusable components) and draws with one design system, the one
+it was created with. Every project is kept in one local SQLite database, `gockup.db` in the user config
+directory (`-db` picks another file). Running `gockup` with no command opens the projects
 window: the project list, then a project's screens and components beside a live canvas that follows every
 write the MCP server makes. Its own UI is a gockup screen too ([app.gockup](app.gockup)).
 
 ```sh
-go run ./cmd/gockup-material                                  # projects window
-go run ./cmd/gockup-material import examples/login.gockup     # a file into a project (replaces its content)
-go run ./cmd/gockup-material export login -o login.gockup     # a project back as one file, to version it
+gockup                                  # projects window
+gockup import examples/login.gockup     # a file into a project (replaces its content)
+gockup export login -o login.gockup     # a project back as one file, to version it
 ```
 
 Assets (icons and images) belong to a project: `asset add <project> logo.svg` or the MCP's `add_asset`.
@@ -55,19 +65,21 @@ migrates itself on open (`PRAGMA user_version`); a build older than the database
 ## Try it
 
 ```sh
-go run ./cmd/gockup-material preview examples/login.gockup   # live window, reloads on save
-go run ./cmd/gockup-material render examples/login.gockup -o /tmp
-go run ./cmd/gockup-material overview examples/login.gockup         # every screen on one PNG
-go run ./cmd/gockup-material components                     # syntax + catalog
+go run ./cmd/gockup preview examples/login.gockup   # live window, reloads on save
+go run ./cmd/gockup render examples/login.gockup -o /tmp
+go run ./cmd/gockup overview examples/login.gockup  # every screen on one PNG
+go run ./cmd/gockup components                      # syntax + catalog
 ```
 
 ## Use your design system
 
-Go can't load packages at runtime, so gockup is a library: you build a small binary that registers your components.
+gockup comes with Gio's `widget/material`. Your design system joins it through an adapter: a Go package
+exporting `Register`, which registers each of your widgets as a component.
 
 ```go
-func main() {
-	r := gockup.NewRegistry() // the layout primitives are built in
+package gockupds
+
+func Register(r *gockup.Registry) { // the layout primitives are built in
 	r.Register("PrimaryButton", gockup.Component{
 		Props: []gockup.Prop{{Name: "text", Type: gockup.String}},
 		Layout: func(c *gockup.Ctx) layout.Dimensions {
@@ -75,11 +87,18 @@ func main() {
 			return ds.PrimaryButton(theme, clk, c.String("text")).Layout(c.Gtx)
 		},
 	})
-	gockup.Main(r)
 }
 ```
 
-`material/material.go` is a complete example adapting Gio's `widget/material`.
+The model writes it for you: `list_design_systems` gives it the steps, and `add_design_system` installs the
+adapter by its directory or module path. Go can't load packages at runtime, so gockup compiles itself with
+every installed design system into `gockup/build` in the user cache directory, then restarts into that
+build. Each later `gockup` starts that build, rebuilding it first when an adapter, or what it replaces with a
+local path, has changed. A compile error comes back to the model to fix. Building needs the `go` command.
+
+`material/material.go` is a complete adapter. Projects pick theirs with `create_project`'s `design_system`;
+`-ds name` picks one for `preview`, `render`, `overview`, `check` and `components` on a file, and `import`
+takes the first that draws the file unless `-ds` names one.
 
 ## MCP
 
@@ -90,18 +109,20 @@ The projects window serves MCP over HTTP while it is open, on the database it sh
 claude mcp add --transport http gockup http://127.0.0.1:7531/mcp
 ```
 
-With no window, the `mcp` command serves it on stdio: `claude mcp add gockup -- /path/to/your-gockup-binary mcp`.
+The `mcp` command serves it on stdio, window or not: `claude mcp add gockup -- gockup mcp`.
 
-Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
+Tools: `list_design_systems`, `add_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment or note; the whole project is validated, nothing invalid is written), `edit_item`
 (replace a snippet), `rename_item` (the gotos, calls and notes pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
 `render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
 The `from_app` prompt (`/mcp__gockup__from_app` in Claude Code) mocks up an app you already have: the
-model reads its UI code and rebuilds every screen as a project, with the components your binary registers,
+model reads its UI code and rebuilds every screen as a project, with your design system's components,
 listing the widgets none of them draws.
 
-When the Go source of the binary changes (your adapters, or gockup itself), `preview` and `mcp` rebuild and restart themselves in place; a build error shows up in the preview banner and in tool results while the previous build keeps running. Windows only gets the warning.
+When an installed adapter changes, the window, `preview` and `mcp` rebuild and restart themselves in place,
+as `go run ./cmd/gockup` does when gockup's own source changes; a build error shows up in the window's
+status and in tool results while the previous build keeps running. Windows only gets the warning.
 
 Rendering needs a GPU context (EGL on Linux, Metal on macOS, D3D11 on Windows).

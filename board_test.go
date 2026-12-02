@@ -64,7 +64,7 @@ func TestAppInspectorAndZoom(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	frame := func() {
 		a.uiSess.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1280, 800))}, a.view)
@@ -364,7 +364,7 @@ func TestFlashlightOnlyOverTheBackground(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" width=360 height=640 { Spacer }`}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("menu:screen:A")
 	var router input.Router

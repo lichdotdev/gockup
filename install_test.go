@@ -1,0 +1,185 @@
+package gockup
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseGoMod(t *testing.T) {
+	m := parseGoMod(`module example.com/ds // the adapter
+go 1.27.0
+replace example.com/one => ../one
+replace (
+	gioui.org => github.com/lichdotdev/gio v0.0.0-1
+	example.com/two v1.0.0 => ./two
+)
+`, "/src/ds")
+	want := map[string]string{
+		"example.com/one":        "/src/one",
+		"gioui.org":              "github.com/lichdotdev/gio v0.0.0-1",
+		"example.com/two v1.0.0": "/src/ds/two",
+	}
+	if m.module != "example.com/ds" || m.goVersion != "1.27.0" || len(m.replaces) != len(want) {
+		t.Fatalf("parsed %+v", m)
+	}
+	for k, v := range want {
+		if m.replaces[k] != v {
+			t.Errorf("replace %s => %q, want %q", k, m.replaces[k], v)
+		}
+	}
+}
+
+func writeModule(t *testing.T, dir, goMod string, files map[string]string) {
+	t.Helper()
+	files["go.mod"] = goMod
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBuildGoMod(t *testing.T) {
+	root := t.TempDir()
+	writeModule(t, filepath.Join(root, "one"), "module example.com/one\n\nreplace (\n\tgioui.org => example.com/fork v1\n\t"+modulePath+" => ../gockup\n)\n", map[string]string{})
+	writeModule(t, filepath.Join(root, "two"), "module example.com/two\n\nreplace gioui.org => example.com/fork v2\n", map[string]string{})
+	b := &dsBuild{adapters: []adapter{
+		{installed: installed{Name: "one"}, module: "example.com/one", root: filepath.Join(root, "one")},
+	}}
+	writeModule(t, filepath.Join(root, "gockup"), "module "+modulePath+"\n\ngo 1.27.0\n\nreplace gioui.org => example.com/fork v0\n", map[string]string{})
+	b.gockup.dir = filepath.Join(root, "gockup")
+	got, err := b.goMod()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"go 1.27.0",
+		modulePath + " v0.0.0",
+		"example.com/one v0.0.0",
+		"gioui.org => example.com/fork v1", // the design system's fork wins over gockup's
+		modulePath + " => " + b.gockup.dir, // not the adapter's ../gockup
+		"example.com/one => " + filepath.Join(root, "one"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("go.mod lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "fork v0") {
+		t.Errorf("go.mod keeps gockup's replace of gioui.org beside the design system's:\n%s", got)
+	}
+	b.adapters = append(b.adapters, adapter{installed: installed{Name: "two"}, module: "example.com/two", root: filepath.Join(root, "two")})
+	if _, err := b.goMod(); err == nil || !strings.Contains(err.Error(), "replace gioui.org differently") {
+		t.Errorf("two design systems on different forks = %v, want a conflict", err)
+	}
+	main := b.mainGo()
+	if !strings.Contains(main, `gockup.Main(material.System(), gockup.System{Name: "one", Register: ds0.Register}`) {
+		t.Errorf("main.go:\n%s", main)
+	}
+}
+
+func TestDefaultName(t *testing.T) {
+	if got := defaultName("github.com/lichdotdev/gockup-lich"); got != "lich" {
+		t.Errorf("defaultName = %q, want lich", got)
+	}
+}
+
+// TestInstall builds gockup with a design system for real and asks the
+// build for its components, as the window does after add_design_system.
+func TestInstall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles gockup")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	self, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := filepath.Join(t.TempDir(), "gockup-tiny")
+	writeModule(t, ds, "module example.com/gockup-tiny\n\ngo 1.27.0\n\nrequire "+modulePath+" v0.0.0\n\nreplace "+modulePath+" => "+self+"\n", map[string]string{
+		"tiny.go": `package tiny
+
+import (
+	"gioui.org/layout"
+
+	"github.com/lichdotdev/gockup"
+)
+
+func Register(r *gockup.Registry) {
+	r.Register("TinyBadge", gockup.Component{Doc: "a tiny badge", Layout: func(*gockup.Ctx) layout.Dimensions { return layout.Dimensions{} }})
+}
+`,
+	})
+	if _, err := install("", filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("installing a missing directory succeeded")
+	}
+	name, err := install("", ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "tiny" {
+		t.Errorf("name = %q, want tiny", name)
+	}
+	list, err := readInstalled()
+	if err != nil || len(list) != 1 || list[0].Source != ds {
+		t.Fatalf("installed = %+v, %v", list, err)
+	}
+	b, err := newDSBuild(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.current() {
+		t.Error("the build is not current right after install")
+	}
+	out, err := exec.Command(b.bin(), "components", "-ds", "tiny").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "TinyBadge") {
+		t.Errorf("components -ds tiny = %v:\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(ds, "tiny.go"), []byte("package tiny\n\nfunc Register() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b.current() {
+		t.Error("the build is still current after the adapter changed")
+	}
+	if _, err := install("tiny", ds); err == nil || !strings.Contains(err.Error(), "go build failed") {
+		t.Errorf("installing a broken adapter = %v, want the compile error", err)
+	}
+	if !isFile(b.bin()) {
+		t.Error("a failed build removed the last good one")
+	}
+}
+
+// TestBuildGoModOnAVersion: an adapter written against a local gockup
+// (require v0.0.0) still builds when gockup comes as a published version.
+func TestBuildGoModOnAVersion(t *testing.T) {
+	root := t.TempDir()
+	writeModule(t, root, "module example.com/one\n\nrequire "+modulePath+" v0.0.0\n\nreplace "+modulePath+" => ../gockup\n", map[string]string{})
+	b := &dsBuild{adapters: []adapter{{installed: installed{Name: "one"}, module: "example.com/one", root: root}}}
+	b.gockup.version = "v1.2.3"
+	got, err := b.goMod()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, modulePath+" => "+modulePath+" v1.2.3") {
+		t.Errorf("go.mod does not pin every require of gockup to v1.2.3:\n%s", got)
+	}
+}
+
+func TestSourceDirWinsOverTheStampedVersion(t *testing.T) {
+	old := sourceDir
+	sourceDir = "/src/gockup"
+	t.Cleanup(func() { sourceDir = old })
+	if dir, version, err := gockupSource(); dir != "/src/gockup" || version != "" || err != nil {
+		t.Errorf("gockupSource = %q, %q, %v; want the checkout -ldflags named", dir, version, err)
+	}
+}

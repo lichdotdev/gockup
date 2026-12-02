@@ -43,10 +43,10 @@ func names(t *testing.T, db *DB, project string) string {
 
 func TestItems(t *testing.T) {
 	db := open(t)
-	if err := db.CreateProject("P"); err != nil {
+	if err := db.CreateProject("P", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.CreateProject("P"); err == nil {
+	if err := db.CreateProject("P", ""); err == nil {
 		t.Error("duplicate project created")
 	}
 	card := dsl.Decl{Kind: dsl.FragmentDecl, Name: "Card", Text: "fragment Card { Box }"}
@@ -137,7 +137,7 @@ func TestVersionSeesOtherConnections(t *testing.T) {
 	}
 	defer b.Close()
 	v1, _ := a.Version()
-	if err := b.CreateProject("P"); err != nil {
+	if err := b.CreateProject("P", ""); err != nil {
 		t.Fatal(err)
 	}
 	if v2, _ := a.Version(); v2 == v1 {
@@ -214,7 +214,7 @@ func TestReplaceUnchanged(t *testing.T) {
 	if err := db.Replace("P", v2, nil); err != nil {
 		t.Errorf("forced: %v", err)
 	}
-	if err := db.CreateProject("Empty"); err != nil {
+	if err := db.CreateProject("Empty", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.ReplaceUnchanged("Empty", v1, nil); err != nil {
@@ -224,7 +224,7 @@ func TestReplaceUnchanged(t *testing.T) {
 
 func TestAssets(t *testing.T) {
 	db := open(t)
-	if err := db.CreateProject("P"); err != nil {
+	if err := db.CreateProject("P", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"../x.svg", "a/b.png", ".hidden.svg", "x.gif", ""} {
@@ -697,5 +697,28 @@ func TestDuplicate(t *testing.T) {
 	}
 	if got := describe(t, db); got != "A(G) B" {
 		t.Errorf("after undo: %q", got)
+	}
+}
+
+func TestDesignSystem(t *testing.T) {
+	db := open(t)
+	if err := db.CreateProject("P", "lich"); err != nil {
+		t.Fatal(err)
+	}
+	if ds, err := db.DesignSystem("P"); err != nil || ds != "lich" {
+		t.Errorf("DesignSystem = %q, %v; want lich", ds, err)
+	}
+	if err := db.SetDesignSystem("P", "material"); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := db.Projects()
+	if err != nil || len(ps) != 1 || ps[0].DesignSystem != "material" {
+		t.Errorf("Projects = %+v, %v; want P on material", ps, err)
+	}
+	if _, err := db.DesignSystem("Gone"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DesignSystem of a missing project = %v, want ErrNotFound", err)
+	}
+	if err := db.SetDesignSystem("Gone", "x"); err == nil {
+		t.Error("SetDesignSystem on a missing project succeeded")
 	}
 }

@@ -13,3 +13,6 @@ const canRestart = true
 func execSelf(bin string, env []string) error {
 	return syscall.Exec(bin, os.Args, env)
 }
+
+// handOver replaces the process with bin, run with the same arguments.
+func handOver(bin string) error { return execSelf(bin, os.Environ()) }

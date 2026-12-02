@@ -60,9 +60,27 @@ file is the trap alone.
   portal the status shows the D-Bus error and nothing is written. The file picked to import must be a file
   on disk: its assets are read from beside it.
 
+## Design systems
+
+- **Every installed design system compiles into one build, on one `go.mod`**: they share a version of every
+  module, Gio included. A design system's `replace` wins over gockup's (its fork of Gio, say); two design
+  systems replacing the same module differently cannot be installed together, and `add_design_system` says so.
+- **An adapter's `replace`s are copied into the build** (Go does not inherit them), local paths made
+  absolute; a design system fetched by module path brings none of its own.
+- **The installed list is per machine** (`design-systems.json` in the user config directory), not per
+  database: `task dev` on its scratch database sees the same design systems and hands over to the same build.
+- **The build follows its sources by fingerprint, not by watch, for gockup's own checkout**: the window in
+  use restarts when an adapter changes, never when gockup's source does; `task install` and a new start
+  pick that up.
+- **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
+  apart, not two processes'.
+- **A `.gockup` file does not say its design system**: `import` takes the first that draws it without errors.
+- **A project created in the window draws with material**; another design system is the model's
+  `create_project` to ask for.
+
 ## Mockups
 
-- **The mockup project lives in the user's database** (`~/.config/gockup/gockup-material.db` on Linux),
+- **The mockup project lives in the user's database** (`~/.config/gockup/gockup.db` on Linux),
   outside git, served by the installed window: a new or changed MCP tool reaches it, and the mockups,
   only after `task install`.
 - **The light mockups are copies** (`Light…` fragments, "… – light" screens), made with the same color map as

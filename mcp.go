@@ -99,7 +99,7 @@ type toolResult struct {
 }
 
 type mcpServer struct {
-	reg *Registry
+	sys *systems
 	db  *store.DB
 
 	mu      sync.Mutex
@@ -113,7 +113,12 @@ const replayEnv = "GOCKUP_MCP_REPLAY"
 // ServeMCP speaks the Model Context Protocol over newline-delimited JSON-RPC,
 // letting a model read, write and render the projects in db.
 func (r *Registry) ServeMCP(db *store.DB, in io.Reader, out io.Writer) error {
-	s := &mcpServer{reg: r, db: db}
+	return single(r).serveMCP(db, in, out)
+}
+
+func (sys *systems) serveMCP(db *store.DB, in io.Reader, out io.Writer) error {
+	s := &mcpServer{sys: sys, db: db}
+	r := sys.first()
 	enc := json.NewEncoder(out)
 	if path := os.Getenv(replayEnv); path != "" {
 		os.Unsetenv(replayEnv)
@@ -126,11 +131,7 @@ func (r *Registry) ServeMCP(db *store.DB, in io.Reader, out io.Writer) error {
 		}
 	}
 	if r.src != nil {
-		go r.src.run(func(bin string) {
-			s.mu.Lock()
-			s.rebuilt = bin
-			s.mu.Unlock()
-		})
+		go r.src.run(s.restartLater)
 	}
 	br := bufio.NewReaderSize(in, 1<<20)
 	for {
@@ -172,7 +173,23 @@ func (s *mcpServer) restart(line []byte) {
 		err = execSelf(bin, append(os.Environ(), replayEnv+"="+f.Name()))
 		os.Remove(f.Name())
 	}
-	s.reg.src.setStatus("Restart into the new build failed: " + err.Error())
+	s.sys.first().src.setStatus("Restart into the new build failed: " + err.Error())
+}
+
+// restartLater makes the next request restart into bin, handing it over.
+func (s *mcpServer) restartLater(bin string) {
+	s.mu.Lock()
+	s.rebuilt = bin
+	s.mu.Unlock()
+}
+
+// registry is the one project draws with.
+func (s *mcpServer) registry(project string) (*Registry, error) {
+	ds, err := s.db.DesignSystem(project)
+	if err != nil {
+		return nil, err
+	}
+	return s.sys.get(ds)
 }
 
 func (s *mcpServer) serveLine(enc *json.Encoder, line []byte) error {
@@ -195,8 +212,9 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 			"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "gockup", "version": "0.1.0"},
 			"instructions": "Build UI mockups with the user's real Gio design system, organized in projects of screens and fragments " +
-				"(reusable components). Call list_components first, then list_projects. Add or replace one screen or fragment per write_item, " +
-				"change one with edit_item and always check them with render_screen.",
+				"(reusable components). Call list_design_systems first: when the user's own design system is not there, it tells how to add it. " +
+				"Then list_projects; create_project takes the design system a project draws with, and list_components its components. " +
+				"Add or replace one screen or fragment per write_item, change one with edit_item and always check them with render_screen.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -218,7 +236,7 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 		if err != nil {
 			res = toolResult{Content: []content{{Type: "text", Text: err.Error()}}, IsError: true}
 		}
-		if st := s.reg.src.Status(); st != "" {
+		if st := s.sys.first().src.Status(); st != "" {
 			res.Content = append(res.Content, content{Type: "text", Text: "warning (gockup): " + st})
 		}
 		return res, nil
@@ -234,15 +252,25 @@ func schema(props map[string]any, required ...string) map[string]any {
 }
 
 var (
-	projectArg = map[string]any{"type": "string", "description": "project name"}
-	kindArg    = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl)}, "description": "screen, fragment (a reusable component) or note"}
-	nameArg    = map[string]any{"type": "string", "description": "the screen's, fragment's or note's name"}
-	groupArg   = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
-	sourceArg  = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … } or a note \"Name\" on=\"Screen\" status=todo text=\"…\""}
-	tools      = []map[string]any{
-		{"name": "list_components", "description": "Syntax reference and every component of the design system with its properties.", "inputSchema": schema(map[string]any{})},
-		{"name": "list_projects", "description": "List the projects with how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
-		{"name": "create_project", "description": "Create an empty project.", "inputSchema": schema(map[string]any{"project": projectArg}, "project")},
+	projectArg      = map[string]any{"type": "string", "description": "project name"}
+	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl)}, "description": "screen, fragment (a reusable component) or note"}
+	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's or note's name"}
+	groupArg        = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
+	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
+	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … } or a note \"Name\" on=\"Screen\" status=todo text=\"…\""}
+	tools           = []map[string]any{
+		{"name": "list_components", "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg})},
+		{"name": "list_design_systems", "description": "The design systems projects can draw with, and how to add the user's own.", "inputSchema": schema(map[string]any{})},
+		{"name": "add_design_system", "description": "Add the user's design system, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
+			"package and restarts into that build. A compile error comes back to fix in the adapter. list_design_systems tells how to write one.",
+			"inputSchema": schema(map[string]any{
+				"source": map[string]any{"type": "string", "description": "the adapter package: an absolute directory, or a module path with an optional @version"},
+				"name":   map[string]any{"type": "string", "description": "what projects call it; the package's name without a gockup- prefix when omitted"},
+			}, "source")},
+		{"name": "list_projects", "description": "List the projects with their design system and how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
+		{"name": "create_project", "description": "Create an empty project drawn with a design system.",
+			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg}, "project")},
 		{"name": "rename_project", "description": "Rename a project.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
 		{"name": "delete_project", "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
@@ -315,20 +343,21 @@ var (
 
 func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	var args struct {
-		Project  string       `json:"project"`
-		Kind     dsl.DeclKind `json:"kind"`
-		Name     string       `json:"name"`
-		Source   string       `json:"source"`
-		Screen   string       `json:"screen"`
-		Scale    float32      `json:"scale"`
-		Old      string       `json:"old"`
-		New      string       `json:"new"`
-		All      bool         `json:"all"`
-		Position int          `json:"position"`
-		Path     string       `json:"path"`
-		Group    *string      `json:"group"`
-		SVG      string       `json:"svg"`
-		Places   map[string]struct {
+		Project      string       `json:"project"`
+		Kind         dsl.DeclKind `json:"kind"`
+		Name         string       `json:"name"`
+		Source       string       `json:"source"`
+		Screen       string       `json:"screen"`
+		Scale        float32      `json:"scale"`
+		Old          string       `json:"old"`
+		New          string       `json:"new"`
+		All          bool         `json:"all"`
+		Position     int          `json:"position"`
+		Path         string       `json:"path"`
+		Group        *string      `json:"group"`
+		SVG          string       `json:"svg"`
+		DesignSystem string       `json:"design_system"`
+		Places       map[string]struct {
 			X float32 `json:"x"`
 			Y float32 `json:"y"`
 		} `json:"places"`
@@ -340,14 +369,27 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	}
 	switch name {
 	case "list_components":
-		return textResult(syntaxReference + s.reg.Describe()), nil
+		return s.listComponents(args.Project, args.DesignSystem)
 	case "list_projects":
 		return s.listProjects()
-	case "create_project":
-		if err := s.db.CreateProject(args.Project); err != nil {
+	case "list_design_systems":
+		return textResult(s.designSystems()), nil
+	case "add_design_system":
+		name, err := install(args.Name, args.Source)
+		if err != nil {
 			return toolResult{}, err
 		}
-		return textResult("created " + args.Project), nil
+		return textResult(fmt.Sprintf("built gockup with %s; it restarts into that build within seconds, then create_project with design_system %q "+
+			"and list_components with it. Call add_design_system again after changing the adapter.", name, name)), nil
+	case "create_project":
+		ds, err := s.sys.resolve(args.DesignSystem)
+		if err != nil {
+			return toolResult{}, err
+		}
+		if err := s.db.CreateProject(args.Project, ds); err != nil {
+			return toolResult{}, err
+		}
+		return textResult(fmt.Sprintf("created %s, drawn with %s", args.Project, ds)), nil
 	case "rename_project":
 		if err := s.db.RenameProject(args.Project, args.Name); err != nil {
 			return toolResult{}, err
@@ -490,7 +532,14 @@ func (s *mcpServer) listProjects() (toolResult, error) {
 	}
 	lines := make([]string, len(ps))
 	for i, p := range ps {
-		lines[i] = fmt.Sprintf("%s (%d screens, %d fragments)", p.Name, p.Screens, p.Fragments)
+		ds := p.DesignSystem
+		if ds == "" {
+			ds = s.sys.names[0]
+		}
+		if ds != "" {
+			ds += "; "
+		}
+		lines[i] = fmt.Sprintf("%s (%s%d screens, %d fragments)", p.Name, ds, p.Screens, p.Fragments)
 	}
 	return textResult(strings.Join(lines, "\n")), nil
 }
@@ -526,7 +575,7 @@ func (s *mcpServer) writeItem(project, src string, group *string, dryRun bool) (
 	} else {
 		next = append(next, d)
 	}
-	probs, err := s.reg.checkDecls(next, assets)
+	probs, err := s.check(project, next, assets)
 	if dryRun {
 		if err != nil {
 			return toolResult{}, err
@@ -575,7 +624,7 @@ func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl 
 	}
 	next := slices.Clone(decls)
 	next[i] = d
-	probs, err := s.reg.checkDecls(next, assets)
+	probs, err := s.check(project, next, assets)
 	if err != nil {
 		return toolResult{}, fmt.Errorf("not written: %w", err)
 	}
@@ -605,7 +654,7 @@ func (s *mcpServer) renameItem(project string, kind dsl.DeclKind, name, to strin
 	if err != nil {
 		return toolResult{}, err
 	}
-	if _, err := s.reg.checkDecls(next, assets); err != nil {
+	if _, err := s.check(project, next, assets); err != nil {
 		return toolResult{}, fmt.Errorf("not renamed: %w", err)
 	}
 	if err := s.db.Rename(project, kind, name, to, next); err != nil {
@@ -625,12 +674,16 @@ func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (
 	}
 	if kind == dsl.ScreenDecl {
 		notes := notesOn(decls, name)
-		if err := deleteScreen(s.reg, s.db, project, decls, assets, name, notes); err != nil {
+		reg, err := s.registry(project)
+		if err != nil {
+			return toolResult{}, err
+		}
+		if err := deleteScreen(reg, s.db, project, decls, assets, name, notes); err != nil {
 			return toolResult{}, err
 		}
 		return textResult(fmt.Sprintf("deleted %s; notes pinned to it, deleted too: %d", decls[i].Label(), len(notes))), nil
 	}
-	if _, err := s.reg.checkDecls(slices.Delete(slices.Clone(decls), i, i+1), assets); err != nil {
+	if _, err := s.check(project, slices.Delete(slices.Clone(decls), i, i+1), assets); err != nil {
 		return toolResult{}, fmt.Errorf("not deleted, the rest of the project needs it: %w", err)
 	}
 	if err := s.db.Delete(project, kind, name); err != nil {
@@ -676,7 +729,7 @@ func (s *mcpServer) deleteAsset(project, name string) (toolResult, error) {
 	}
 	rest := maps.Clone(assets)
 	delete(rest, name)
-	if _, err := s.reg.checkDecls(decls, rest); err != nil {
+	if _, err := s.check(project, decls, rest); err != nil {
 		return toolResult{}, fmt.Errorf("not deleted, the project still draws it: %w", err)
 	}
 	if err := s.db.DeleteAsset(project, name); err != nil {
@@ -709,8 +762,12 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	f, probs, err := s.reg.LoadDecls(decls, assets)
-	sess := NewSession(s.reg)
+	reg, err := s.registry(project)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	f, probs, err := reg.LoadDecls(decls, assets)
+	sess := NewSession(reg)
 	sess.SetAssets(assets)
 	return f, probs, sess, err
 }
@@ -790,4 +847,76 @@ func joinProblems(probs []Problem) string {
 		lines[i] = p.String()
 	}
 	return strings.Join(lines, "\n")
+}
+
+// check validates project as it would be with next, drawn with its design system.
+func (s *mcpServer) check(project string, next []dsl.Decl, assets map[string][]byte) ([]Problem, error) {
+	reg, err := s.registry(project)
+	if err != nil {
+		return nil, err
+	}
+	return reg.checkDecls(next, assets)
+}
+
+// listComponents describes the design system of project, or the one named,
+// or the default.
+func (s *mcpServer) listComponents(project, ds string) (toolResult, error) {
+	var reg *Registry
+	var err error
+	if project != "" {
+		reg, err = s.registry(project)
+	} else {
+		reg, err = s.sys.get(ds)
+	}
+	if err != nil {
+		return toolResult{}, err
+	}
+	return textResult(syntaxReference + reg.Describe()), nil
+}
+
+// adapterGuide tells a model how to bring the user's design system in.
+const adapterGuide = `To add the user's design system, write an adapter and call add_design_system with its directory:
+
+1. Find the design system: the Go package of the user's widgets (buttons, inputs, cards…) and how their app builds its theme.
+2. Write the adapter in a new directory beside it, gockup-<name>/, a Go module of its own:
+   go mod init <their module>/gockup-<name>; go get github.com/lichdotdev/gockup; require their design system module,
+   with a replace to its local checkout and the replaces their app's go.mod has (a fork of gioui.org, say).
+3. The adapter's package exports func Register(r *gockup.Registry). It builds the theme as their app does, sets r.Background
+   to the app's ground, and registers every widget as a component:
+
+   r.Register("Button", gockup.Component{
+       Doc:   "primary button",
+       Props: []gockup.Prop{{Name: "text", Type: gockup.String}, {Name: "disabled", Type: gockup.Bool, Default: false}},
+       Layout: func(c *gockup.Ctx) layout.Dimensions {
+           clk := gockup.State[widget.Clickable](c, nil) // state survives frames
+           return ds.Button(th, clk, c.String("text")).Layout(c.Gtx)
+       },
+   })
+
+   Props are String, Number, Bool, Color or Enum (listing its values in Enum); read them with c.String, c.Number, c.Bool, c.Color, c.Enum;
+   c.Children() lays out the node's children, for containers. A light and a dark look become r.Themes, picked per screen
+   with theme=. https://github.com/lichdotdev/gockup/blob/main/material/material.go is a complete adapter.
+4. add_design_system with the adapter's absolute directory. A compile error comes back: fix the adapter and call it again.
+5. create_project with design_system set to its name, list_components to see it, then the screens.
+`
+
+func (s *mcpServer) designSystems() string {
+	var b strings.Builder
+	installed, _ := readInstalled()
+	for i, name := range s.sys.names {
+		fmt.Fprintf(&b, "%s", name)
+		if i == 0 {
+			b.WriteString(" (default)")
+		}
+		for _, in := range installed {
+			if in.Name == name {
+				fmt.Fprintf(&b, ", from %s", in.Source)
+			}
+		}
+		b.WriteString("\n")
+	}
+	for name, why := range s.sys.broken {
+		fmt.Fprintf(&b, "%s, did not build: %s\n", name, why)
+	}
+	return b.String() + "\n" + adapterGuide
 }

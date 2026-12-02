@@ -19,7 +19,7 @@ func TestDuplicating(t *testing.T) {
 	if err := db.Place("P", "A", 100, 50); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("dup:screen:A")
 	a.act("dup:screen:A")

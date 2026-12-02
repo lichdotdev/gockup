@@ -17,6 +17,11 @@ import (
 
 const dividerAlpha = 0x30
 
+// System is widget/material, with its default theme, as a gockup design system.
+func System() gockup.System {
+	return gockup.System{Name: "material", Register: func(r *gockup.Registry) { Register(r, material.NewTheme()) }}
+}
+
 func Register(r *gockup.Registry, th *material.Theme) {
 	labels := map[string]func(*material.Theme, string) material.LabelStyle{
 		"H1": material.H1, "H2": material.H2, "H3": material.H3, "H4": material.H4, "H5": material.H5, "H6": material.H6,

@@ -29,7 +29,7 @@ func TestAppActions(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	check := func(step string) {
 		t.Helper()
 		// the generated UI must hold together; its gotos are actions, not screens
@@ -95,12 +95,12 @@ func TestAppReopensWhereItWasAfterARestart(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	before := newStudio(NewRegistry(), db, func() {})
+	before := newStudio(single(NewRegistry()), db, func() {})
 	before.act("open:P")
 	before.act("sel:screen:B")
 	// what the restart hands the new build
 	t.Setenv(appStateEnv, before.savedState())
-	after := newStudio(NewRegistry(), db, func() {})
+	after := newStudio(single(NewRegistry()), db, func() {})
 	if after.project != "P" || after.selKind != dsl.ScreenDecl || after.selName != "B" || after.view.Name != "project" {
 		t.Errorf("reopened at project %q, %s %q, view %s", after.project, after.selKind, after.selName, after.view.Name)
 	}
@@ -119,7 +119,7 @@ func TestAppSidebarGroups(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("tab:fragment")
 	ui := a.projectScreen()
@@ -183,7 +183,7 @@ func TestSnapshotsDoNotLayOutWithTheWindow(t *testing.T) {
 	if err := db.Replace("P", decls, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(r, db, func() {})
+	a := newStudio(single(r), db, func() {})
 	a.act("open:P")
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -272,7 +272,7 @@ func TestCtrlZUndoesTheLastChange(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("move:screen:0:B")
 	var router input.Router
@@ -319,7 +319,7 @@ func TestAppPagesGrid(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("view:grid")
 	ui := a.projectScreen()
@@ -350,7 +350,7 @@ func TestAppGroupViews(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{scr("A", "G1"), scr("B", "G1"), scr("C", "G2"), scr("D", "")}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	onBoard := func() []string {
 		var names []string
@@ -412,7 +412,7 @@ func TestAppTidyUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("tidy")
 	places, _ := db.Places("P")
@@ -457,7 +457,7 @@ func TestAppContextMenu(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:A")
 	a.act("menu:screen:A")
@@ -512,7 +512,7 @@ func TestAppContextMenu(t *testing.T) {
 }
 
 func TestPopoverOpensBesideItsAnchor(t *testing.T) {
-	a := newStudio(NewRegistry(), testDB(t), func() {})
+	a := newStudio(single(NewRegistry()), testDB(t), func() {})
 	f, err := dsl.Parse(`screen "S" { Inset left=10 top=50 {
 		Popover open=true dx=200 menu="ctx:screen:Z" {
 			Sized width=100 height=20 { Spacer }
@@ -563,7 +563,7 @@ func TestPopoverOpensBesideItsAnchor(t *testing.T) {
 }
 
 func TestRightClickMovesTheContextMenu(t *testing.T) {
-	a := newStudio(NewRegistry(), testDB(t), func() {})
+	a := newStudio(single(NewRegistry()), testDB(t), func() {})
 	f, err := dsl.Parse(`screen "S" { Inset left=10 top=50 { Flex axis=vertical {
 		Popover open=true dx=200 menu="ctx:screen:A" {
 			Box goto="sel:screen:A" { Sized width=100 height=20 { Spacer } }
@@ -621,7 +621,7 @@ func TestRightClickDoesNotMoveTheBoard(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("page:G1")
 	a.board.focus, a.board.fit = "", false
@@ -645,7 +645,7 @@ func TestAppRename(t *testing.T) {
 	}
 	r := NewRegistry()
 	r.Register("Text", Component{Props: []Prop{{Name: "text", Type: String}}, Layout: func(c *Ctx) layout.Dimensions { return layout.Dimensions{} }})
-	a := newStudio(r, db, func() {})
+	a := newStudio(single(r), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:A")
 	a.act("menu:screen:A")
@@ -691,7 +691,7 @@ func TestAppRename(t *testing.T) {
 }
 
 func TestRenameFieldTakesTheNewNameOnEnter(t *testing.T) {
-	a := newStudio(NewRegistry(), testDB(t), func() {})
+	a := newStudio(single(NewRegistry()), testDB(t), func() {})
 	root, err := dsl.Parse(appLibrary + "\n" + `screen "S" { RenameRow name="Login" key="screen:Login" submit="rename-to:screen:Login/" }`)
 	if err != nil {
 		t.Fatal(err)
@@ -729,10 +729,10 @@ func TestAppRenameProject(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.CreateProject("Taken"); err != nil {
+	if err := db.CreateProject("Taken", ""); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("title")
 	if a.renaming != "" {

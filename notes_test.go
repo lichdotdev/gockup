@@ -33,7 +33,7 @@ func newNoteStudio(t *testing.T, decls ...dsl.Decl) *noteStudio {
 	if err := db.Replace("P", all, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := &noteStudio{t: t, a: newStudio(NewRegistry(), db, func() {})}
+	s := &noteStudio{t: t, a: newStudio(single(NewRegistry()), db, func() {})}
 	s.a.act("open:P")
 	s.frame()
 	s.frame()

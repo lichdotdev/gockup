@@ -38,7 +38,7 @@ func TestModelChangesShowAToastAndOutlines(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:C")
 

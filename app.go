@@ -177,7 +177,8 @@ const homeColumns = 3
 // from the database's state and drawn by a Session over a small registry of
 // its own; actions are goto targets ("open:Project") its Goto receives.
 type studio struct {
-	reg *Registry // the design system's, for the mockups
+	sys *systems
+	reg *Registry // the open project's design system's, for the mockups
 	ui  *Registry // the app's own
 	db  *store.DB
 	// invalidate asks for a frame; the window's in the app, a no-op in tests.
@@ -274,12 +275,13 @@ type studio struct {
 }
 
 // App opens the projects window. It never returns; call it from main.
-func (r *Registry) App(db *store.DB) error { return r.app(db, "") }
+func (r *Registry) App(db *store.DB) error { return single(r).app(db, "") }
 
 // app opens the window, telling problem, if any, in its status.
-func (r *Registry) app(db *store.DB, problem string) error {
+func (sys *systems) app(db *store.DB, problem string) error {
+	r := sys.first()
 	w := new(app.Window)
-	a := newStudio(r, db, w.Invalidate)
+	a := newStudio(sys, db, w.Invalidate)
 	a.explorer = explorer.NewExplorer(w)
 	a.status = problem
 	a.loadTheme(systemLight())
@@ -302,8 +304,9 @@ func (r *Registry) app(db *store.DB, problem string) error {
 	return nil
 }
 
-func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
-	a := &studio{reg: r, db: db, invalidate: invalidate, sess: NewSession(r), sideWidth: sideDefault}
+func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
+	a := &studio{sys: sys, reg: sys.first(), db: db, invalidate: invalidate, sideWidth: sideDefault}
+	a.sess = a.mockSession(a.reg)
 	th := material.NewTheme()
 	// system fonts for the UI, plus Go Mono for the inspector's source
 	mono, _ := opentype.ParseCollection(gomono.TTF)
@@ -314,13 +317,6 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	a.uiSess.SetAssets(appIcons())
 	// both are called while a frame is laid out, with a.mu already held
 	a.uiSess.Goto = a.act
-	a.sess.Goto = func(screen string) {
-		if a.presenting != "" {
-			a.act("present-go:" + screen)
-			return
-		}
-		a.act("sel:screen:" + screen)
-	}
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
@@ -935,7 +931,7 @@ func (a *studio) newProject() error {
 		if i > 1 {
 			name = fmt.Sprintf("Untitled %d", i)
 		}
-		err := a.db.CreateProject(name)
+		err := a.db.CreateProject(name, a.sys.names[0])
 		if err == nil {
 			a.project, a.selKind, a.selName = name, "", ""
 			return nil
@@ -977,7 +973,7 @@ func (a *studio) watch() {
 	last, _ := a.db.Version()
 	for range time.Tick(pollInterval) {
 		v, err := a.db.Version()
-		status := a.reg.src.Status()
+		status := a.sys.first().src.Status()
 		a.mu.Lock()
 		redraw := status != a.srcStatus
 		a.srcStatus = status
@@ -1272,6 +1268,37 @@ func (a *studio) homeScreen() string {
 	return b.String()
 }
 
+// mockSession draws the mockups with reg; a.mu is held when its gotos run,
+// while a frame is laid out.
+func (a *studio) mockSession(reg *Registry) *Session {
+	sess := NewSession(reg)
+	sess.Goto = func(screen string) {
+		if a.presenting != "" {
+			a.act("present-go:" + screen)
+			return
+		}
+		a.act("sel:screen:" + screen)
+	}
+	return sess
+}
+
+// useDesignSystem draws with the open project's design system.
+func (a *studio) useDesignSystem() error {
+	ds, err := a.db.DesignSystem(a.project)
+	if err != nil {
+		return err
+	}
+	reg, err := a.sys.get(ds)
+	if err != nil {
+		return err
+	}
+	if reg != a.reg {
+		a.reg = reg
+		a.sess = a.mockSession(reg)
+	}
+	return nil
+}
+
 // loadProject reads the open project, closing it when it is gone.
 func (a *studio) loadProject() {
 	decls, err := a.db.Decls(a.project)
@@ -1280,9 +1307,12 @@ func (a *studio) loadProject() {
 		return
 	}
 	a.decls, a.loadErr = decls, err
+	if a.loadErr == nil {
+		a.loadErr = a.useDesignSystem()
+	}
 	a.lastChange, _ = a.db.LastChange(a.project)
 	a.file, a.probs, a.canvas = nil, nil, nil
-	if err == nil {
+	if a.loadErr == nil {
 		a.assets, a.loadErr = a.db.Assets(a.project)
 	}
 	if a.loadErr == nil {

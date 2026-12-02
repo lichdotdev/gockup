@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -35,19 +36,34 @@ const usage = `usage:
   %[1]s overview <file.gockup> [-o file.png] [-scale n] every screen on one PNG
   %[1]s check <file.gockup>                    report problems
   %[1]s components                             list registered components
+
+-ds name picks the design system of preview, render, overview, check, components
+and import; the default otherwise (import: the first that draws the file).
 `
 
-// Main is the entry point of a design system's gockup binary.
-func Main(r *Registry) {
+// Main is the entry point of a gockup binary drawing with systems, the first
+// the default. The design systems installed on the machine (add_design_system)
+// come along: a binary without them hands over to the build that has them.
+func Main(systems ...System) {
+	src := &sourceWatch{since: time.Now()}
 	if _, file, _, ok := runtime.Caller(1); ok {
-		r.src = newSourceWatch(file, time.Now())
+		if w := newSourceWatch(file, src.since); w != nil {
+			src = w
+		}
 	}
+	sys := newSystems(systems, src)
+	sys.useInstalled(src)
 	prog := filepath.Base(os.Args[0])
 	cmd, args := "app", os.Args[1:]
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
-	var err error
+	args, ds := cutFlag(args, "-ds")
+	r, err := sys.get(ds)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	switch cmd {
 	case "app":
 		var flags *flag.FlagSet
@@ -55,11 +71,11 @@ func Main(r *Registry) {
 		err = withDB("app", args, func(db *store.DB, _ []string) error {
 			var problem string
 			if *addr != "" {
-				if err := r.serveMCPHTTP(flags.Lookup("db").Value.String(), *addr); err != nil {
+				if err := sys.serveMCPHTTP(flags.Lookup("db").Value.String(), *addr); err != nil {
 					problem = "MCP not served: " + err.Error()
 				}
 			}
-			return r.app(db, problem)
+			return sys.app(db, problem)
 		}, func(fs *flag.FlagSet) {
 			flags = fs
 			addr = fs.String("mcp", defaultMCPAddr, "address the window serves MCP on, over HTTP; empty for none")
@@ -67,7 +83,7 @@ func Main(r *Registry) {
 	case "projects":
 		err = withDB("projects", args, func(db *store.DB, _ []string) error { return listProjects(db) })
 	case "import":
-		err = r.importCmd(args, prog)
+		err = sys.importCmd(args, prog, ds)
 	case "export":
 		err = exportCmd(args, prog)
 	case "asset":
@@ -87,7 +103,7 @@ func Main(r *Registry) {
 	case "check":
 		err = r.checkCmd(fileArg1(args, prog))
 	case "mcp":
-		err = withDB("mcp", args, func(db *store.DB, _ []string) error { return r.ServeMCP(db, os.Stdin, os.Stdout) })
+		err = withDB("mcp", args, func(db *store.DB, _ []string) error { return sys.serveMCP(db, os.Stdin, os.Stdout) })
 	case "components":
 		fmt.Print(syntaxReference + r.Describe())
 	default:
@@ -100,14 +116,45 @@ func Main(r *Registry) {
 	}
 }
 
-// defaultDB is one database per design system binary: a project drawn with one
-// registry's components does not render in another's.
+// defaultDB holds every project, each drawn with the design system it records.
 func defaultDB() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = "."
 	}
-	return filepath.Join(dir, "gockup", strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")+".db")
+	return filepath.Join(dir, "gockup", "gockup.db")
+}
+
+// legacyDB is where gockup kept its projects when every design system was a
+// binary of its own and the material one was the binary gockup shipped.
+const legacyDB = "gockup-material.db"
+
+// adoptLegacyDB moves the material binary's database, with its WAL files, to
+// path when nothing is there yet.
+func adoptLegacyDB(path string) error {
+	old := filepath.Join(filepath.Dir(path), legacyDB)
+	if isFile(path) || !isFile(old) {
+		return nil
+	}
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		if err := os.Rename(old+suffix, path+suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// cutFlag takes name and its value out of args, wherever they are.
+func cutFlag(args []string, name string) ([]string, string) {
+	for i, a := range args {
+		if a == name && i+1 < len(args) {
+			return slices.Delete(slices.Clone(args), i, i+2), args[i+1]
+		}
+		if v, ok := strings.CutPrefix(a, name+"="); ok {
+			return slices.Delete(slices.Clone(args), i, i+1), v
+		}
+	}
+	return args, ""
 }
 
 // withDB parses fs's flags, a -db among them, and runs fn on the open database.
@@ -118,6 +165,11 @@ func withDB(name string, args []string, fn func(db *store.DB, rest []string) err
 		f(fs)
 	}
 	fs.Parse(args)
+	if *path == defaultDB() {
+		if err := adoptLegacyDB(*path); err != nil {
+			return err
+		}
+	}
 	db, err := store.Open(*path)
 	if err != nil {
 		return err
@@ -137,7 +189,7 @@ func listProjects(db *store.DB) error {
 	return nil
 }
 
-func (r *Registry) importCmd(args []string, prog string) error {
+func (sys *systems) importCmd(args []string, prog, ds string) error {
 	if len(args) == 0 {
 		fmt.Fprintf(os.Stderr, usage, prog)
 		os.Exit(2)
@@ -150,13 +202,13 @@ func (r *Registry) importCmd(args []string, prog string) error {
 		if *force {
 			replace = db.Replace
 		}
-		decls, assets, err := r.importProject(path, *project, replace)
+		ds, decls, assets, err := sys.importProject(db, path, *project, ds, replace)
 		if errors.Is(err, store.ErrChanged) {
 			return fmt.Errorf("%w, or pass -force to drop it", err)
 		} else if err != nil {
 			return err
 		}
-		fmt.Printf("imported %d declarations and %d assets into %s\n", decls, assets, *project)
+		fmt.Printf("imported %d declarations and %d assets into %s, drawn with %s\n", decls, assets, *project, ds)
 		return nil
 	}, func(fs *flag.FlagSet) {
 		project = fs.String("project", strings.TrimSuffix(filepath.Base(path), fileExt), "project to create or replace")
@@ -180,6 +232,32 @@ func exportCmd(args []string, prog string) error {
 	}, func(fs *flag.FlagSet) {
 		out = fs.String("o", slug(project)+fileExt, "output file")
 	})
+}
+
+// importProject imports with the design system ds or, for "", the first that
+// draws the file without errors, and records it on the project.
+func (sys *systems) importProject(db *store.DB, path, project, ds string, replace func(string, []dsl.Decl, map[string][]byte) error) (string, int, int, error) {
+	names := sys.names
+	if ds != "" {
+		if _, err := sys.get(ds); err != nil {
+			return "", 0, 0, err
+		}
+		names = []string{ds}
+	}
+	var first error
+	for _, name := range names {
+		decls, assets, err := sys.regs[name].importProject(path, project, replace)
+		if err == nil {
+			return name, decls, assets, db.SetDesignSystem(project, name)
+		}
+		if errors.Is(err, store.ErrChanged) || errors.Is(err, fs.ErrNotExist) {
+			return "", 0, 0, err
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return "", 0, 0, first
 }
 
 // importProject puts the .gockup file at path and the assets beside it in

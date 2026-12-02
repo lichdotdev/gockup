@@ -96,6 +96,8 @@ var migrations = []string{
 		key   TEXT PRIMARY KEY,
 		value TEXT NOT NULL
 	)`,
+	// the design system the project is drawn with; empty for the binary's first
+	`ALTER TABLE projects ADD COLUMN design_system TEXT NOT NULL DEFAULT ''`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -122,6 +124,7 @@ type DB struct {
 
 type Project struct {
 	Name               string
+	DesignSystem       string
 	Screens, Fragments int
 	Updated            time.Time
 }
@@ -193,7 +196,7 @@ func (d *DB) Version() (int64, error) {
 }
 
 func (d *DB) Projects() ([]Project, error) {
-	rows, err := d.db.Query(`SELECT p.name, p.updated_at,
+	rows, err := d.db.Query(`SELECT p.name, p.design_system, p.updated_at,
 		(SELECT count(*) FROM screens WHERE project_id = p.id),
 		(SELECT count(*) FROM components WHERE project_id = p.id)
 		FROM projects p ORDER BY p.updated_at DESC, p.name`)
@@ -205,7 +208,7 @@ func (d *DB) Projects() ([]Project, error) {
 	for rows.Next() {
 		var p Project
 		var updated string
-		if err := rows.Scan(&p.Name, &updated, &p.Screens, &p.Fragments); err != nil {
+		if err := rows.Scan(&p.Name, &p.DesignSystem, &updated, &p.Screens, &p.Fragments); err != nil {
 			return nil, err
 		}
 		p.Updated, _ = time.Parse(time.DateTime, updated)
@@ -214,15 +217,30 @@ func (d *DB) Projects() ([]Project, error) {
 	return ps, rows.Err()
 }
 
-func (d *DB) CreateProject(name string) error {
+func (d *DB) CreateProject(name, designSystem string) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("a project needs a name")
 	}
-	_, err := d.db.Exec("INSERT INTO projects (name) VALUES (?)", name)
+	_, err := d.db.Exec("INSERT INTO projects (name, design_system) VALUES (?, ?)", name, designSystem)
 	if isUnique(err) {
 		return fmt.Errorf("project %q already exists", name)
 	}
 	return err
+}
+
+// DesignSystem is the design system project is drawn with, "" for the default.
+func (d *DB) DesignSystem(project string) (string, error) {
+	var ds string
+	err := d.db.QueryRow("SELECT design_system FROM projects WHERE name = ?", project).Scan(&ds)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("project %q: %w", project, ErrNotFound)
+	}
+	return ds, err
+}
+
+func (d *DB) SetDesignSystem(project, designSystem string) error {
+	res, err := d.db.Exec("UPDATE projects SET design_system = ? WHERE name = ?", designSystem, project)
+	return affected(res, err, fmt.Sprintf("project %q", project))
 }
 
 func (d *DB) RenameProject(old, name string) error {

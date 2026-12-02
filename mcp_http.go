@@ -21,8 +21,10 @@ const mcpBodyLimit = 64 << 20
 
 // MCPHandler serves the MCP tools over its streamable HTTP transport: one
 // JSON-RPC request a POST, answered as JSON, no event stream.
-func (r *Registry) MCPHandler(db *store.DB) http.Handler {
-	s := &mcpServer{reg: r, db: db}
+func (r *Registry) MCPHandler(db *store.DB) http.Handler { return single(r).mcpHandler(db) }
+
+func (sys *systems) mcpHandler(db *store.DB) http.Handler {
+	s := &mcpServer{sys: sys, db: db}
 	var serial sync.Mutex
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// a page in a browser may post to localhost too: the spec asks the
@@ -76,7 +78,7 @@ func localOrigin(origin string) bool {
 // serveMCPHTTP serves MCP on addr from a connection of its own to the
 // database at path, so the window sees its writes as another's, as it does
 // the stdio server's. It returns at once; an error is why it could not.
-func (r *Registry) serveMCPHTTP(path, addr string) error {
+func (sys *systems) serveMCPHTTP(path, addr string) error {
 	db, err := store.Open(path)
 	if err != nil {
 		return err
@@ -87,7 +89,7 @@ func (r *Registry) serveMCPHTTP(path, addr string) error {
 		return err
 	}
 	go func() {
-		err := http.Serve(l, r.MCPHandler(db))
+		err := http.Serve(l, sys.mcpHandler(db))
 		if !errors.Is(err, net.ErrClosed) {
 			db.Close()
 		}

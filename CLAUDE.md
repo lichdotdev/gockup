@@ -2,7 +2,8 @@
 
 `gockup` mocks up Gio apps with the user's **real** design system: a `.gockup` DSL, projects kept in
 SQLite, a Gio desktop window that is itself a gockup screen, and an MCP server so a model writes and renders
-mockups. It is a library: each design system builds its own binary (`cmd/gockup-material` is the example).
+mockups. One binary, `cmd/gockup`: material is built in, and every design system installed with
+`add_design_system` is compiled into a build of it that the binary hands over to.
 
 **This file is instruction, not documentation.** What the project *is* lives in the code, `README.md` and
 `docs/`; never restate it here.

@@ -3,7 +3,7 @@ version: '3'
 vars:
   # the dev build keeps its own database, away from the one in the user config dir
   DEV_DB: '{{.ROOT_DIR}}/.dev/gockup.db'
-  CMD: ./cmd/gockup-material
+  CMD: ./cmd/gockup
 
 tasks:
   dev:
@@ -29,12 +29,13 @@ tasks:
       - go test ./...
 
   install:
-    desc: Install the material binary in ~/.local/bin, a build that never restarts itself on a source change
-    # -trimpath drops the source paths the binary would watch and rebuild from
+    desc: Install gockup in ~/.local/bin, a build that never restarts itself on a source change
+    # -trimpath drops the source paths the binary would watch and rebuild from; sourceDir
+    # still tells the build of the installed design systems which gockup to compile
     cmds:
-      - go build -trimpath -o {{.HOME}}/.local/bin/gockup-material {{.CMD}}
+      - go build -trimpath -ldflags "-X github.com/lichdotdev/gockup.sourceDir={{.ROOT_DIR}}" -o {{.HOME}}/.local/bin/gockup {{.CMD}}
 
   build:
-    desc: Build the material binary into bin/
+    desc: Build gockup into bin/
     cmds:
-      - go build -o bin/gockup-material {{.CMD}}
+      - go build -o bin/gockup {{.CMD}}

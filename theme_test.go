@@ -14,7 +14,7 @@ func TestThemePickedInTheSettings(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.loadTheme(false)
 	a.act("open:P")
 	if !strings.Contains(a.projectScreen(), "ProjectSidebar") || !strings.Contains(appLibrary, `open="settings"`) {

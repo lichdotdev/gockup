@@ -22,7 +22,7 @@ func TestTheSelectedScreenShowsItsLayers(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:A")
 	src := a.projectScreen()
@@ -129,7 +129,7 @@ func TestSelectingAScreenEntersItsFolder(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:B")
 	if !a.paged || a.page != "Flow" || len(a.boardScreens()) != 2 {
@@ -150,7 +150,7 @@ func TestFoldersStartClosedButTheSelectedOnes(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	src := a.projectScreen()
 	if !strings.Contains(src, `Row name="A"`) || strings.Contains(src, `Row name="B"`) {
@@ -171,7 +171,7 @@ func TestTheScreensRowFoldsItsWholeTree(t *testing.T) {
 	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Overlay { Flex { Spacer } } }`}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	a := newStudio(NewRegistry(), db, func() {})
+	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	a.act("sel:screen:A")
 	fold := "fold:layer" + groupSep + `screen "A"`

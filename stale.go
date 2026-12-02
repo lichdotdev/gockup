@@ -23,8 +23,13 @@ const (
 // sourceWatch rebuilds the binary when the Go module it was built from
 // changes, so a long-running preview or MCP server never runs stale code.
 type sourceWatch struct {
-	root    string // module root, walked for changes
+	root    string // module root, walked for changes; "" for none
 	mainDir string // package main, rebuilt
+	// extra are more paths whose change calls for a build: the installed
+	// design systems' sources and the list of them.
+	extra []string
+	// rebuild, when set, builds instead of go build in mainDir.
+	rebuild func() (string, error)
 	since   time.Time
 
 	mu     sync.Mutex
@@ -65,7 +70,7 @@ func (w *sourceWatch) setStatus(s string) {
 // which is expected to replace the process with it.
 func (w *sourceWatch) run(ready func(bin string)) {
 	for range time.Tick(staleCheckInterval) {
-		if !changedSince(w.root, w.since) {
+		if !w.changed() {
 			continue
 		}
 		time.Sleep(settleDelay)
@@ -85,7 +90,23 @@ func (w *sourceWatch) run(ready func(bin string)) {
 	}
 }
 
+func (w *sourceWatch) changed() bool {
+	for _, root := range append([]string{w.root}, w.extra...) {
+		if root != "" && changedSince(root, w.since) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *sourceWatch) build() (string, error) {
+	if w.rebuild != nil {
+		return w.rebuild()
+	}
+	return w.goBuild()
+}
+
+func (w *sourceWatch) goBuild() (string, error) {
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		return "", errors.New("Go source changed but the go command is not on PATH: restart gockup by hand.")
@@ -119,7 +140,7 @@ func changedSince(root string, t time.Time) bool {
 			}
 			return nil
 		}
-		if filepath.Ext(name) != ".go" && name != "go.mod" && name != "go.sum" {
+		if path != root && filepath.Ext(name) != ".go" && name != "go.mod" && name != "go.sum" {
 			return nil
 		}
 		if info, err := d.Info(); err == nil && info.ModTime().After(t) {
