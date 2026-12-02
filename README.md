@@ -90,7 +90,7 @@ claude mcp add gockup -- /path/to/your-gockup-binary mcp
 Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment or note; the whole project is validated, nothing invalid is written), `edit_item`
-(replace a snippet), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+(replace a snippet), `rename_item` (the gotos, calls and notes pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
 `render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
 The `from_app` prompt (`/mcp__gockup__from_app` in Claude Code) mocks up an app you already have: the

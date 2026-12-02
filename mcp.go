@@ -285,6 +285,11 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
+		{"name": "rename_item", "description": "Rename a screen or fragment; the gotos, calls and notes pointing at it follow, one change the user can undo.",
+			"inputSchema": schema(map[string]any{
+				"project": projectArg, "kind": kindArg, "name": nameArg,
+				"new": map[string]any{"type": "string", "description": "the new name"},
+			}, "project", "kind", "name", "new")},
 		{"name": "delete_item", "description": "Delete a screen, fragment or note; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto or a call still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
@@ -428,6 +433,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		return textResult(fmt.Sprintf("%s %q is in group %q", args.Kind, args.Name, *args.Group)), nil
 	case "edit_item":
 		return s.editItem(args.Project, args.Kind, args.Name, args.Old, args.New, args.All)
+	case "rename_item":
+		return s.renameItem(args.Project, args.Kind, args.Name, args.New)
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
@@ -576,6 +583,35 @@ func (s *mcpServer) editItem(project string, kind dsl.DeclKind, name, old, repl 
 		return toolResult{}, err
 	}
 	return warned("wrote "+d.Label(), "wrote "+d.Label(), probs), nil
+}
+
+func (s *mcpServer) renameItem(project string, kind dsl.DeclKind, name, to string) (toolResult, error) {
+	decls, assets, err := s.read(project)
+	if err != nil {
+		return toolResult{}, err
+	}
+	if findDecl(decls, kind, name) < 0 {
+		return toolResult{}, fmt.Errorf("no %s %q in %s", kind, name, project)
+	}
+	var next []dsl.Decl
+	switch kind {
+	case dsl.ScreenDecl:
+		next, err = dsl.RenameScreen(decls, name, to)
+	case dsl.FragmentDecl:
+		next, err = dsl.RenameFragment(decls, name, to)
+	default:
+		return toolResult{}, fmt.Errorf("rename_item renames a screen or a fragment, not a %s", kind)
+	}
+	if err != nil {
+		return toolResult{}, err
+	}
+	if _, err := s.reg.checkDecls(next, assets); err != nil {
+		return toolResult{}, fmt.Errorf("not renamed: %w", err)
+	}
+	if err := s.db.Rename(project, kind, name, to, next); err != nil {
+		return toolResult{}, err
+	}
+	return textResult(fmt.Sprintf("renamed %s %q to %q", kind, name, to)), nil
 }
 
 func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (toolResult, error) {

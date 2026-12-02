@@ -891,3 +891,28 @@ func TestMCPNotes(t *testing.T) {
 		t.Errorf("the screen's note stayed: %q", txt)
 	}
 }
+
+func TestMCPRenameItemTakesWhatPointsAtIt(t *testing.T) {
+	db := testDB(t)
+	resps := mcpCall(t, NewRegistry(), db,
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `fragment Card { Box { Slot } }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Box goto="A" }`}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "C" { Card { Box goto="A" } }`}),
+		call("write_item", map[string]any{"project": "P", "source": `note "N" on="A" text="why"`}),
+		call("rename_item", map[string]any{"project": "P", "kind": "screen", "name": "A", "new": "Login"}),
+		call("rename_item", map[string]any{"project": "P", "kind": "fragment", "name": "Card", "new": "Panel"}),
+		call("read_project", map[string]any{"project": "P"}),
+	)
+	for _, i := range []int{5, 6} {
+		if txt, isErr := toolText(t, resps[i]); isErr {
+			t.Fatalf("rename %d: %s", i, txt)
+		}
+	}
+	txt, _ := toolText(t, resps[7])
+	for _, want := range []string{`screen "Login" { Box goto="Login" }`, `screen "C" { Panel { Box goto="Login" } }`, `note "N" on="Login"`, `fragment Panel`} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("no %s in\n%s", want, txt)
+		}
+	}
+}
