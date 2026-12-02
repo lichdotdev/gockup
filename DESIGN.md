@@ -194,6 +194,7 @@ The changed frames move as they come (board_motion.go), so the user sees the mod
 - an edited screen has a green band sweep down it in 600ms;
 - then the outline glows once, for 500ms, and stays as above;
 - while the model's writes keep coming (3 seconds apart at most), a light runs round the outline of the
-  frame it touched last and the toast's pencil is three pulsing dots.
+  frame it touched last, a green band of light sweeps across that frame's title, as chats do over
+  "Thinking", and the toast's pencil is three pulsing dots.
 
 The model writes a screen whole, in one write: the window animates its coming, not its building.

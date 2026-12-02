@@ -11,6 +11,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/widget/material"
 )
 
 // How a frame the model changed comes in (DESIGN.md › What the model changes).
@@ -172,4 +173,37 @@ func layoutWorking(gtx layout.Context, col color.NRGBA) layout.Dimensions {
 	}
 	gtx.Execute(op.InvalidateCmd{})
 	return layout.Dimensions{Size: image.Pt(3*d+2*gap, d)}
+}
+
+// shimmerFor is how long the band of light takes across the title of the
+// frame the model is at work on; shimmerBand its half width, dp.
+const (
+	shimmerFor  = 1400 * time.Millisecond
+	shimmerBand = 28
+)
+
+// layoutTitleShimmer runs a band of light across the title, of size, of the
+// frame the model is at work on, as chats do over "Thinking".
+func (b *board) layoutTitleShimmer(gtx layout.Context, th *material.Theme, name string, at f32.Point, width int, size image.Point) {
+	m, ok := b.motion[name]
+	if !ok || name != b.working || !gtx.Now.Before(b.workingUntil) {
+		return
+	}
+	half := float32(gtx.Dp(shimmerBand))
+	t := float32(gtx.Now.Sub(m.at)%shimmerFor) / float32(shimmerFor)
+	cx := -half + t*(float32(size.X)+2*half)
+	origin := image.Pt(int(at.X), int(at.Y)-size.Y-gtx.Dp(frameTitle))
+	fade := changedColor
+	fade.A = 0
+	for _, side := range [][2]float32{{cx - half, cx}, {cx + half, cx}} {
+		// each half fades from its outer edge to the bright middle
+		rec := op.Record(gtx.Ops)
+		paint.LinearGradientOp{Stop1: f32.Pt(side[0], 0), Color1: fade, Stop2: f32.Pt(side[1], 0), Color2: changedColor}.Add(gtx.Ops)
+		gradient := rec.Stop()
+		lo, hi := min(side[0], side[1]), max(side[0], side[1])
+		cl := clip.Rect{Min: origin.Add(image.Pt(int(lo), 0)), Max: origin.Add(image.Pt(int(hi)+1, size.Y))}.Push(gtx.Ops)
+		drawFrameTitle(gtx, th, name, at, width, gradient)
+		cl.Pop()
+	}
+	gtx.Execute(op.InvalidateCmd{})
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -18,6 +19,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
@@ -722,6 +724,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: r.Min.Sub(image.Pt(0, titleH)), Max: r.Max}})
 		if titleFits(image.Rect(r.Min.X, r.Min.Y-titleH, r.Max.X, r.Min.Y), rects, i) {
 			dims := layoutFrameTitle(gtx, th, sc.Name, at, r.Dx())
+			b.layoutTitleShimmer(gtx, th, sc.Name, at, r.Dx(), dims.Size)
 			if s, ok := statuses[sc.Name]; ok {
 				gap := gtx.Dp(6)
 				layoutTitleStatus(gtx, th, s, image.Pt(r.Min.X+dims.Size.X+gap, int(at.Y)-gtx.Dp(frameTitle)-dims.Size.Y/2), r.Dx()-dims.Size.X-gap)
@@ -823,14 +826,19 @@ func titleFits(title image.Rectangle, frames []image.Rectangle, i int) bool {
 // whatever the zoom, as a board does; a name wider than the frame (width, in
 // pixels) ends in an ellipsis rather than running over the next frame's.
 func layoutFrameTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point, width int) layout.Dimensions {
-	l := material.Label(th, 12, name)
-	l.Color = frameTitleColor
-	l.Font.Typeface = "sans-serif"
-	l.MaxLines = 1
+	m := op.Record(gtx.Ops)
+	paint.ColorOp{Color: frameTitleColor}.Add(gtx.Ops)
+	return drawFrameTitle(gtx, th, name, at, width, m.Stop())
+}
+
+// drawFrameTitle draws a frame's title above at, its glyphs painted with
+// material.
+func drawFrameTitle(gtx layout.Context, th *material.Theme, name string, at f32.Point, width int, material op.CallOp) layout.Dimensions {
+	l := widget.Label{MaxLines: 1}
 	tgtx := gtx
 	tgtx.Constraints = layout.Constraints{Max: image.Pt(max(width, 0), gtx.Dp(40))}
 	m := op.Record(gtx.Ops)
-	dims := l.Layout(tgtx)
+	dims := l.Layout(tgtx, th.Shaper, font.Font{Typeface: "sans-serif"}, 12, name, material)
 	call := m.Stop()
 	defer op.Offset(image.Pt(int(at.X), int(at.Y)-dims.Size.Y-gtx.Dp(frameTitle))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)

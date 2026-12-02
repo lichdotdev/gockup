@@ -9,6 +9,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/widget/material"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -69,6 +70,10 @@ func TestTheModelsChangesMove(t *testing.T) {
 	if got := a.board.arrival("A", gtx.Now); got != 1 {
 		t.Errorf("an edited frame arrives at once: %v", got)
 	}
+
+	// the title's band of light, laid out mid-lap, pushes and pops in order
+	gtx.Now = m["C"].at.Add(shimmerFor / 2)
+	a.board.layoutTitleShimmer(gtx, material.NewTheme(), "C", f32.Pt(0, 40), 200, image.Pt(80, 16))
 
 	// a frame keeps moving while the model is at work on it, then stops
 	gtx.Now = m["C"].at.Add(workingFor - time.Millisecond)
