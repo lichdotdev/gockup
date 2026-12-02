@@ -128,11 +128,14 @@ func TestAppSidebarGroups(t *testing.T) {
 			t.Fatalf("assets tab, no %s:\n%s", want, ui)
 		}
 	}
-	a.act("fold:fragment" + groupSep + "Auth")
+	// folders start closed, but the selected item's
 	if strings.Contains(a.projectScreen(), `Row name="Field"`) {
-		t.Error("a folded group still lists its items")
+		t.Error("a closed group lists its items")
 	}
-	a.act("fold:fragment" + groupSep + "Auth")
+	a.act("folder:fragment" + groupSep + "Auth")
+	if !strings.Contains(a.projectScreen(), `Row name="Field"`) {
+		t.Error("an opened group does not list its items")
+	}
 	// down from Tab goes past Gap, which is in no group, to after Field
 	a.act("sel:fragment:Tab")
 	a.act("move:fragment:2:Tab")
@@ -476,7 +479,9 @@ func TestAppContextMenu(t *testing.T) {
 	if a.menu != "" || strings.Contains(a.projectScreen(), "Popover open=true") {
 		t.Error("menu-close left the menu open")
 	}
-	// a right click on another row opens its menu and leaves the selection be
+	// a right click on another row opens its menu and leaves the selection be;
+	// B's folder, Ungrouped, starts closed
+	a.act("folder:screen" + groupSep)
 	a.act("ctx:screen:B")
 	if a.selName != "A" || a.menu != "screen:B" {
 		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)

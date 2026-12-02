@@ -93,6 +93,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   rows. Selecting a screen in the sidebar opens its group's page, and one in no group opens All screens; a
   click on a frame on the board leaves the page as it is. The crumbs show the group entered. The open
   page is a lavender pill, and the selected row under it a lighter one.
+- Folders, the screens' and the components' groups, start closed; selecting an item, from the sidebar, the
+  board or the project's opening, opens its folder once, and the user can close it again.
 - In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
   under Ungrouped, shown only when there are groups.
 - A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its tools: up,

@@ -213,8 +213,12 @@ type studio struct {
 	inspector bool
 	// tab is the sidebar's open tab; "" is screens.
 	tab dsl.DeclKind
-	// folded holds the folders closed, by kind and group joined with groupSep.
-	folded map[string]bool
+	// folded holds the sections and layers closed, by key; openFolders the folders
+	// open, by kind and group joined with groupSep: a folder starts closed.
+	folded, openFolders map[string]bool
+	// shownSel is the selection whose folder was last opened for it, so a new
+	// selection opens its folder once and the user can close it again
+	shownSel string
 	// menu is the row whose more menu is open.
 	menu string
 	// layer is the layer of the selected screen picked in its tree.
@@ -659,6 +663,8 @@ func (a *studio) act(action string) {
 		a.settings, a.menu = true, ""
 	case "settings-close":
 		a.settings = false
+	case "folder":
+		a.openFolder(arg, !a.openFolders[arg])
 	case "fold":
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -1223,7 +1229,29 @@ func (a *studio) canvasScreen() *dsl.Screen {
 	return f.Screens[0]
 }
 
+// openFolder opens or closes the folder named key.
+func (a *studio) openFolder(key string, open bool) {
+	if a.openFolders == nil {
+		a.openFolders = map[string]bool{}
+	}
+	a.openFolders[key] = open
+}
+
+// showSelection opens the folder of an item newly selected, wherever it was
+// selected from: the sidebar, the board or the project's opening.
+func (a *studio) showSelection() {
+	sel := string(a.selKind) + ":" + a.selName
+	if sel == a.shownSel {
+		return
+	}
+	a.shownSel = sel
+	if i := findDecl(a.decls, a.selKind, a.selName); i >= 0 {
+		a.openFolder(string(a.selKind)+groupSep+a.decls[i].Group, true)
+	}
+}
+
 func (a *studio) projectScreen() string {
+	a.showSelection()
 	broken := map[string]string{} // declaration label → dot color
 	for _, p := range a.probs {
 		if !p.Warning {
@@ -1437,8 +1465,8 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 			return
 		}
 		key := string(kind) + groupSep + group
-		fmt.Fprintf(b, "Section title=%q chevron=%q open=%q indent=%d\n", strings.ToUpper(title), chevron(a.folded[key]), "fold:"+key, indent)
-		if !a.folded[key] {
+		fmt.Fprintf(b, "Section title=%q chevron=%q open=%q indent=%d\n", strings.ToUpper(title), chevron(!a.openFolders[key]), "folder:"+key, indent)
+		if a.openFolders[key] {
 			rows(group, indent+8)
 		}
 	}
@@ -1471,8 +1499,8 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 			continue
 		}
 		key := string(dsl.ScreenDecl) + groupSep + g
-		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(a.folded[key]), "#6e6e78", "fold:"+key, "page:"+g, a.paged && a.page == g)
-		if !a.folded[key] {
+		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g)
+		if a.openFolders[key] {
 			rows(g, 30)
 		}
 	}

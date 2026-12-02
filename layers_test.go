@@ -139,3 +139,28 @@ func TestSelectingAScreenEntersItsFolder(t *testing.T) {
 		t.Errorf("a screen in no folder shows them all: paged %v, %d screens", a.paged, len(a.boardScreens()))
 	}
 }
+
+func TestFoldersStartClosedButTheSelectedOnes(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`, Group: "Bits"},
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Gap }`, Group: "One"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`, Group: "Two"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	src := a.projectScreen()
+	if !strings.Contains(src, `Row name="A"`) || strings.Contains(src, `Row name="B"`) {
+		t.Errorf("at open: A's folder open (selected), B's closed; A shown %v, B shown %v", strings.Contains(src, `Row name="A"`), strings.Contains(src, `Row name="B"`))
+	}
+	a.act("folder:" + string(dsl.ScreenDecl) + groupSep + "Two")
+	if !strings.Contains(a.projectScreen(), `Row name="B"`) {
+		t.Error("a click on the closed folder does not open it")
+	}
+	a.act("tab:fragment")
+	if strings.Contains(a.projectScreen(), `Row name="Gap"`) {
+		t.Error("a component folder starts open")
+	}
+}
