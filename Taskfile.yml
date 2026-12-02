@@ -18,6 +18,13 @@ tasks:
     cmds:
       - go run {{.CMD}} mcp -db {{.DEV_DB}}
 
+  mcp:
+    desc: MCP server on the user's database, where the gockup project lives (claude mcp add gockup -- task -d <repo> mcp)
+    # stdout is the MCP channel: nothing but the server may write to it
+    silent: true
+    cmds:
+      - go run {{.CMD}} mcp
+
   dev:seed:
     desc: Import the examples into the dev database
     cmds:

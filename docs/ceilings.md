@@ -53,6 +53,8 @@ file is the trap alone.
 
 ## Mockups
 
-- **The mockup project lives in `.dev/gockup.db`**, outside git.
+- **The mockup project lives in the user's database** (`~/.config/gockup/gockup-material.db` on Linux),
+  outside git. `task mcp` runs the current source on it: a change that migrates the database leaves the
+  installed window refusing it until `task install` builds it again.
 - **The light mockups are copies** (`Light…` fragments, "… – light" screens), made with the same color map as
   the window's theme: a change to a dark fragment does not reach its light twin; change both.

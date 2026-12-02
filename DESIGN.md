@@ -7,7 +7,7 @@ The decisions behind the gockup window's UI. Change one here first, then in the 
 - The app's UI is a gockup screen: [app.gockup](app.gockup) holds its fragments, `app.go` writes the
   screens that use them. Colors live in `app.gockup`; the few the generated source needs are constants
   in `app.go`.
-- A change to the UI starts as a mockup in the `gockup` project (the dev database), written through the
+- A change to the UI starts as a mockup in the `gockup` project (the user's database), written through the
   MCP tools as a user would, in both themes: the light one beside the dark one. Options go side by side with the current UI for comparison, a before and an
   after for a single direction. Options not chosen are deleted; the project keeps only mockups of the UI
   as it is.

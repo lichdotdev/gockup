@@ -15,12 +15,13 @@ mockups. It is a library: each design system builds its own binary (`cmd/gockup-
 - **How the window looks and behaves**: `DESIGN.md`. Read it before drawing or changing UI; a decision the
   user makes lands there in the same commit, before the code.
 - **Writing mockups of many screens**: `docs/AUTHORING.md`.
-- **Every task**: `task --list`. `task dev` runs the window on the dev database `.dev/gockup.db`, away from
-  the user's own; `task dev:mcp` is the MCP server on it.
+- **Every task**: `task --list`. The `gockup` project, gockup's own mockups, lives in the user's database,
+  the one the installed window (`task install`) opens; `task mcp` is the MCP server on it. `task dev` and
+  `task dev:mcp` are a scratch database, `.dev/gockup.db`, for trying what could break the user's.
 
 ## Workflow for a UI change
 
-1. Mock it up first in the `gockup` project of the dev database, through the MCP tools, as a user would:
+1. Mock it up first in the `gockup` project of the user's database, through the MCP tools, as a user would:
    options side by side with the current UI, or a before and an after. Every mockup in **both themes**: the
    light one beside the dark one, in the same page.
 2. Render each with `render_screen` and look at it before showing it.
