@@ -1,0 +1,175 @@
+// Trailhead, an app to book guided hikes: a journey from the trips to a paid booking, its error
+// state, and notes on why it is so. The colors are the app's; the widgets, the design system's.
+
+group "Parts" {
+  // the app's ground, its content scrolling over the tab bar
+  fragment AppScreen trips="#8b958f" booked="#8b958f" me="#8b958f" {
+    Box color="#faf7f1" fill=true {
+      Flex axis=vertical align=stretch {
+        Inset top=28 left=24 right=24 weight=1 { Flex axis=vertical spacing=16 align=stretch { Slot } }
+        Box color="#ffffff" {
+          Inset top=12 bottom=14 {
+            Flex axis=horizontal {
+              TabItem text="Trips" icon="compass.svg" color=$trips weight=1
+              TabItem text="Booked" icon="ticket.svg" color=$booked weight=1
+              TabItem text="Profile" icon="user.svg" color=$me weight=1
+            }
+          }
+        }
+      }
+    }
+  }
+
+  fragment TabItem text="" icon="compass.svg" color="#8b958f" {
+    Center axis=horizontal {
+      Flex axis=vertical spacing=4 align=center { Image src=$icon width=20 color=$color Caption text=$text color=$color }
+    }
+  }
+
+  // a step of the booking: a way back, the title, the content and its one action
+  fragment StepScreen title="" action="" back="" next="" {
+    Box color="#faf7f1" fill=true {
+      Inset top=28 bottom=24 left=24 right=24 {
+        Flex axis=vertical spacing=20 align=stretch {
+          Flex axis=horizontal align=center spacing=12 {
+            Box color="#ffffff" radius=999 goto=$back { Inset all=8 { Image src="back.svg" width=18 color="#1c2421" } }
+            H6 text=$title color="#1c2421"
+          }
+          Flex axis=vertical spacing=16 align=stretch weight=1 { Slot }
+          Box goto=$next { Flex axis=vertical align=stretch { Button text=$action background="#1f5c4a" } }
+        }
+      }
+    }
+  }
+
+  fragment TripCard name="" detail="" price="" photo="ridge.svg" open="" {
+    Box color="#ffffff" radius=16 goto=$open {
+      Flex axis=vertical align=stretch {
+        Image src=$photo width=312
+        Inset top=12 bottom=14 left=16 right=16 {
+          Flex axis=horizontal align=center {
+            Flex axis=vertical spacing=2 weight=1 {
+              Subtitle1 text=$name color="#1c2421"
+              Caption text=$detail color="#6b756f"
+            }
+            Subtitle1 text=$price color="#1f5c4a"
+          }
+        }
+      }
+    }
+  }
+
+  fragment Chip text="" bg="#ffffff" color="#4d5751" {
+    Box color=$bg radius=999 { Inset top=7 bottom=7 left=14 right=14 { Caption text=$text color=$color } }
+  }
+
+  fragment Stat value="" label="" {
+    Box color="#ffffff" radius=12 {
+      Inset all=12 { Flex axis=vertical spacing=2 { Subtitle1 text=$value color="#1c2421" Caption text=$label color="#6b756f" } }
+    }
+  }
+
+  fragment Line label="" value="" color="#1c2421" {
+    Flex axis=horizontal align=center { Body2 text=$label color="#6b756f" weight=1 Body2 text=$value color=$color }
+  }
+
+  fragment Panel {
+    Box color="#ffffff" radius=16 { Inset all=16 { Flex axis=vertical spacing=12 align=stretch { Slot } } }
+  }
+
+  fragment Alert text="" {
+    Box color="#fdecea" radius=12 {
+      Inset all=12 {
+        Flex axis=horizontal spacing=10 align=center { Image src="alert.svg" width=18 color="#b3261e" Body2 text=$text color="#b3261e" weight=1 }
+      }
+    }
+  }
+}
+
+group "Booking" {
+  screen "Trips" width=360 height=720 {
+    AppScreen trips="#1f5c4a" {
+      Flex axis=vertical spacing=2 { Body2 text="Saturday, 12 June" color="#6b756f" H5 text="Where to next?" color="#1c2421" }
+      Flex axis=horizontal spacing=8 {
+        Chip text="All" bg="#1f5c4a" color="#ffffff"
+        Chip text="Easy"
+        Chip text="Overnight"
+        Chip text="Lakes"
+      }
+      TripCard name="Copper Ridge" detail="14 km · moderate · 4 spots left" price="$48" photo="ridge.svg" open="Trip"
+      TripCard name="Mirror Lake" detail="8 km · easy · 9 spots left" price="$32" photo="lake.svg" open="Trip"
+    }
+  }
+
+  screen "Trip" width=360 height=720 {
+    StepScreen title="Copper Ridge" action="Book for $48" back="Trips" next="Booking" {
+      Box radius=16 { Image src="ridge.svg" width=312 }
+      Flex axis=horizontal spacing=8 {
+        Stat value="14 km" label="Distance" weight=1
+        Stat value="620 m" label="Climb" weight=1
+        Stat value="5 h" label="Walking" weight=1
+      }
+      Subtitle1 text="Your guide, Marta" color="#1c2421"
+      Body2 text="Up the old mining path to the ridge, lunch at the hut, and down through the larches. Bring layers: it blows up there." color="#4d5751"
+      Flex axis=horizontal spacing=8 { Chip text="Lunch" Chip text="Transport" Chip text="Poles" }
+    }
+  }
+
+  screen "Booking" width=360 height=720 {
+    StepScreen title="Who is coming?" action="Continue to payment" back="Trip" next="Payment" {
+      Panel {
+        Editor hint="Full name" text="Ana Souza"
+        Editor hint="Phone" text="+351 912 000 000"
+        CheckBox label="I have hiked 10 km before" checked=true
+      }
+      Panel {
+        Flex axis=horizontal align=center { Body1 text="Rent boots" weight=1 color="#1c2421" Switch description="Rent boots" on=true }
+        Flex axis=horizontal align=center { Body1 text="Vegetarian lunch" weight=1 color="#1c2421" Switch description="Vegetarian lunch" }
+      }
+      Panel {
+        Line label="Copper Ridge" value="$48"
+        Line label="Boots" value="$9"
+        Divider
+        Line label="Total" value="$57" color="#1f5c4a"
+      }
+    }
+  }
+
+  screen "Payment" width=360 height=720 {
+    StepScreen title="Payment" action="Pay $57" back="Booking" next="Booked" {
+      Panel {
+        Flex axis=horizontal spacing=10 align=center { Image src="card.svg" width=20 color="#1f5c4a" Subtitle1 text="Card" color="#1c2421" }
+        Editor hint="Card number" text="4242 4242 4242 4242"
+        Flex axis=horizontal spacing=16 { Editor hint="MM / YY" text="08 / 29" weight=1 Editor hint="CVC" text="123" password=true weight=1 }
+        CheckBox label="Keep this card" checked=true
+      }
+      Panel { Line label="Total" value="$57" color="#1f5c4a" Caption text="Free to cancel until Thursday" color="#6b756f" }
+    }
+  }
+
+  screen "Payment – declined" width=360 height=720 {
+    StepScreen title="Payment" action="Try again" back="Booking" next="Booked" {
+      Alert text="Your bank declined the card. Your spot is held for 10 minutes."
+      Panel {
+        Flex axis=horizontal spacing=10 align=center { Image src="card.svg" width=20 color="#1f5c4a" Subtitle1 text="Card" color="#1c2421" }
+        Editor hint="Card number"
+        Flex axis=horizontal spacing=16 { Editor hint="MM / YY" weight=1 Editor hint="CVC" password=true weight=1 }
+      }
+      Panel { Line label="Total" value="$57" color="#1f5c4a" }
+    }
+  }
+
+  screen "Booked" width=360 height=720 {
+    AppScreen booked="#1f5c4a" {
+      Spacer height=12
+      Center axis=horizontal { Box color="#d9ebe2" radius=999 { Inset all=18 { Image src="check.svg" width=32 color="#1f5c4a" } } }
+      Center axis=horizontal { H5 text="You're going!" color="#1c2421" }
+      Center axis=horizontal { Body2 text="Marta meets you at the station at 7:30." color="#6b756f" }
+      TripCard name="Copper Ridge" detail="Saturday, 19 June · 1 hiker · boots" price="Paid" photo="ridge.svg"
+      Panel { Line label="Meeting point" value="North station" Line label="Back by" value="17:00" }
+    }
+  }
+}
+
+note "Held spot" on="Payment – declined" status=decided x=390 y=60 text="The spot stays held while they fix the card: losing it on a typo was the top complaint."
+note "One action" on="Trip" status=todo x=40 y=740 text="Show the next dates under the button?"
