@@ -191,7 +191,12 @@ type studio struct {
 	// dot in the sidebar and outlined screens a green outline until they are
 	// selected; toast is the batch the toast at the bottom tells about.
 	marked, outlined map[string]bool
-	toast            []change
+	// dragLists are the sidebar's lists of rows, by kind, that a drag
+	// reorders; dragKind the one being laid out and dragLaid its last Drag.
+	dragLists map[string]*dragList
+	dragKind  string
+	dragLaid  *dragTarget
+	toast     []change
 	// toastFrom is the project's last change before the toast's batch, where
 	// its Undo stops; lastChange is the last change at the last load.
 	toastFrom, lastChange int64
@@ -367,6 +372,18 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			a.sideLaid = int(c.Number("width"))
 			return layout.Dimensions{Size: size}
 		},
+	})
+	ui.Register("DragList", Component{
+		Doc:      "its children one under the other, stretched; a drag moves a Drag row among them",
+		Children: true,
+		Props:    []Prop{{Name: "kind", Type: String}},
+		Layout:   a.layoutDragList,
+	})
+	ui.Register("Drag", Component{
+		Doc:      "a row of the DragList around it: an item a drag moves, or with none a group's head it drops into",
+		Children: true,
+		Props:    []Prop{{Name: "item", Type: String}, {Name: "group", Type: String}},
+		Layout:   a.layoutDrag,
 	})
 	ui.Register("Working", Component{
 		Doc:   "three dots pulsing one after the other: the model at work",
@@ -634,7 +651,7 @@ func (a *studio) act(action string) {
 	}
 	verb, arg, _ := strings.Cut(action, ":")
 	a.status = ""
-	if slices.Contains([]string{"home", "open", "move", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
+	if slices.Contains([]string{"home", "open", "move", "drop", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
 		// the toast's Undo goes back past the model's changes only: once the
 		// user changes something too, it would take theirs as well
 		a.toast = nil
@@ -781,6 +798,8 @@ func (a *studio) act(action string) {
 		pos, name, _ := strings.Cut(rest, ":")
 		to, _ := strconv.Atoi(pos)
 		err = a.db.Move(a.project, dsl.DeclKind(kind), name, to)
+	case "drop":
+		err = a.dropAction(arg)
 	case "del":
 		if a.confirmed(action) {
 			kind, name, _ := strings.Cut(arg, ":")
@@ -1385,13 +1404,6 @@ func (a *studio) inspectorPanel(b *strings.Builder) {
 	b.WriteString("}\n")
 }
 
-func arrowColor(action string) string {
-	if action == "" {
-		return "#00000000"
-	}
-	return mutedColor
-}
-
 // kindIcon is the icon of a kind's rows and its color: screens blue,
 // components lavender, images green.
 var kindIcon = map[dsl.DeclKind][2]string{
@@ -1460,6 +1472,10 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 		fmt.Fprintf(b, "Inset left=%d top=8 bottom=4 { Text text=%q size=13 color=%q }\n", indent+8, "none yet", mutedColor)
 		return
 	}
+	if kind != assetKind {
+		fmt.Fprintf(b, "DragList kind=%q {\n", kind)
+		defer b.WriteString("}\n")
+	}
 	var groups []string
 	for _, it := range items {
 		if it.Group != "" && !slices.Contains(groups, it.Group) {
@@ -1497,7 +1513,7 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 			return
 		}
 		key := string(kind) + groupSep + group
-		fmt.Fprintf(b, "Section title=%q chevron=%q open=%q indent=%d\n", strings.ToUpper(title), chevron(!a.openFolders[key]), "folder:"+key, indent)
+		fmt.Fprintf(b, "Drag group=%q { Section title=%q chevron=%q open=%q indent=%d }\n", group, strings.ToUpper(title), chevron(!a.openFolders[key]), "folder:"+key, indent)
 		if a.openFolders[key] {
 			rows(group, indent+8)
 		}
@@ -1531,7 +1547,9 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 			continue
 		}
 		key := string(dsl.ScreenDecl) + groupSep + g
+		fmt.Fprintf(b, "Drag group=%q {\n", g)
 		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g)
+		b.WriteString("}\n")
 		if a.openFolders[key] {
 			rows(g, 30)
 		}
@@ -1598,20 +1616,15 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		return
 	}
 	open := a.menu == ref
+	if kind != assetKind {
+		fmt.Fprintf(b, "Drag item=%q group=%q {\n", name, items[slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == name })].Group)
+		defer b.WriteString("}\n")
+	}
 	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, a.menuBeside(), "ctx:"+ref)
 	defer b.WriteString("}\n")
 	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
 	switch {
 	case selected:
-		// up and down move among the siblings of the group, so the position
-		// given is the neighbour's among all items of the kind
-		var up, down string
-		if kind != assetKind && i > 0 {
-			up = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i-1]), name)
-		}
-		if kind != assetKind && i < len(siblings)-1 {
-			down = fmt.Sprintf("move:%s:%d:%s", kind, index(siblings[i+1]), name)
-		}
 		bg := "#9b8cff26"
 		if a.paged && kind == dsl.ScreenDecl {
 			bg = "#9b8cff14" // lighter than the open page's head right above it
@@ -1621,8 +1634,8 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 			key := screenFold(dsl.Decl{Kind: kind, Name: name}.Label())
 			chev, chevColor, fold = chevron(a.folded[key]), mutedColor, "fold:"+key
 		}
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
-			name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93", chev, chevColor, max(0, indent-chevronGutter), fold)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
+			name, icon, iconColor, dot, bg, indent, "sel:"+ref, "menu:"+ref, "#8a8a93", chev, chevColor, max(0, indent-chevronGutter), fold)
 	case open:
 		// the row a right click opened the menu of, not selected
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#26262b\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)

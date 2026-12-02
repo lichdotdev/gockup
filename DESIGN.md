@@ -97,8 +97,12 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   board or the project's opening, opens its folder once, and the user can close it again.
 - In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
   under Ungrouped, shown only when there are groups.
-- A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its tools: up,
-  down, more. An item with problems paints its icon red or yellow.
+- A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its menu's
+  `⋯`. An item with problems paints its icon red or yellow.
+- A row is reordered by dragging it (screens and components; images stay in name order): it fades while a
+  2dp lavender line shows where it drops, before or after the row under the pointer; dropped on a group's
+  head it goes first in that group, dropped among another group's rows it moves to that group. One change
+  for Undo.
 - A row's actions (move to a group, new group, delete) are a context menu: from the row's more button or a
   right click, floating 8dp past the sidebar's edge, level with the row, over the board. Esc or a click
   outside closes it, and that click still does what it was on (a right click on another row opens that

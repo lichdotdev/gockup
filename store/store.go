@@ -367,39 +367,58 @@ func (d *DB) Move(project string, kind dsl.DeclKind, name string, to int) error 
 		return err
 	}
 	return d.tx(project, func(tx *sql.Tx, id int64) error {
-		rows, err := tx.Query("SELECT name FROM "+table+" WHERE project_id = ? ORDER BY position", id)
-		if err != nil {
+		return move(tx, table, id, kind, name, to)
+	})
+}
+
+// MoveInto puts the item in group at position to among its kind, as Move
+// does: one change for Undo.
+func (d *DB) MoveInto(project string, kind dsl.DeclKind, name, group string, to int) error {
+	table, err := table(kind)
+	if err != nil {
+		return err
+	}
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		if _, err := tx.Exec("UPDATE "+table+" SET grp = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", strings.TrimSpace(group), id, name); err != nil {
 			return err
 		}
-		var names []string
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				rows.Close()
-				return err
-			}
-			names = append(names, n)
-		}
-		rows.Close()
-		from := -1
-		for i, n := range names {
-			if n == name {
-				from = i
-			}
-		}
-		if from < 0 {
-			return fmt.Errorf("%s %s: %w", kind, name, ErrNotFound)
-		}
-		names = append(names[:from], names[from+1:]...)
-		to = min(max(to, 0), len(names))
-		names = append(names[:to], append([]string{name}, names[to:]...)...)
-		for i, n := range names {
-			if _, err := tx.Exec("UPDATE "+table+" SET position = ? WHERE project_id = ? AND name = ?", i, id, n); err != nil {
-				return err
-			}
-		}
-		return nil
+		return move(tx, table, id, kind, name, to)
 	})
+}
+
+func move(tx *sql.Tx, table string, id int64, kind dsl.DeclKind, name string, to int) error {
+	rows, err := tx.Query("SELECT name FROM "+table+" WHERE project_id = ? ORDER BY position", id)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return err
+		}
+		names = append(names, n)
+	}
+	rows.Close()
+	from := -1
+	for i, n := range names {
+		if n == name {
+			from = i
+		}
+	}
+	if from < 0 {
+		return fmt.Errorf("%s %s: %w", kind, name, ErrNotFound)
+	}
+	names = append(names[:from], names[from+1:]...)
+	to = min(max(to, 0), len(names))
+	names = append(names[:to], append([]string{name}, names[to:]...)...)
+	for i, n := range names {
+		if _, err := tx.Exec("UPDATE "+table+" SET position = ? WHERE project_id = ? AND name = ?", i, id, n); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ErrChanged refuses an import over a project changed since its last import or export.

@@ -653,3 +653,22 @@ func TestSettings(t *testing.T) {
 		t.Errorf("forgotten theme = %q", got)
 	}
 }
+
+func TestMoveIntoIsOneChange(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B"), screen("C")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MoveInto("P", dsl.ScreenDecl, "C", "G", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "C(G) A B" {
+		t.Errorf("after MoveInto: %q", got)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(t, db); got != "A B C" {
+		t.Errorf("after undo: %q", got)
+	}
+}
