@@ -12,6 +12,7 @@ type DeclKind string
 const (
 	FragmentDecl DeclKind = "fragment"
 	ScreenDecl   DeclKind = "screen"
+	NoteDecl     DeclKind = "note"
 )
 
 // Decl is one top-level declaration kept on its own, as a project stores it.
@@ -25,8 +26,8 @@ type Decl struct {
 
 // Label names the declaration in error messages.
 func (d Decl) Label() string {
-	if d.Kind == ScreenDecl {
-		return "screen " + strconv.Quote(d.Name)
+	if d.Kind == ScreenDecl || d.Kind == NoteDecl {
+		return string(d.Kind) + " " + strconv.Quote(d.Name)
 	}
 	return string(d.Kind) + " " + d.Name
 }
@@ -40,6 +41,9 @@ func ParseDecl(text string) (Decl, error) {
 	if len(f.Fragments) == 1 {
 		return Decl{Kind: FragmentDecl, Name: f.Fragments[0].Name, Text: f.Fragments[0].Source}, nil
 	}
+	if len(f.Notes) == 1 {
+		return Decl{Kind: NoteDecl, Name: f.Notes[0].Name, Text: f.Notes[0].Source}, nil
+	}
 	return Decl{Kind: ScreenDecl, Name: f.Screens[0].Name, Text: f.Screens[0].Source}, nil
 }
 
@@ -51,8 +55,8 @@ func parseOne(text string) (*File, error) {
 	if len(imports) > 0 {
 		return nil, &Error{imports[0].line, "a stored declaration cannot import; its project's fragments are already in scope"}
 	}
-	if n := len(f.Fragments) + len(f.Screens); n != 1 {
-		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment or screen, got %d", n)}
+	if n := len(f.Fragments) + len(f.Screens) + len(f.Notes); n != 1 {
+		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment, screen or note, got %d", n)}
 	}
 	return f, nil
 }
@@ -80,8 +84,14 @@ func ParseDecls(decls []Decl) (*File, error) {
 			}
 			tagFile(s.Root, label)
 		}
+		for _, n := range sub.Notes {
+			if f.Note(n.Name) != nil {
+				return nil, fmt.Errorf("%s: duplicate note", label)
+			}
+		}
 		f.Fragments = append(f.Fragments, sub.Fragments...)
 		f.Screens = append(f.Screens, sub.Screens...)
+		f.Notes = append(f.Notes, sub.Notes...)
 	}
 	if err := expandFile(f); err != nil {
 		return nil, err
@@ -102,6 +112,9 @@ func SplitFile(path string) ([]Decl, error) {
 	}
 	for _, s := range f.Screens {
 		decls = append(decls, Decl{ScreenDecl, s.Name, s.Source, s.Group})
+	}
+	for _, n := range f.Notes {
+		decls = append(decls, Decl{NoteDecl, n.Name, n.Source, ""})
 	}
 	return decls, nil
 }

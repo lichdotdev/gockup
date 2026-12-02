@@ -103,8 +103,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
   till that one comes; from 100% up, where few fit the window, it is always live. A frame that is live
   but not selected takes no clicks itself: a click selects it.
-- Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
-  and shortcuts in a tooltip.
+- Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans, Note (N) places a note.
+  Each tool shows its name and shortcuts in a tooltip.
 
 ### Journey layout
 
@@ -121,6 +121,27 @@ a model lays it out on purpose with `list_places` and `place_screens`.
   (160dp for 800 tall), so steps read apart from states and every title fits.
 - Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened: screens, components,
   places and images, a deleted image's bytes included while the history still holds it.
+
+## Notes
+
+Context on the board, for the user and for the model: why a screen is the way it is, what is still to do.
+
+- A note is a card (`#1c1c20`, border `#2e2e35`, 12dp corners, 220dp wide) with its text always in sight:
+  its status on top, the text, then where and whose it is ("On Login · you, Dec 1"). It scales with the
+  zoom, as the frames do.
+- Pinned to a frame it goes where the frame goes; free, it stays where it was put on the ground. Dropped on
+  a frame it pins to it, on the ground it comes loose. Deleting a screen deletes its notes with it.
+- Three statuses: To do (`#a8a8b2`), In progress (`#f5b14c`), Decided (`#3ecf8e`), a dot and the name in
+  the status color. A frame's title shows the most open status of its notes (In progress, then To do,
+  then Decided) as a pill tinted at `1f`, when it fits beside the title.
+- The Note tool, then a click on a frame or the ground, opens a new note there and goes back to Move. The
+  card itself turns into the field, outlined in lavender (280dp wide, for the statuses side by side):
+  the statuses to pick, the text with the cursor, where it is. A click outside keeps it, Esc drops it, an
+  empty one is dropped. Enter is a new line.
+- A double click on a note opens it the same way, with Delete where Esc was; a click selects it
+  (lavender border) and Delete or Backspace deletes it. Every change is one Ctrl+Z.
+- The model writes notes through MCP like any item, stamped as the model's; it reads a screen's notes with
+  the screen.
 
 ## What the model changes
 

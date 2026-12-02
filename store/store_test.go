@@ -606,3 +606,29 @@ func TestDeletedAssetGoesWithItsLastHistory(t *testing.T) {
 		t.Error("a deleted asset no history needs is still kept")
 	}
 }
+
+func note(name, on string) dsl.Decl {
+	return dsl.Decl{Kind: dsl.NoteDecl, Name: name, Text: fmt.Sprintf(`note %q on=%q text="why"`, name, on)}
+}
+
+func TestNotesAreStoredAndUndone(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B"), note("N1", "A"), note("N2", "B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, db, "P"); got != "screen:A screen:B note:N1 note:N2" {
+		t.Fatalf("decls = %s", got)
+	}
+	if err := db.DeleteScreen("P", "A", []string{"N1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, db, "P"); got != "screen:B note:N2" {
+		t.Errorf("after deleting A and its note: %s", got)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, db, "P"); got != "screen:A screen:B note:N1 note:N2" {
+		t.Errorf("one undo brings A and its note back: %s", got)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -61,6 +62,8 @@ type tool int
 const (
 	toolMove tool = iota
 	toolHand
+	// toolNote places a note where the board is clicked, then goes back to Move.
+	toolNote
 )
 
 // board is a project's canvas: every screen as a frame over a dotted ground
@@ -100,10 +103,25 @@ type board struct {
 	// frames are where the last frame drew each screen, for hit tests.
 	frames []boardFrame
 
-	// What the caller acts on, then clears: a frame clicked, a frame dropped.
-	clicked   string
-	dropped   string
-	droppedAt f32.Point
+	// notes are where the last frame drew each note, for hit tests; editRect
+	// the note being written.
+	notes    []boardNote
+	editRect image.Rectangle
+	edit     *noteEdit
+	// selNote is the note clicked last, which Delete deletes; noteGrab the one
+	// a press is on, noteClickAt when, to tell a double click that opens it.
+	selNote, noteGrab string
+	noteClickAt       time.Duration
+	noteOpen          string
+
+	// What the caller acts on, then clears: a frame clicked, a frame dropped,
+	// a note to write (an empty one deletes it), moved or deleted.
+	clicked     string
+	dropped     string
+	droppedAt   f32.Point
+	noteSaved   *noteDraft
+	noteMoved   *noteDraft
+	noteDeleted string
 
 	// cover is the tag over the live frames that are not selected
 	cover byte
@@ -452,6 +470,7 @@ func (b *board) events(gtx layout.Context) bool {
 			key.Filter{Name: key.NameCtrl, Optional: anyModifier},
 			key.Filter{Name: "V", Optional: key.ModShift},
 			key.Filter{Name: "H", Optional: key.ModShift},
+			key.Filter{Name: "N", Optional: key.ModShift},
 		)
 		if !ok {
 			break
@@ -469,6 +488,8 @@ func (b *board) events(gtx layout.Context) bool {
 			b.tool, zoomed = toolMove, true
 		case e.State == key.Press && e.Name == "H":
 			b.tool, zoomed = toolHand, true
+		case e.State == key.Press && e.Name == "N":
+			b.tool, zoomed = toolNote, true
 		}
 	}
 	for {
@@ -494,13 +515,24 @@ func (b *board) events(gtx layout.Context) bool {
 		}
 		switch e.Kind {
 		case pointer.Press:
-			// the keys come to the board once it is clicked
-			gtx.Execute(key.FocusCmd{Tag: b})
+			// the keys come to the board once it is clicked, but for the note
+			// being written, whose field keeps them
+			if b.edit == nil || !e.Position.Round().In(b.editRect) {
+				gtx.Execute(key.FocusCmd{Tag: b})
+			}
 			if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons.Contain(pointer.ButtonTertiary) {
 				b.pressed, b.from, b.last, b.moved, b.grab = true, e.Position, e.Position, false, ""
 				// the middle button always pans, and so does a press with Ctrl down
 				// even when the board has not got the keys yet
-				if !b.hand() && !e.Buttons.Contain(pointer.ButtonTertiary) && !e.Modifiers.Contain(key.ModCtrl) {
+				panning := b.hand() || e.Buttons.Contain(pointer.ButtonTertiary) || e.Modifiers.Contain(key.ModCtrl)
+				switch {
+				case panning:
+				case b.tool == toolNote:
+					b.commitNote()
+					b.startNote(e.Position, pxPerDp(gtx))
+					b.pressed, zoomed = false, true
+				case b.pressNote(e.Position, e.Time):
+				default:
 					for _, f := range slices.Backward(b.frames) {
 						if e.Position.Round().In(f.rect) {
 							b.grab, b.dragAt = f.name, f.place
@@ -519,12 +551,15 @@ func (b *board) events(gtx layout.Context) bool {
 			b.moved = true
 			step := e.Position.Sub(b.last)
 			b.last = e.Position
-			if b.grab == "" {
+			if b.grab == "" && b.noteGrab == "" {
 				b.offset = b.offset.Add(step)
 			} else {
 				b.dragAt = b.dragAt.Add(step.Mul(1 / (b.zoom * pxPerDp(gtx))))
 			}
 		case pointer.Release:
+			if b.pressed && b.noteGrab != "" {
+				b.releaseNote(pxPerDp(gtx))
+			}
 			if b.pressed && b.grab != "" {
 				// a frame dragged is selected too, as in Figma
 				b.clicked = b.grab
@@ -619,9 +654,10 @@ func pxPerDp(gtx layout.Context) float32 {
 
 // layout draws the board with sess; stored holds the frames dragged by hand.
 // It reports whether the zoom changed, for the zoom bar's label.
-func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, selected string) bool {
+func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, notes []*dsl.Note, selected string) bool {
 	b.size = gtx.Constraints.Max
 	zoomed := b.events(gtx)
+	b.noteKeys(gtx)
 	places := boardPlaces(screens, stored)
 	px := pxPerDp(gtx)
 	if b.fit || b.zoom == 0 {
@@ -657,6 +693,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 
 	b.frames = b.frames[:0]
 	titleH := gtx.Dp(frameTitle) + gtx.Sp(16)
+	statuses := noteStatuses(notes)
 	for i, sc := range screens {
 		switch {
 		case b.pressed && b.moved && b.grab == sc.Name:
@@ -679,7 +716,11 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
 		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: r.Min.Sub(image.Pt(0, titleH)), Max: r.Max}})
 		if titleFits(image.Rect(r.Min.X, r.Min.Y-titleH, r.Max.X, r.Min.Y), rects, i) {
-			layoutFrameTitle(gtx, th, sc.Name, at, r.Dx())
+			dims := layoutFrameTitle(gtx, th, sc.Name, at, r.Dx())
+			if s, ok := statuses[sc.Name]; ok {
+				gap := gtx.Dp(6)
+				layoutTitleStatus(gtx, th, s, image.Pt(r.Min.X+dims.Size.X+gap, int(at.Y)-gtx.Dp(frameTitle)-dims.Size.Y/2), r.Dx()-dims.Size.X-gap)
+			}
 		}
 
 		radius := int(frameRadius * px * b.zoom)
@@ -716,11 +757,18 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			paint.FillShape(gtx.Ops, col, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
 	}
+	framePlaces := make(map[string]f32.Point, len(b.frames))
+	for _, f := range b.frames {
+		framePlaces[f.name] = f.place
+	}
+	b.layoutNotes(gtx, th, notes, framePlaces)
 	switch {
 	case b.pressed && b.moved:
 		pointer.CursorGrabbing.Add(gtx.Ops)
 	case b.hand():
 		pointer.CursorGrab.Add(gtx.Ops)
+	case b.tool == toolNote:
+		pointer.CursorCrosshair.Add(gtx.Ops)
 	default:
 		pointer.CursorDefault.Add(gtx.Ops)
 	}

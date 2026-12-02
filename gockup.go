@@ -270,6 +270,12 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 	for _, s := range f.Screens {
 		walk(s.Root)
 	}
+	for _, n := range f.Notes {
+		if n.On != "" && f.Screen(n.On) == nil {
+			label := dsl.Decl{Kind: dsl.NoteDecl, Name: n.Name}.Label()
+			probs = append(probs, Problem{Line: n.Line, Msg: fmt.Sprintf("on must name a screen of this project, got %q", n.On), File: label})
+		}
+	}
 	return probs
 }
 

@@ -639,10 +639,7 @@ func (a *studio) act(action string) {
 			a.board.zoomAt(a.board.middle(), f)
 		}
 	case "tool":
-		a.board.tool = toolMove
-		if arg == "hand" {
-			a.board.tool = toolHand
-		}
+		a.board.tool = map[string]tool{"hand": toolHand, "note": toolNote}[arg]
 	case "zoom-fit":
 		a.board.fit = true
 	case "undo":
@@ -743,6 +740,9 @@ func (a *studio) newProject() error {
 }
 
 func (a *studio) deleteItem(kind dsl.DeclKind, name string) error {
+	if kind == dsl.ScreenDecl {
+		return deleteScreen(a.reg, a.db, a.project, a.decls, a.assets, name, notesOn(a.decls, name))
+	}
 	var rest []dsl.Decl
 	for _, d := range a.decls {
 		if d.Kind != kind || d.Name != name {
@@ -934,6 +934,21 @@ func (a *studio) boardScreens() []*dsl.Screen {
 	return out
 }
 
+// boardNotes are the notes on the board: the ones pinned to its screens, and
+// the free ones but inside a page.
+func (a *studio) boardNotes(screens []*dsl.Screen) []*dsl.Note {
+	if a.file == nil {
+		return nil
+	}
+	var out []*dsl.Note
+	for _, n := range a.file.Notes {
+		if n.On == "" && !a.paged || slices.ContainsFunc(screens, func(sc *dsl.Screen) bool { return sc.Name == n.On }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // seen takes the model's marks off an item the user went to.
 func (a *studio) seen(kind dsl.DeclKind, name string) {
 	delete(a.marked, dsl.Decl{Kind: kind, Name: name}.Label())
@@ -1063,7 +1078,9 @@ func (a *studio) loadProject() {
 					break
 				}
 			}
-			a.selKind, a.selName = first.Kind, first.Name
+			if first.Kind != dsl.NoteDecl {
+				a.selKind, a.selName = first.Kind, first.Name
+			}
 		}
 	}
 	if a.paged && !slices.ContainsFunc(decls, func(d dsl.Decl) bool { return d.Kind == dsl.ScreenDecl && d.Group == a.page }) {
@@ -1167,10 +1184,16 @@ func (a *studio) projectScreen() string {
 	b.WriteString("} }\n}\n")
 	if a.selKind == dsl.ScreenDecl {
 		on, onBg, off, offBg := "#ececf0", "#9b8cff33", "#8a8a93", "#00000000"
-		tools := fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", on, onBg, off, offBg)
-		if a.board.hand() {
-			tools = fmt.Sprintf("move=%q moveBg=%q hand=%q handBg=%q", off, offBg, on, onBg)
+		pill := func(name string, open bool) string {
+			col, bg := off, offBg
+			if open {
+				col, bg = on, onBg
+			}
+			return fmt.Sprintf("%s=%q %sBg=%q", name, col, name, bg)
 		}
+		hand := a.board.hand()
+		note := !hand && a.board.tool == toolNote
+		tools := pill("move", !hand && !note) + " " + pill("hand", hand) + " " + pill("note", note)
 		fmt.Fprintf(&b, "Inset all=10 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
 			tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
@@ -1503,6 +1526,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == key.NameEscape && a.board.cancelNote():
 		case e.Name == key.NameEscape && a.renaming != "":
 			a.act("rename-cancel")
 		case e.Name == key.NameEscape:
@@ -1518,7 +1542,11 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
 		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
 		a.board.outlined = a.outlined
-		zoomed := a.board.layout(gtx, a.th, a.sess, a.boardScreens(), a.places, a.selName)
+		screens := a.boardScreens()
+		zoomed := a.board.layout(gtx, a.th, a.sess, screens, a.places, a.boardNotes(screens), a.selName)
+		if a.writeNotes() {
+			zoomed = true
+		}
 		if name := a.board.clicked; name != "" {
 			a.board.clicked = ""
 			a.selKind, a.selName = dsl.ScreenDecl, name

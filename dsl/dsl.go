@@ -91,6 +91,7 @@ type Screen struct {
 type File struct {
 	Screens   []*Screen
 	Fragments []*Fragment
+	Notes     []*Note
 	// Deps are the files imported, directly or not, so a watcher reloads on their edits too.
 	Deps []string
 }
@@ -301,6 +302,18 @@ func parseRaw(src string) (*File, []importDecl, error) {
 	}
 	decl := func(group string) error {
 		start := p.peek()
+		if start.kind == tIdent && start.text == "note" {
+			n, err := p.note()
+			if err != nil {
+				return err
+			}
+			if f.Note(n.Name) != nil {
+				return &Error{n.Line, fmt.Sprintf("duplicate note %q", n.Name)}
+			}
+			n.Source = source(start)
+			f.Notes = append(f.Notes, n)
+			return nil
+		}
 		if start.kind == tIdent && start.text == "fragment" {
 			fr, err := p.fragment()
 			if err != nil {

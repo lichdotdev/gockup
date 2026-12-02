@@ -256,7 +256,7 @@ fragment InspectorToggle color="#8a8a93" bg="#00000000" {
 }
 
 // the board's tools: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans
-fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000000" {
+fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000000" note="#8a8a93" noteBg="#00000000" {
   Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
     Inset all=4 {
       Flex axis=horizontal align=center spacing=4 {
@@ -265,6 +265,9 @@ fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000
         }
         Tip text="Hand" key="H · Space · Ctrl" {
           Box color=$handBg radius=999 goto="tool:hand" { Inset top=6 bottom=6 left=10 right=10 { Image src="hand.svg" width=16 color=$hand } }
+        }
+        Tip text="Note" key="N" {
+          Box color=$noteBg radius=999 goto="tool:note" { Inset top=6 bottom=6 left=10 right=10 { Image src="note.svg" width=16 color=$note } }
         }
       }
     }

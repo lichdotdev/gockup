@@ -6,13 +6,16 @@ import (
 	"strconv"
 )
 
-// RenameScreen renames a screen and every goto leading to it, the ones written
-// as a fragment's argument that reaches a goto inside it too.
+// RenameScreen renames a screen, every goto leading to it, the ones written
+// as a fragment's argument that reaches a goto inside it too, and the notes
+// pinned to it.
 func RenameScreen(decls []Decl, old, name string) ([]Decl, error) {
 	if name == "" {
 		return nil, fmt.Errorf("a screen needs a name")
 	}
-	return renameStrings(decls, ScreenDecl, old, name, func(comp, prop string) bool { return prop == GotoProp })
+	return renameStrings(decls, ScreenDecl, old, name, func(comp, prop string) bool {
+		return prop == GotoProp || comp == "note" && prop == "on"
+	})
 }
 
 // RenameAsset renames an asset in every Image src drawing it, the ones written

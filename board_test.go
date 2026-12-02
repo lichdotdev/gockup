@@ -120,7 +120,7 @@ func TestBoardTools(t *testing.T) {
 	frame := func() {
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(800, 600))}
-		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, "")
+		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, nil, "")
 		router.Frame(ops)
 	}
 	send := func(evs ...event.Event) { router.Queue(evs...); frame() }
@@ -208,7 +208,7 @@ func TestCtrlShowsTheHandWithoutClickingTheBoard(t *testing.T) {
 	frame := func() bool {
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(400, 300))}
-		changed := b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+		changed := b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, nil, "")
 		router.Frame(ops)
 		return changed
 	}
@@ -247,14 +247,14 @@ func TestFitLeavesTheCoveredEdgesOut(t *testing.T) {
 	}
 	b := board{fit: true, covered: image.Pt(290, 56)}
 	gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1000, 700))}
-	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, nil, "")
 	for _, fr := range b.frames {
 		if fr.rect.Min.X < 290 || fr.rect.Min.Y < 56 || fr.rect.Max.X > 1000 || fr.rect.Max.Y > 700 {
 			t.Errorf("frame %s at %v, under the sidebar or the top bar", fr.name, fr.rect)
 		}
 	}
 	b.focus = "A"
-	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, "")
+	b.layout(gtx, material.NewTheme(), NewSession(NewRegistry()), f.Screens, nil, nil, "")
 	mid := b.frames[0].rect.Min.Add(b.frames[0].rect.Max).Div(2)
 	if want := (290 + 1000) / 2; mid.X < want-2 || mid.X > want+2 {
 		t.Errorf("focused frame centered at x %d, want the middle of the uncovered board, %d", mid.X, want)
@@ -450,7 +450,7 @@ func TestALiveFrameClickSelectsIt(t *testing.T) {
 	frame := func(selected string) {
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(800, 600))}
-		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, selected)
+		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, nil, selected)
 		router.Frame(ops)
 	}
 	frame("B")

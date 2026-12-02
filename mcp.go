@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lichdotdev/gockup/dsl"
 	"github.com/lichdotdev/gockup/store"
@@ -57,6 +58,12 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
 - Image src="logo.svg" draws an asset of the project (.svg or .png; add_asset adds one); width or height
   alone keeps its aspect, color="#rrggbb" repaints a one-color icon.
 - goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
+- Notes give context on the board, for the user and for you: why a screen is the way it is, what is
+  still to do. One line each, on its own item:
+    note "Why the eye" on="Login" status=decided x=40 y=600 text="The user asked for it in the review."
+  on pins it to a screen (x, y from the screen's top left corner, in dp), left out leaves it free on the
+  board; status is todo, doing or decided; text takes \n for a new line. read_item of a screen shows its
+  notes: read them before changing the screen, and leave one when you decide something worth knowing.
 
 Components:
 `
@@ -228,10 +235,10 @@ func schema(props map[string]any, required ...string) map[string]any {
 
 var (
 	projectArg = map[string]any{"type": "string", "description": "project name"}
-	kindArg    = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl)}, "description": "screen, or fragment (a reusable component)"}
-	nameArg    = map[string]any{"type": "string", "description": "the screen's or fragment's name"}
+	kindArg    = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl)}, "description": "screen, fragment (a reusable component) or note"}
+	nameArg    = map[string]any{"type": "string", "description": "the screen's, fragment's or note's name"}
 	groupArg   = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
-	sourceArg  = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … } or a fragment Name { … }"}
+	sourceArg  = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … } or a note \"Name\" on=\"Screen\" status=todo text=\"…\""}
 	tools      = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of the design system with its properties.", "inputSchema": schema(map[string]any{})},
 		{"name": "list_projects", "description": "List the projects with how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
@@ -263,9 +270,9 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "read_item", "description": "Read one screen or fragment of a project.",
+		{"name": "read_item", "description": "Read one screen, fragment or note of a project; a screen comes with the notes pinned to it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "write_item", "description": "Create a screen or fragment, or replace the one of the same kind and name. " +
+		{"name": "write_item", "description": "Create a screen, fragment or note, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
 		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
@@ -278,7 +285,7 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
-		{"name": "delete_item", "description": "Delete a screen or fragment; refused if the rest of the project would stop being valid (a goto or a call still uses it).",
+		{"name": "delete_item", "description": "Delete a screen, fragment or note; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto or a call still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
 			"inputSchema": schema(map[string]any{
@@ -386,7 +393,13 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		if i < 0 {
 			return toolResult{}, fmt.Errorf("no %s %q in %s", args.Kind, args.Name, args.Project)
 		}
-		return textResult(decls[i].Text), nil
+		text := decls[i].Text
+		if args.Kind == dsl.ScreenDecl {
+			for _, n := range notesOn(decls, args.Name) {
+				text += "\n\n" + decls[findDecl(decls, dsl.NoteDecl, n)].Text
+			}
+		}
+		return textResult(text), nil
 	case "write_item":
 		return s.writeItem(args.Project, args.Source, args.Group, false)
 	case "validate_item":
@@ -493,6 +506,9 @@ func (s *mcpServer) writeItem(project, src string, group *string, dryRun bool) (
 	if err != nil {
 		return toolResult{}, err
 	}
+	if d.Kind == dsl.NoteDecl {
+		d.Text = stampNote(d.Text, "model", time.Now())
+	}
 	decls, assets, err := s.read(project)
 	if err != nil {
 		return toolResult{}, err
@@ -570,6 +586,13 @@ func (s *mcpServer) deleteItem(project string, kind dsl.DeclKind, name string) (
 	i := findDecl(decls, kind, name)
 	if i < 0 {
 		return toolResult{}, fmt.Errorf("no %s %q in %s", kind, name, project)
+	}
+	if kind == dsl.ScreenDecl {
+		notes := notesOn(decls, name)
+		if err := deleteScreen(s.reg, s.db, project, decls, assets, name, notes); err != nil {
+			return toolResult{}, err
+		}
+		return textResult(fmt.Sprintf("deleted %s; notes pinned to it, deleted too: %d", decls[i].Label(), len(notes))), nil
 	}
 	if _, err := s.reg.checkDecls(slices.Delete(slices.Clone(decls), i, i+1), assets); err != nil {
 		return toolResult{}, fmt.Errorf("not deleted, the rest of the project needs it: %w", err)

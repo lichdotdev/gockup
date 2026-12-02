@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/input"
@@ -843,5 +844,50 @@ func TestMCPPlaces(t *testing.T) {
 	}
 	if p, _ := db.Places("P"); p["B"] != [2]float32{500, -20} {
 		t.Errorf("stored = %v", p)
+	}
+}
+
+func TestANoteOnNoScreenIsAProblem(t *testing.T) {
+	decls := []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`},
+		{Kind: dsl.NoteDecl, Name: "N", Text: `note "N" on="B" text="why"`},
+	}
+	_, probs, err := NewRegistry().LoadDecls(decls, nil)
+	if err != nil || len(Errors(probs)) != 1 || !strings.Contains(probs[0].String(), `note "N"`) || !strings.Contains(probs[0].Msg, `"B"`) {
+		t.Errorf("problems = %v, %v", probs, err)
+	}
+	decls[1].Text = `note "N" on="A" text="why"`
+	if _, probs, _ := NewRegistry().LoadDecls(decls, nil); len(probs) != 0 {
+		t.Errorf("a note on A: %v", probs)
+	}
+}
+
+func TestMCPNotes(t *testing.T) {
+	db := testDB(t)
+	resps := mcpCall(t, NewRegistry(), db,
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Spacer }`}),
+		call("write_item", map[string]any{"project": "P", "source": `note "Why" on="A" status=decided text="the user asked"`}),
+		call("write_item", map[string]any{"project": "P", "source": `note "Lost" on="Nope" text="x"`}),
+		call("read_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
+		call("delete_item", map[string]any{"project": "P", "kind": "screen", "name": "A"}),
+		call("read_project", map[string]any{"project": "P"}),
+	)
+	today := time.Now().Format(time.DateOnly)
+	note := `note "Why" on="A" status=decided text="the user asked" by="model" date="` + today + `"`
+	if txt, isErr := toolText(t, resps[2]); isErr {
+		t.Fatalf("write note: %s", txt)
+	}
+	if txt, isErr := toolText(t, resps[3]); !isErr || !strings.Contains(txt, `"Nope"`) {
+		t.Errorf("a note on no screen: %q", txt)
+	}
+	if txt, _ := toolText(t, resps[4]); !strings.Contains(txt, `screen "A" { Spacer }`) || !strings.Contains(txt, note) {
+		t.Errorf("read_item of the screen leaves its notes out:\n%s", txt)
+	}
+	if txt, isErr := toolText(t, resps[5]); isErr || !strings.Contains(txt, "deleted too: 1") {
+		t.Errorf("delete the screen: %q", txt)
+	}
+	if txt, _ := toolText(t, resps[6]); txt != "the project is empty" {
+		t.Errorf("the screen's note stayed: %q", txt)
 	}
 }

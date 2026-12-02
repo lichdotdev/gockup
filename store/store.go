@@ -80,6 +80,17 @@ var migrations = []string{
 	`ALTER TABLE history ADD COLUMN redo INTEGER NOT NULL DEFAULT 0`,
 	// a deleted asset is hidden, its bytes kept while the history may bring it back
 	`ALTER TABLE assets ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0`,
+	// notes on the board; where one sits is in its source
+	`CREATE TABLE notes (
+		id         INTEGER PRIMARY KEY,
+		project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		position   INTEGER NOT NULL,
+		source     TEXT NOT NULL,
+		grp        TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE (project_id, name)
+	)`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -95,7 +106,7 @@ const (
 
 // tables maps a declaration kind to the table holding it; it is also the
 // whitelist that keeps a kind from a client out of the SQL text.
-var tables = map[dsl.DeclKind]string{dsl.FragmentDecl: "components", dsl.ScreenDecl: "screens"}
+var tables = map[dsl.DeclKind]string{dsl.FragmentDecl: "components", dsl.ScreenDecl: "screens", dsl.NoteDecl: "notes"}
 
 // ErrNotFound is returned for a project or item that does not exist.
 var ErrNotFound = errors.New("not found")
@@ -226,7 +237,7 @@ func (d *DB) DeleteProject(name string) error {
 	return affected(res, err, "project "+name)
 }
 
-// Decls returns the project's components then its screens, each in order.
+// Decls returns the project's components, its screens, then its notes, each in order.
 func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 	id, err := projectID(d.db, project)
 	if err != nil {
@@ -237,7 +248,7 @@ func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 
 func decls(q querier, id int64) ([]dsl.Decl, error) {
 	var decls []dsl.Decl
-	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl} {
+	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl, dsl.NoteDecl} {
 		rows, err := q.Query("SELECT name, source, grp FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
 		if err != nil {
 			return nil, err
@@ -294,6 +305,22 @@ func (d *DB) SetGroup(project string, kind dsl.DeclKind, name, group string) err
 	return d.tx(project, func(tx *sql.Tx, id int64) error {
 		res, err := tx.Exec("UPDATE "+table+" SET grp = ?, updated_at = CURRENT_TIMESTAMP WHERE project_id = ? AND name = ?", strings.TrimSpace(group), id, name)
 		return affected(res, err, string(kind)+" "+name)
+	})
+}
+
+// DeleteScreen deletes a screen with the notes pinned to it, one change for Undo.
+func (d *DB) DeleteScreen(project, screen string, notes []string) error {
+	return d.tx(project, func(tx *sql.Tx, id int64) error {
+		res, err := tx.Exec("DELETE FROM screens WHERE project_id = ? AND name = ?", id, screen)
+		if err := affected(res, err, "screen "+screen); err != nil {
+			return err
+		}
+		for _, n := range notes {
+			if _, err := tx.Exec("DELETE FROM notes WHERE project_id = ? AND name = ?", id, n); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -401,7 +428,7 @@ func (d *DB) replace(project string, next []dsl.Decl, nextAssets map[string][]by
 	if _, err := hideAssets(tx, "project_id = ? AND deleted = 0", id); err != nil {
 		return err
 	}
-	for _, table := range []string{"screens", "components"} {
+	for _, table := range tables {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
 		}
@@ -555,7 +582,7 @@ func (d *DB) travel(project string, since time.Time, from, to stack) error {
 	if err := json.Unmarshal([]byte(saved), &st); err != nil {
 		return err
 	}
-	for _, table := range []string{"screens", "components"} {
+	for _, table := range tables {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
 		}
@@ -866,7 +893,7 @@ func projectID(q querier, name string) (int64, error) {
 func table(kind dsl.DeclKind) (string, error) {
 	t, ok := tables[kind]
 	if !ok {
-		return "", fmt.Errorf("kind must be %q or %q, got %q", dsl.ScreenDecl, dsl.FragmentDecl, kind)
+		return "", fmt.Errorf("kind must be %q, %q or %q, got %q", dsl.ScreenDecl, dsl.FragmentDecl, dsl.NoteDecl, kind)
 	}
 	return t, nil
 }
