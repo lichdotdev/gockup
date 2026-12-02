@@ -86,7 +86,7 @@ fragment Sidebar width=270 {
             }
           }
         } }
-        SideResize
+        SideResize width=$width
       }
     }
   }

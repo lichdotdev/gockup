@@ -96,3 +96,25 @@ func TestDraggingTheSidebarsEdgeResizesIt(t *testing.T) {
 		t.Errorf("width %d after dragging far right, want %d", s.a.sideWidth, sideMax)
 	}
 }
+
+// Drag events queued between two frames are all in the handle's place at the
+// last frame: adding each to the width already moved made the edge overshoot
+// and come back, flickering.
+func TestTheSidebarsEdgeFollowsTheDragBetweenFrames(t *testing.T) {
+	s := newNoteStudio(t)
+	at := f32.Pt(float32(sideMargin+s.a.sideWidth-3), 400)
+	s.send(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+	s.router.Queue(
+		pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at.Add(f32.Pt(10, 0))},
+		pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at.Add(f32.Pt(20, 0))},
+	)
+	s.frame()
+	s.frame()
+	if s.a.sideWidth != sideDefault+20 {
+		t.Errorf("width %d after a 20 drag in two steps, want %d", s.a.sideWidth, sideDefault+20)
+	}
+	s.send(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at.Add(f32.Pt(30, 0))})
+	if s.a.sideWidth != sideDefault+30 {
+		t.Errorf("width %d after the pointer went to 30, want %d", s.a.sideWidth, sideDefault+30)
+	}
+}

@@ -219,15 +219,17 @@ type studio struct {
 	menu string
 	// layer is the layer of the selected screen picked in its tree.
 	layer layerRef
-	// sideWidth is the sidebar card's width, in dp; sideGrab where a drag of
-	// its edge took it, in pixels from the edge's handle.
-	sideWidth int
-	sideGrab  float32
-	sideDrag  bool
-	board     board
-	th        *material.Theme
-	status    string
-	srcStatus string
+	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
+	// at sideFrom (dp from the card's left) with the width sideStart; sideLaid
+	// is the width the edge's handle was last laid out at, which the pointer's
+	// positions are relative to.
+	sideWidth, sideStart, sideLaid int
+	sideFrom                       float32
+	sideDrag                       bool
+	board                          board
+	th                             *material.Theme
+	status                         string
+	srcStatus                      string
 
 	decls   []dsl.Decl
 	assets  map[string][]byte
@@ -311,7 +313,8 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		},
 	})
 	ui.Register("SideResize", Component{
-		Doc: "the sidebar's right edge, which a drag moves",
+		Doc:   "the sidebar's right edge, which a drag moves",
+		Props: []Prop{{Name: "width", Type: Number, Doc: "the card's width it was laid out at, dp"}},
 		Layout: func(c *Ctx) layout.Dimensions {
 			gtx := c.Gtx
 			for {
@@ -323,13 +326,14 @@ func (a *studio) registry(th *material.Theme) *Registry {
 				if !ok {
 					continue
 				}
+				// the handle moves with the edge: a position is taken from where
+				// the handle was laid out, not from where the edge is now
+				at := e.Position.X/pxPerDp(gtx) + float32(a.sideLaid)
 				switch e.Kind {
 				case pointer.Press:
-					a.sideGrab, a.sideDrag = e.Position.X, true
+					a.sideFrom, a.sideStart, a.sideDrag = at, a.sideWidth, true
 				case pointer.Drag:
-					// the handle follows the edge, so the pointer's distance from
-					// where it took the handle is how far the edge moves
-					if w := min(max(a.sideWidth+int(math.Round(float64((e.Position.X-a.sideGrab)/pxPerDp(gtx)))), sideMin), sideMax); a.sideDrag && w != a.sideWidth {
+					if w := min(max(a.sideStart+int(math.Round(float64(at-a.sideFrom))), sideMin), sideMax); a.sideDrag && w != a.sideWidth {
 						a.sideWidth = w
 						a.regen()
 						a.invalidate()
@@ -342,6 +346,7 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 			pointer.CursorColResize.Add(gtx.Ops)
 			event.Op(gtx.Ops, &a.sideWidth)
+			a.sideLaid = int(c.Number("width"))
 			return layout.Dimensions{Size: size}
 		},
 	})
