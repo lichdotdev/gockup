@@ -154,11 +154,13 @@ func TestBoardTools(t *testing.T) {
 		t.Errorf("click: clicked %q dropped %q", b.clicked, b.dropped)
 	}
 
+	// Move on the bare board draws a box to pick frames, and leaves the board
 	off := b.offset
 	drag(5, 590, 40, -20)
-	if b.dropped != "" || b.offset != off.Add(f32.Pt(40, -20)) {
-		t.Errorf("ground drag: dropped %q offset %v, want %v", b.dropped, b.offset, off.Add(f32.Pt(40, -20)))
+	if b.dropped != "" || b.offset != off || !b.boxDone {
+		t.Errorf("ground drag: dropped %q offset %v (was %v), box let go %v; want a box, the board still", b.dropped, b.offset, off, b.boxDone)
 	}
+	b.boxDone = false
 
 	b.tool = toolHand
 	off = b.offset

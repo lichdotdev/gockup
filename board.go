@@ -90,8 +90,17 @@ type board struct {
 	from, last f32.Point
 	grab       string
 	moved      bool
-	// dragAt is the grabbed frame's place while it is dragged, in dp.
-	dragAt f32.Point
+	// dragAt is the grabbed frame's place while it is dragged, in dp;
+	// grabAt where it was, for the other picked frames moving with it.
+	dragAt, grabAt f32.Point
+	// picked are the frames selected together, two or more, set by the
+	// caller; a press on the bare board draws a box to pick frames, marquee,
+	// from where the press went down to boxTo.
+	picked map[string]bool
+	// pickedAt are the picked frames' places when a drag of them began
+	pickedAt map[string]f32.Point
+	marquee  bool
+	boxTo    f32.Point
 	// size is the canvas at the last frame, for the zoom bar's actions.
 	size image.Point
 	// covered is how much of the board, in pixels from its left and top
@@ -123,9 +132,17 @@ type board struct {
 
 	// What the caller acts on, then clears: a frame clicked, a frame dropped,
 	// a note to write (an empty one deletes it), moved or deleted.
-	clicked     string
-	dropped     string
-	droppedAt   f32.Point
+	clicked   string
+	dropped   string
+	droppedAt f32.Point
+	// a frame Shift+clicked; the frames a box was let go over (boxed, none
+	// for a click on the bare board), boxAdd when Shift held, to add them;
+	// the picked frames' places after a drag that moved them all.
+	toggled     string
+	boxed       []string
+	boxDone     bool
+	boxAdd      bool
+	droppedAll  map[string]f32.Point
 	noteSaved   *noteDraft
 	noteMoved   *noteDraft
 	noteDeleted string
@@ -416,7 +433,7 @@ var changedColor = color.NRGBA{R: 0x3e, G: 0xcf, B: 0x8e, A: 0xff}
 // or the one of a frame the model changed.
 func (b *board) outlineColor(name, selected string) (color.NRGBA, bool) {
 	switch {
-	case name == selected:
+	case name == selected, b.picked[name]:
 		return accent, true
 	case b.outlined[name]:
 		return changedColor, true
@@ -542,9 +559,16 @@ func (b *board) events(gtx layout.Context) bool {
 				default:
 					for _, f := range slices.Backward(b.frames) {
 						if e.Position.Round().In(f.rect) {
-							b.grab, b.dragAt = f.name, f.place
+							b.grab, b.dragAt, b.grabAt = f.name, f.place, f.place
+							b.pickedAt = b.pickedPlaces()
 							break
 						}
+					}
+					switch {
+					case b.grab != "" && e.Modifiers.Contain(key.ModShift):
+						b.toggled, b.grab, b.pressed = b.grab, "", false
+					case b.grab == "":
+						b.marquee, b.boxTo, b.boxAdd = true, e.Position, e.Modifiers.Contain(key.ModShift)
 					}
 				}
 			}
@@ -558,6 +582,10 @@ func (b *board) events(gtx layout.Context) bool {
 			b.moved = true
 			step := e.Position.Sub(b.last)
 			b.last = e.Position
+			if b.marquee {
+				b.boxTo = e.Position
+				break
+			}
 			if b.grab == "" && b.noteGrab == "" {
 				b.offset = b.offset.Add(step)
 			} else {
@@ -567,16 +595,24 @@ func (b *board) events(gtx layout.Context) bool {
 			if b.pressed && b.noteGrab != "" {
 				b.releaseNote(pxPerDp(gtx))
 			}
-			if b.pressed && b.grab != "" {
+			switch {
+			case b.pressed && b.marquee:
+				b.boxed, b.boxDone = nil, true
+				if b.moved {
+					b.boxed = b.inBox()
+				}
+			case b.pressed && b.grab != "" && b.moved && b.picked[b.grab]:
+				b.droppedAll = b.movedPicked()
+			case b.pressed && b.grab != "":
 				// a frame dragged is selected too, as in Figma
 				b.clicked = b.grab
 				if b.moved {
 					b.dropped, b.droppedAt = b.grab, b.dragAt
 				}
 			}
-			b.pressed = false
+			b.pressed, b.marquee = false, false
 		case pointer.Cancel:
-			b.pressed = false
+			b.pressed, b.marquee = false, false
 		case pointer.Scroll:
 			if e.Modifiers.Contain(key.ModShortcut) {
 				f := float32(zoomStep)
@@ -705,10 +741,16 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		switch {
 		case b.pressed && b.moved && b.grab == sc.Name:
 			places[i] = b.dragAt
+		case b.pressed && b.moved && b.picked[b.grab] && b.picked[sc.Name]:
+			places[i] = places[i].Add(b.dragAt.Sub(b.grabAt))
 		case b.dropped == sc.Name:
 			// stored only catches up next frame: drawing the old place now
 			// made the frame jump back for a frame
 			places[i] = b.droppedAt
+		case b.droppedAll != nil:
+			if p, ok := b.droppedAll[sc.Name]; ok {
+				places[i] = p
+			}
 		}
 	}
 	rects := make([]image.Rectangle, len(screens))
@@ -778,6 +820,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		framePlaces[f.name] = f.place
 	}
 	b.layoutNotes(gtx, th, notes, framePlaces)
+	b.layoutPicked(gtx)
 	switch {
 	case b.pressed && b.moved:
 		pointer.CursorGrabbing.Add(gtx.Ops)

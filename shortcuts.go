@@ -26,7 +26,7 @@ var shortcuts = []struct {
 	lines []shortcut
 }{
 	{"TOOLS", []shortcut{{"Move", []string{"V"}}, {"Hand", []string{"H", "Space"}}, {"Note", []string{"N"}}}},
-	{"BOARD", []shortcut{{"Zoom", []string{"Ctrl", "Scroll"}}, {"Pan", []string{"Scroll"}}, {"Tidy up", []string{"Ctrl Alt T"}}}},
+	{"BOARD", []shortcut{{"Pick more", []string{"Shift", "Click"}}, {"Pick all", []string{"Ctrl A"}}, {"Zoom", []string{"Ctrl", "Scroll"}}, {"Pan", []string{"Scroll"}}, {"Tidy up", []string{"Ctrl Alt T"}}}},
 	{"EDIT", []shortcut{
 		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}}, {"Export PNG", []string{"Ctrl Shift E"}},
 		{"Delete note", []string{"Del"}}, {"Rename", []string{"Double click"}},
@@ -96,6 +96,10 @@ func (a *studio) escape() {
 		a.act("rename-cancel")
 	case a.menu != "":
 		a.act("menu-close")
+	case len(a.picked) > 1:
+		a.picked = nil
+		a.regen()
+		a.invalidate()
 	case a.settings:
 		a.act("settings-close")
 	}

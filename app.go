@@ -243,6 +243,9 @@ type studio struct {
 	// searchQuery and searchPick the quick search's field and picked result,
 	// searchOpened counts its openings, for its field to start empty.
 	dialog string
+	// picked are the screens selected together on the board, two or more,
+	// selName the last of them; nil when one is
+	picked []string
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
@@ -818,6 +821,7 @@ func (a *studio) act(action string) {
 			break
 		}
 		a.lastSel, a.lastSelAt = arg, time.Now()
+		a.picked = nil
 		kind, name, _ := strings.Cut(arg, ":")
 		if a.selKind != dsl.DeclKind(kind) || a.selName != name {
 			a.menu = ""
@@ -852,6 +856,8 @@ func (a *studio) act(action string) {
 		a.exportProjectTo(arg)
 	case "import":
 		a.importPicked()
+	case "align":
+		err = a.align(arg)
 	case "dup":
 		kind, name, _ := strings.Cut(arg, ":")
 		err = a.duplicate(dsl.DeclKind(kind), name)
@@ -1384,7 +1390,11 @@ func (a *studio) projectScreen() string {
 		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#c9c9d1\"\n", mutedColor, groupTitle(a.page))
 	}
 	if a.selName != "" {
-		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#ececf0\" bold=true\n", mutedColor, a.selName)
+		last := a.selName
+		if len(a.picked) > 1 {
+			last = plural(len(a.picked), "screen")
+		}
+		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#ececf0\" bold=true\n", mutedColor, last)
 	}
 	b.WriteString("} } }\n")
 	a.notices(&b)
@@ -1421,8 +1431,9 @@ func (a *studio) projectScreen() string {
 		hand := a.board.hand()
 		note := !hand && a.board.tool == toolNote
 		tools := pill("move", !hand && !note) + " " + pill("hand", hand) + " " + pill("note", note)
-		fmt.Fprintf(&b, "Inset all=10 { Flex axis=horizontal align=center spacing=8 {\nToolBar %s\nZoomBar zoom=%q\n} }\n",
-			tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
+		b.WriteString("Inset all=10 { Flex axis=horizontal align=center spacing=8 {\n")
+		a.alignBar(&b)
+		fmt.Fprintf(&b, "ToolBar %s\nZoomBar zoom=%q\n} }\n", tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
 	b.WriteString("}\n")
 	if len(a.toast) > 0 {
@@ -1706,6 +1717,9 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		}
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
 			name, icon, iconColor, dot, bg, indent, "sel:"+ref, "menu:"+ref, "#8a8a93", chev, chevColor, max(0, indent-chevronGutter), fold)
+	case kind == dsl.ScreenDecl && slices.Contains(a.picked, name):
+		// picked with the selected one: filled, its menu and layers the selected one's
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#9b8cff26\" color=\"#ececf0\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 	case open:
 		// the row a right click opened the menu of, not selected
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#26262b\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
@@ -1766,6 +1780,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
 			key.Filter{Name: "D", Required: key.ModShortcut},
 			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
+			key.Filter{Name: "A", Required: key.ModShortcut},
 		)
 		if !ok {
 			break
@@ -1775,6 +1790,10 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == "A":
+			if a.selKind == dsl.ScreenDecl {
+				a.pickAll()
+			}
 		case e.Name == "E":
 			if a.selKind == dsl.ScreenDecl {
 				a.act("export-png:" + a.selName)
@@ -1794,12 +1813,23 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		a.board.outlined = a.outlined
 		a.sess.highlight = a.layer
 		screens := a.boardScreens()
+		a.board.picked = nil
+		for _, name := range a.picked {
+			if a.board.picked == nil {
+				a.board.picked = map[string]bool{}
+			}
+			a.board.picked[name] = true
+		}
 		zoomed := a.board.layout(gtx, a.th, a.sess, screens, a.places, a.boardNotes(screens), a.selName)
+		if a.boardPicks() {
+			zoomed = true
+		}
 		if a.writeNotes() {
 			zoomed = true
 		}
 		if name := a.board.clicked; name != "" {
 			a.board.clicked = ""
+			a.picked = nil
 			a.selKind, a.selName = dsl.ScreenDecl, name
 			a.seen(dsl.ScreenDecl, name)
 			zoomed = true

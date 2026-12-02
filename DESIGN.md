@@ -175,8 +175,16 @@ light); a click on the veil or Esc closes it and does nothing else.
 - A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
   till that one comes; from 100% up, where few fit the window, it is always live. A frame that is live
   but not selected takes no clicks itself: a click selects it.
-- Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans, Note (N) places a note.
-  Each tool shows its name and shortcuts in a tooltip.
+- Tools as in Figma: Move (V) drags frames and, on the bare board, draws a box to pick them; Hand (H, or
+  Space or Ctrl held, or the middle button, or scrolling) pans; Note (N) places a note. Each tool shows its
+  name and shortcuts in a tooltip.
+- Frames are picked together by Shift+click (on a picked one, it leaves), by the box (the frames it
+  touches; with Shift, added) or Ctrl+A (the page's); Esc or a click on one frame goes back to one. Each
+  picked frame is outlined, the whole of them in a lavender hairline 4dp out, the crumbs say "3 screens",
+  their rows are filled (the menu and the layers stay the last one's). Dragging one moves them all, one
+  change for Undo. The align bar floats left of the tools: the count, then align left, center, right,
+  top, middle, bottom by the outermost frames, and spread across or down (three or more) keeping the
+  outermost where they are and the gaps even; each one change for Undo.
 
 ### Journey layout
 

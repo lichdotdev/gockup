@@ -383,6 +383,33 @@ fragment ToolBar move="#ececf0" moveBg="#9b8cff33" hand="#8a8a93" handBg="#00000
   } }
 }
 
+// the frames picked together, two or more: align them by an edge or the middle, or spread them
+// evenly; spreadH and spreadV are "" with fewer than three, which leaves those off
+fragment AlignBar count="" spread="#c9c9d1" spreadH="" spreadV="" {
+  Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
+    Inset top=4 bottom=4 left=14 right=4 {
+      Flex axis=horizontal align=center spacing=2 {
+        Text text=$count size=12 color="#8a8a93"
+        Inset left=8 right=4 { Sized width=1 height=16 { Box color="#26262b" fill=true } }
+        Tip text="Align left" { AlignButton icon="align-left.svg" open="align:left" }
+        Tip text="Align center" { AlignButton icon="align-hcenter.svg" open="align:hcenter" }
+        Tip text="Align right" { AlignButton icon="align-right.svg" open="align:right" }
+        Inset left=4 right=4 { Sized width=1 height=16 { Box color="#26262b" fill=true } }
+        Tip text="Align top" { AlignButton icon="align-top.svg" open="align:top" }
+        Tip text="Align middle" { AlignButton icon="align-vcenter.svg" open="align:vcenter" }
+        Tip text="Align bottom" { AlignButton icon="align-bottom.svg" open="align:bottom" }
+        Inset left=4 right=4 { Sized width=1 height=16 { Box color="#26262b" fill=true } }
+        Tip text="Spread across" { AlignButton icon="distribute-h.svg" color=$spread open=$spreadH }
+        Tip text="Spread down" { AlignButton icon="distribute-v.svg" color=$spread open=$spreadV }
+      }
+    }
+  } }
+}
+
+fragment AlignButton icon="" color="#c9c9d1" open="" {
+  HoverBox color="#26262b" radius=999 goto=$open { Inset all=7 { Image src=$icon width=16 color=$color } }
+}
+
 // zoom of the board: out, level, in, and frame every screen
 fragment ZoomBar zoom="100%" {
   Surface { Box color="#141416" radius=999 border=1 borderColor="#26262b" {
