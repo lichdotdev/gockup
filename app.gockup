@@ -356,7 +356,7 @@ fragment ThemeSegment name="" bg="#00000000" color="#8a8a93" open="" {
 
 fragment InspectorToggle color="#8a8a93" bg="#00000000" {
   Box color=$bg radius=999 goto="inspector" {
-    Inset all=6 { Image src="panel.svg" width=18 color=$color }
+    Inset all=6 { Image src="code.svg" width=18 color=$color }
   }
 }
 
