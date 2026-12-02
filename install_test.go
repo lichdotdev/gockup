@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseGoMod(t *testing.T) {
@@ -181,5 +182,64 @@ func TestSourceDirWinsOverTheStampedVersion(t *testing.T) {
 	t.Cleanup(func() { sourceDir = old })
 	if dir, version, err := gockupSource(); dir != "/src/gockup" || version != "" || err != nil {
 		t.Errorf("gockupSource = %q, %q, %v; want the checkout -ldflags named", dir, version, err)
+	}
+}
+
+// TestABrokenAdapterOpensTheLastGoodBuild: an adapter that stopped compiling
+// left the next start with material alone, though the last build still drew.
+func TestABrokenAdapterOpensTheLastGoodBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles gockup")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	gockup := filepath.Join(t.TempDir(), "gockup")
+	if out, err := exec.Command("go", "build", "-o", gockup, "./cmd/gockup").CombinedOutput(); err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	ds := filepath.Join(t.TempDir(), "gockup-tiny")
+	writeModule(t, ds, "module example.com/gockup-tiny\n\ngo 1.27.0\n\nrequire "+modulePath+" v0.0.0\n", map[string]string{
+		"tiny.go": `package tiny
+
+import (
+	"gioui.org/layout"
+
+	"github.com/lichdotdev/gockup"
+)
+
+func Register(r *gockup.Registry) {
+	r.Register("TinyBadge", gockup.Component{Layout: func(*gockup.Ctx) layout.Dimensions { return layout.Dimensions{} }})
+}
+`,
+	})
+	if _, err := install("", ds); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ds, "tiny.go"), []byte("package tiny\n\nfunc Register() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(gockup, "components", "-ds", "tiny").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "TinyBadge") {
+		t.Errorf("with the adapter broken, components -ds tiny = %v:\n%s", err, out)
+	}
+
+	cmd := exec.Command(gockup, "mcp", "-db", filepath.Join(t.TempDir(), "db"))
+	cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_design_systems","arguments":{}}}` + "\n")
+	out, err = cmd.Output()
+	if err != nil || !strings.Contains(string(out), "tiny: ready, last good build (") || !strings.Contains(string(out), "main.go:") {
+		t.Errorf("list_design_systems = %v, want the last good build and the compiler's line:\n%s", err, out)
+	}
+
+	// gockup updated since that build: running it would undo the update
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(gockup, later, later); err != nil {
+		t.Fatal(err)
+	}
+	out, err = exec.Command(gockup, "components", "-ds", "tiny").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "did not build") {
+		t.Errorf("a newer gockup = %v, want it to say tiny did not build:\n%s", err, out)
 	}
 }

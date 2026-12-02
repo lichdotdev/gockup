@@ -76,7 +76,10 @@ func (a *studio) systemsScreen() string {
 
 func (a *studio) systemCard(b *strings.Builder, st dsState, projects int, tile string) {
 	state, color := "Ready", okColor
+	problemColor, problemLine := "#ff8a8a", errColor
 	switch st.State {
+	case dsLastGood:
+		state, color, problemColor, problemLine = "Ready, last good build", warnColor, warnColor, warnColor
 	case dsBroken:
 		state, color, tile = "Did not build", errColor, errColor
 	case dsRestarting:
@@ -102,7 +105,7 @@ func (a *studio) systemCard(b *strings.Builder, st dsState, projects int, tile s
 	}
 	b.WriteString(" {\n")
 	if st.Problem != "" {
-		fmt.Fprintf(b, "SystemProblem text=%q\n", st.Problem)
+		fmt.Fprintf(b, "SystemProblem text=%q color=%q line=%q\n", st.Problem, problemColor, problemLine)
 	}
 	b.WriteString("}\n")
 }
@@ -140,7 +143,7 @@ func (s *systems) projectsOn(ps []store.Project, name string) int {
 // drawable are the design systems a new project can be drawn with, the
 // user's own before the built-in.
 func (s *systems) drawable() []dsState {
-	ready := slices.DeleteFunc(s.states(), func(st dsState) bool { return st.State != dsReady })
+	ready := slices.DeleteFunc(s.states(), func(st dsState) bool { return st.State != dsReady && st.State != dsLastGood })
 	slices.SortStableFunc(ready, func(x, y dsState) int {
 		switch {
 		case x.BuiltIn == y.BuiltIn:

@@ -23,6 +23,9 @@ type systems struct {
 	// source watch writes it while the window and the MCP server read it.
 	brokenMu sync.Mutex
 	broken   map[string]string
+	// outdated is why the installed design systems this build has are not
+	// their current source but the last that compiled; "" when they are.
+	outdated string
 	// added are the installed design systems this process started with, by
 	// name, and their sources.
 	added map[string]string
@@ -98,21 +101,32 @@ func (s *systems) problems() map[string]string {
 	return maps.Clone(s.broken)
 }
 
-// didNotBuild records why the design systems of list this build lacks are missing.
-func (s *systems) didNotBuild(list []installed, why error) {
+func (s *systems) outdatedWhy() string {
+	s.brokenMu.Lock()
+	defer s.brokenMu.Unlock()
+	return s.outdated
+}
+
+// didNotBuild records why list has no current build, and reports whether this
+// process has some of it from the last good one.
+func (s *systems) didNotBuild(list []installed, why error) bool {
 	s.brokenMu.Lock()
 	defer s.brokenMu.Unlock()
 	for _, in := range list {
-		if _, ok := s.regs[in.Name]; !ok {
+		if _, ok := s.regs[in.Name]; ok {
+			s.outdated = firstProblem(why.Error())
+		} else {
 			s.broken[in.Name] = why.Error()
 		}
 	}
+	return s.outdated != ""
 }
 
 // The states of a design system. Restarting is installed but in a build this
 // process is about to hand over to; removing, the other way round.
 const (
 	dsReady      = "ready"
+	dsLastGood   = "ready, last good build"
 	dsBroken     = "did not build"
 	dsRestarting = "restarting"
 	dsRemoving   = "removing"
@@ -139,13 +153,17 @@ func (s *systems) states() []dsState {
 	for _, in := range list {
 		source[in.Name] = in.Source
 	}
+	outdated := s.outdatedWhy()
 	var out []dsState
 	for _, name := range s.names {
 		src, listed := source[name]
 		was, added := s.added[name]
 		st := dsState{Name: name, Source: src, Components: len(s.regs[name].comps) - builtinCount(), BuiltIn: !listed && !added, State: dsReady}
-		if added && !listed {
+		switch {
+		case added && !listed:
 			st.State, st.Source = dsRemoving, was
+		case listed && outdated != "":
+			st.State, st.Problem = dsLastGood, outdated
 		}
 		out = append(out, st)
 	}

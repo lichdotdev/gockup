@@ -207,6 +207,8 @@ type dsBuild struct {
 	gockup   struct{ dir, version string }
 }
 
+// newDSBuild is the build of list. With an error it may still come, for the
+// last good binary in it.
 func newDSBuild(list []installed) (*dsBuild, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -214,12 +216,12 @@ func newDSBuild(list []installed) (*dsBuild, error) {
 	}
 	b := &dsBuild{dir: filepath.Join(cache, "gockup", "build"), list: list}
 	if b.gockup.dir, b.gockup.version, err = gockupSource(); err != nil {
-		return nil, err
+		return b, err
 	}
 	for _, in := range list {
 		a, err := resolveAdapter(in)
 		if err != nil {
-			return nil, fmt.Errorf("design system %s: %w", in.Name, err)
+			return b, fmt.Errorf("design system %s: %w", in.Name, err)
 		}
 		b.adapters = append(b.adapters, a)
 	}
@@ -461,15 +463,17 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 			return w.goBuild()
 		}
 		b, err := newDSBuild(list)
-		if err != nil {
-			return "", err
+		var bin string
+		if err == nil {
+			bin, err = b.build()
 		}
-		bin, err := b.build()
-		if err != nil {
-			sys.didNotBuild(list, err)
+		if err != nil && sys.didNotBuild(list, err) {
+			err = errLastGoodBuild
 		}
 		return bin, err
 	}
+	told := os.Getenv(buildErrorEnv)
+	os.Unsetenv(buildErrorEnv)
 	list, err := readInstalled()
 	if err != nil {
 		w.setStatus("Reading the installed design systems: " + err.Error())
@@ -478,24 +482,62 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 	if len(list) == 0 {
 		return
 	}
+	self, _ := os.Executable()
+	b, err := newDSBuild(list)
+	inBuild := b != nil && sameFile(self, b.bin())
 	sys.added = map[string]string{}
+	if inBuild {
+		// the last good build may still have one removed since: added too, not built in
+		for _, name := range sys.names[1:] {
+			sys.added[name] = ""
+		}
+	}
 	for _, in := range list {
 		sys.added[in.Name] = in.Source
 	}
-	b, err := newDSBuild(list)
-	if err == nil {
+	if b != nil {
 		// gockup's own checkout stays out: editing it must not restart a window in use
 		w.extra = append(w.extra, slices.DeleteFunc(b.sources(), func(dir string) bool { return dir == b.gockup.dir })...)
-		if self, _ := os.Executable(); sameFile(self, b.bin()) && b.current() {
-			return
-		}
+	}
+	switch {
+	case err != nil:
+	case inBuild && told != "":
+		err = errors.New(told)
+	case inBuild && b.current():
+		return
+	default:
 		var bin string
 		if bin, err = b.build(); err == nil {
 			err = handOver(bin)
 		}
 	}
-	sys.didNotBuild(list, err)
+	if b != nil && !inBuild && b.madeAfter(self) {
+		os.Setenv(buildErrorEnv, firstProblem(err.Error()))
+		handOver(b.bin())
+		os.Unsetenv(buildErrorEnv)
+	}
+	if sys.didNotBuild(list, err) {
+		w.setStatus(errLastGoodBuild.Error())
+		return
+	}
 	w.setStatus("Design systems not loaded: " + err.Error())
+}
+
+// buildErrorEnv tells the last good build, handed over to, why there is no
+// current one, for it not to try the same build again.
+const buildErrorEnv = "GOCKUP_BUILD_ERROR"
+
+var errLastGoodBuild = errors.New("The design systems did not build: gockup is running their last good build. See Design systems.")
+
+// madeAfter reports whether there is a build and it is newer than the gockup
+// at self: an older one is of a gockup updated since, which it would undo.
+func (b *dsBuild) madeAfter(self string) bool {
+	built, err := os.Stat(b.bin())
+	if err != nil {
+		return false
+	}
+	own, err := os.Stat(self)
+	return err == nil && built.ModTime().After(own.ModTime())
 }
 
 // install adds the design system at source as name, or replaces the one of

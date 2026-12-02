@@ -3,6 +3,7 @@ package gockup
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,6 +372,32 @@ func TestDesignSystemStates(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("state %d = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestTheLastGoodBuildOnThePage(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	list := []installed{{Name: "b", Source: "/src/b"}, {Name: "c", Source: "/src/c"}}
+	if err := writeInstalled(list); err != nil {
+		t.Fatal(err)
+	}
+	sys := newSystems([]System{{"a", withComponent("OnlyA")}, {"b", withComponent("OnlyB")}}, nil)
+	if !sys.didNotBuild(list, errors.New("go build failed:\nb.go:1: x")) {
+		t.Error("b is in this build, and not told as from the last good one")
+	}
+	a := newStudio(sys, testDB(t), func() {})
+	page := a.systemsScreen()
+	for _, want := range []string{
+		`source="Compiled into this gockup" state="Ready" `,
+		`source="/src/b" state="Ready, last good build" stateColor="#f5b14c"`, `SystemProblem text="b.go:1: x" color="#f5b14c"`,
+		`source="/src/c" state="Did not build"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s:\n%s", want, page)
+		}
+	}
+	if d := sys.drawable(); len(d) != 2 || d[0].Name != "b" {
+		t.Errorf("a new project can be drawn with %+v, want b and a", d)
 	}
 }
 

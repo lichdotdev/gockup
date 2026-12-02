@@ -97,7 +97,7 @@ The model writes it for you: `list_design_systems` gives it the steps, and `add_
 adapter by its directory or module path. Go can't load packages at runtime, so gockup compiles itself with
 every installed design system into `gockup/build` in the user cache directory, then restarts into that
 build. Each later `gockup` starts that build, rebuilding it first when an adapter, or what it replaces with a
-local path, has changed. A compile error comes back to the model to fix. Building needs the `go` command.
+local path, has changed. A compile error comes back to the model to fix. Until then the last build that compiled opens. Building needs the `go` command.
 
 `material/material.go` is a complete adapter. Projects pick theirs with `create_project`'s `design_system`;
 `-ds name` picks one for `preview`, `render`, `overview`, `check` and `components` on a file, and `import`

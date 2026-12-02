@@ -90,9 +90,9 @@ fragment SystemCard name="" detail="" source="" state="" stateColor="#3ecf8e" co
 }
 
 // the line of a build's output that says what is wrong
-fragment SystemProblem text="" {
-  Box color="#00000000" radius=8 border=1 borderColor="#ff5c5c" {
-    Inset top=5 bottom=5 left=8 right=8 { Text text=$text size=12 color="#ff8a8a" }
+fragment SystemProblem text="" color="#ff8a8a" line="#ff5c5c" {
+  Box color="#00000000" radius=8 border=1 borderColor=$line {
+    Inset top=5 bottom=5 left=8 right=8 { Text text=$text size=12 color=$color }
   }
 }
 

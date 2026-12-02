@@ -79,10 +79,10 @@ file is the trap alone.
 - **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
   apart, not two processes'.
 - **Rebuild and Remove act on the whole build**: every installed design system is compiled again and the
-  window restarts. One that fails keeps the running build, but the next start, with nothing current to hand
-  over to, has only material until it builds: an adapter fetched by module path needs the network for it.
-- **One design system that does not compile marks every one missing from the build** "did not build", with
-  that same compiler line.
+  window restarts. One that fails puts all of them on the last good build, with that same compiler line.
+- **The last good build is a whole gockup, not only its design systems**: it is opened only when its file is
+  newer than the `gockup` started, or an update of gockup would be undone. After one, an adapter that does
+  not compile leaves material alone. A `gockup` installed with an old file time passes for not updated.
 - **A `.gockup` file does not say its design system**: `import` takes the first that draws it without errors.
 
 ## Mockups

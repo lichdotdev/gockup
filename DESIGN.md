@@ -81,7 +81,9 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - **The home has two tabs**, its titles: Projects and Design systems, a lavender line under the open one.
   Import and New project are on Projects only. Design systems are not a setting: they never go in Settings.
 - **The Design systems tab** is the projects' grid, a card each: name, components and projects drawn with it,
-  where it comes from, its state (Ready; Did not build, over the compiler's first line). An added one has
+  where it comes from, its state: Ready; Ready, last good build, in amber over the compiler's first line,
+  when its source stopped compiling and it draws as it last did; Did not build, in red, when it draws
+  nothing. With a last good build running a notice on both tabs says so. An added one has
   Rebuild and Remove, which asks for a second click; the built-in one has a "Built in" tag and neither.
   Until gockup restarts a removed one says "Removing…". Under the grid, "Add your design system": the
   sentence to give the model, with Copy.
