@@ -191,8 +191,8 @@ func TestBoardTools(t *testing.T) {
 }
 
 func TestSnapScale(t *testing.T) {
-	for zoom, want := range map[float32]float32{0.45: 1, 0.5: 1, 0.51: 2, 1: 2, 1.3: 4, 4: 4, 0.01: 0.25} {
-		if got := snapScale(zoom, 2); got != want {
+	for zoom, want := range map[float32]float32{0.45: 1, 0.5: 1, 0.51: 1.1892, 1: 2, 1.3: 2.8284, 4: 4, 0.01: 0.25} {
+		if got := snapScale(zoom, 2); !near(got, want) {
 			t.Errorf("snapScale(%v, 2) = %v, want %v", zoom, got, want)
 		}
 	}
@@ -398,44 +398,69 @@ func TestFlashlightOnlyOverTheBackground(t *testing.T) {
 	}
 }
 
-// Snapshots at a new zoom render one at a time, a tenth of a second each:
-// swapping each frame in as it came made the board flicker frame by frame
-// after a zoom. The frames keep their old snapshots until all have new ones.
-func TestFramesSharpenTogetherAfterAZoom(t *testing.T) {
-	release := map[string]chan struct{}{"A": make(chan struct{}), "B": make(chan struct{})}
-	done := make(chan struct{}, 4)
+// A frame drew an older snapshot, stretched and blurred, for the seconds the
+// one at the new zoom took to render. It is laid out live, sharp, till that
+// one comes; from liveZoom on it is always live and nothing renders.
+func TestFramesDrawLiveTillTheirSnapshotComes(t *testing.T) {
+	rendered := make(chan float32, 8)
 	b := &board{
+		version: 1,
 		render: func(sc *dsl.Screen, _, scale float32) (*image.RGBA, error) {
-			if scale == 2 {
-				<-release[sc.Name]
-			}
-			return image.NewRGBA(image.Rect(0, 0, int(scale), 1)), nil
+			rendered <- scale
+			return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
 		},
-		invalidate: func() { done <- struct{}{} },
 	}
-	a, bb := &dsl.Screen{Name: "A"}, &dsl.Screen{Name: "B"}
-	names := []string{"A", "B"}
-	at := func(scale float32) snapKey { return snapKey{version: 1, px: 1, scale: scale} }
-	b.snapshotOf(a, at(1))
-	b.snapshotOf(bb, at(1))
-	<-done
-	<-done
-	b.sharpen(names, at(1))
+	sc := &dsl.Screen{Name: "A"}
+	b.zoom = 0.5
+	if _, ok := b.frameSnapshot(sc, "", 1); ok {
+		t.Error("a snapshot before any rendered")
+	}
+	<-rendered
+	if s, ok := b.frameSnapshot(sc, "", 1); !ok || s.key.scale != snapScale(0.5, 1) {
+		t.Errorf("snapshot %v (ok %v) once rendered", s.key, ok)
+	}
+	b.zoom = 0.3
+	if s, ok := b.frameSnapshot(sc, "", 1); ok {
+		t.Errorf("drew the snapshot at %v for zoom 0.3", s.key.scale)
+	}
+	<-rendered
+	b.zoom = 1.15
+	if _, ok := b.frameSnapshot(sc, "", 1); ok {
+		t.Error("a snapshot past liveZoom")
+	}
+	select {
+	case scale := <-rendered:
+		t.Errorf("rendered at %v past liveZoom", scale)
+	default:
+	}
+}
 
-	b.snapshotOf(a, at(2))
-	b.snapshotOf(bb, at(2))
-	close(release["A"])
-	<-done
-	b.sharpen(names, at(2))
-	if s, _ := b.snapshotOf(a, at(2)); s.key.scale != 1 {
-		t.Errorf("A sharpened to %v before B had its snapshot", s.key.scale)
+// A frame laid out live but not selected takes no clicks itself: a click on
+// its button selects it, as on a snapshot, and does not follow the button.
+func TestALiveFrameClickSelectsIt(t *testing.T) {
+	f, err := dsl.Parse(`screen "A" width=100 height=100 { Box color="#ff0000" goto="B" { Spacer width=100 height=100 } } screen "B" width=100 height=100 { Spacer }`)
+	if err != nil {
+		t.Fatal(err)
 	}
-	close(release["B"])
-	<-done
-	b.sharpen(names, at(2))
-	for _, sc := range []*dsl.Screen{a, bb} {
-		if s, ok := b.snapshotOf(sc, at(2)); !ok || s.key.scale != 2 {
-			t.Errorf("%s at %v (ok %v) once every frame had its snapshot", sc.Name, s.key.scale, ok)
-		}
+	sess := NewSession(NewRegistry())
+	var followed string
+	sess.Goto = func(s string) { followed = s }
+	b := board{zoom: 1}
+	var router input.Router
+	frame := func(selected string) {
+		ops := new(op.Ops)
+		gtx := layout.Context{Ops: ops, Source: router.Source(), Constraints: layout.Exact(image.Pt(800, 600))}
+		b.layout(gtx, material.NewTheme(), sess, f.Screens, nil, selected)
+		router.Frame(ops)
+	}
+	frame("B")
+	frame("B")
+	at := f32.Pt(float32(b.frames[0].rect.Min.X+50), float32(b.frames[0].rect.Min.Y+70))
+	for _, k := range []pointer.Kind{pointer.Press, pointer.Release} {
+		router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+		frame("B")
+	}
+	if b.clicked != "A" || followed != "" {
+		t.Errorf("clicked %q, followed goto %q; want A selected and no goto", b.clicked, followed)
 	}
 }

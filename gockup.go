@@ -342,8 +342,14 @@ type Session struct {
 	// assets are what Image draws, by name; rasters caches them drawn at a size.
 	assets  map[string][]byte
 	rasters map[rasterKey]*image.RGBA
-	cur     map[string]*stateEntry
-	frame   uint64
+	// imageOps keep one handle per raster: a new one each frame made the GPU
+	// upload the image again each frame
+	imageOps map[rasterKey]paint.ImageOp
+	// naturals are the assets' own sizes; parsing an SVG for it each frame
+	// took most of a snapshot's time
+	naturals map[string][2]float32
+	cur      map[string]*stateEntry
+	frame    uint64
 }
 
 type stateEntry struct {
@@ -354,7 +360,9 @@ type stateEntry struct {
 }
 
 func NewSession(r *Registry) *Session {
-	return &Session{reg: r, state: map[string]map[string]*stateEntry{}, rasters: map[rasterKey]*image.RGBA{}}
+	s := &Session{reg: r, state: map[string]map[string]*stateEntry{}}
+	s.SetAssets(nil)
+	return s
 }
 
 func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {

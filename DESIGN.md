@@ -100,8 +100,9 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   the screens a goto leads to in the column after, left to right from the first screen; a screen's states
   ("Login – error" of "Login") in rows of three under it; screens on no journey in rows under the rest.
   A page is laid out from where its frames start.
-- After a zoom, the frames sharpen together, once every one has its snapshot at the new scale; till then
-  they keep the old ones, scaled.
+- A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
+  till that one comes; from 100% up, where few fit the window, it is always live. A frame that is live
+  but not selected takes no clicks itself: a click selects it.
 - Tools as in Figma: Move (V) drags frames, Hand (H, or Space or Ctrl held) pans. Each tool shows its name
   and shortcuts in a tooltip.
 

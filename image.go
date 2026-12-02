@@ -47,6 +47,8 @@ var imageComponent = Component{
 func (s *Session) SetAssets(assets map[string][]byte) {
 	s.assets = assets
 	s.rasters = map[rasterKey]*image.RGBA{}
+	s.imageOps = map[rasterKey]paint.ImageOp{}
+	s.naturals = map[string][2]float32{}
 }
 
 type rasterKey struct {
@@ -62,9 +64,13 @@ func layoutImage(c *Ctx) layout.Dimensions {
 	if !ok {
 		return errorBox(c.Gtx, fmt.Sprintf("no asset %q", src))
 	}
-	natural, err := naturalSize(src, data)
-	if err != nil {
-		return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
+	natural, ok := c.sess.naturals[src]
+	if !ok {
+		var err error
+		if natural, err = naturalSize(src, data); err != nil {
+			return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
+		}
+		c.sess.naturals[src] = natural
 	}
 	w, h := c.Number("width"), c.Number("height")
 	switch {
@@ -84,17 +90,20 @@ func layoutImage(c *Ctx) layout.Dimensions {
 	if c.Has("color") {
 		key.tinted, key.tint = true, c.Color("color")
 	}
-	img, ok := c.sess.rasters[key]
+	imgOp, ok := c.sess.imageOps[key]
 	if !ok {
-		if img, err = raster(src, data, size); err != nil {
+		img, err := raster(src, data, size)
+		if err != nil {
 			return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
 		}
 		if key.tinted {
 			tint(img, key.tint)
 		}
 		c.sess.rasters[key] = img
+		imgOp = paint.NewImageOp(img)
+		c.sess.imageOps[key] = imgOp
 	}
-	paint.NewImageOp(img).Add(c.Gtx.Ops)
+	imgOp.Add(c.Gtx.Ops)
 	defer clip.Rect{Max: size}.Push(c.Gtx.Ops).Pop()
 	paint.PaintOp{}.Add(c.Gtx.Ops)
 	return layout.Dimensions{Size: size}

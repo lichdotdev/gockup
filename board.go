@@ -24,6 +24,9 @@ import (
 
 const (
 	minZoom, maxZoom = 0.1, 4.0
+	// liveZoom is where the frames stop drawing from snapshots: rendering one
+	// at that size took a GPU a tenth of a second or more.
+	liveZoom = 1
 	// zoomStep is one press of − or +, or one notch of Ctrl+wheel.
 	zoomStep = 1.25
 	// fitMargin leaves room around the frames when Fit frames them all.
@@ -102,6 +105,9 @@ type board struct {
 	dropped   string
 	droppedAt f32.Point
 
+	// cover is the tag over the live frames that are not selected
+	cover byte
+
 	dots    paint.ImageOp
 	dotsKey image.Point
 
@@ -115,9 +121,6 @@ type board struct {
 	version int
 	snapMu  sync.Mutex
 	snaps   map[string]snapshot
-	// fresh holds snapshots at a new scale until every frame has one, so the
-	// frames sharpen together, not one by one as their renders come in
-	fresh   map[string]snapshot
 	pending map[string]snapKey
 }
 
@@ -133,9 +136,11 @@ type snapshot struct {
 }
 
 // snapScale is the pixels per dp a snapshot is rendered at: the zoom rounded
-// up to a power of two, so zooming re-renders now and then, not every step.
+// up to a quarter of an octave, so a snapshot has at most a fifth more
+// pixels a side than it shows. Rounding up to a power of two rendered up to
+// four times the pixels, the most of a snapshot's wait.
 func snapScale(zoom, pxPerDp float32) float32 {
-	b := float32(math.Pow(2, math.Ceil(math.Log2(float64(zoom)))))
+	b := float32(math.Pow(2, math.Ceil(4*math.Log2(float64(zoom)))/4))
 	return pxPerDp * min(max(b, 0.125), 2)
 }
 
@@ -145,22 +150,17 @@ func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
 	b.snapMu.Lock()
 	defer b.snapMu.Unlock()
 	if b.snaps == nil {
-		b.snaps, b.fresh, b.pending = map[string]snapshot{}, map[string]snapshot{}, map[string]snapKey{}
+		b.snaps, b.pending = map[string]snapshot{}, map[string]snapKey{}
 	}
 	s, ok := b.snaps[sc.Name]
-	if (!ok || s.key != want) && b.fresh[sc.Name].key != want && b.pending[sc.Name] != want {
+	if (!ok || s.key != want) && b.pending[sc.Name] != want {
 		b.pending[sc.Name] = want
 		render, invalidate := b.render, b.invalidate
 		go func() {
 			img, err := render(sc, want.px, want.scale)
 			b.snapMu.Lock()
 			if err == nil && b.pending[sc.Name] == want {
-				snap := snapshot{key: want, img: paint.NewImageOp(img)}
-				if b.snaps[sc.Name].key.version == want.version {
-					b.fresh[sc.Name] = snap
-				} else {
-					b.snaps[sc.Name] = snap
-				}
+				b.snaps[sc.Name] = snapshot{key: want, img: paint.NewImageOp(img)}
 				delete(b.pending, sc.Name)
 			}
 			b.snapMu.Unlock()
@@ -170,23 +170,6 @@ func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
 		}()
 	}
 	return s, ok && s.key.version == want.version
-}
-
-// sharpen shows the snapshots at want once each of names has one.
-func (b *board) sharpen(names []string, want snapKey) {
-	b.snapMu.Lock()
-	defer b.snapMu.Unlock()
-	for _, n := range names {
-		if b.snaps[n].key != want && b.fresh[n].key != want {
-			return
-		}
-	}
-	for _, n := range names {
-		if f, ok := b.fresh[n]; ok && f.key == want {
-			b.snaps[n] = f
-		}
-	}
-	clear(b.fresh)
 }
 
 type boardFrame struct {
@@ -700,6 +683,11 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		}
 
 		radius := int(frameRadius * px * b.zoom)
+		if !r.Overlaps(image.Rectangle{Max: b.size}) {
+			// off the window: neither drawn nor rendered, which zoomed in
+			// left most frames' snapshots to render before the visible ones
+			continue
+		}
 		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
 		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
 			k := px * b.zoom / snap.key.scale
@@ -713,6 +701,11 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			fgtx := gtx
 			fgtx.Constraints = layout.Exact(size)
 			sess.Layout(fgtx, sc)
+			if sc.Name != selected {
+				// over its widgets, so a click selects the frame and does not
+				// press what it is on; the board, around, still gets it
+				event.Op(gtx.Ops, &b.cover)
+			}
 			cl.Pop()
 			st.Pop()
 		}
@@ -722,15 +715,6 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			outline := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
 			paint.FillShape(gtx.Ops, col, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
-	}
-	if b.render != nil {
-		var names []string
-		for _, sc := range screens {
-			if sc.Name != selected {
-				names = append(names, sc.Name)
-			}
-		}
-		b.sharpen(names, snapKey{b.version, px, snapScale(b.zoom, px)})
 	}
 	switch {
 	case b.pressed && b.moved:
@@ -743,13 +727,24 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	return zoomed
 }
 
-// frameSnapshot is the snapshot to draw a frame from; the selected frame,
-// which takes clicks and typing, is always live.
+// frameSnapshot is the snapshot to draw a frame from, only one at the zoom's
+// scale: till it comes the frame is laid out live, sharp, not an older
+// snapshot stretched. The selected frame, which takes clicks and typing, is
+// always live, and so is every frame from liveZoom on, where few fit the
+// window and a snapshot would be bigger than the window.
 func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snapshot, bool) {
-	if b.render == nil || sc.Name == selected {
+	if b.render == nil || sc.Name == selected || b.zoom >= liveZoom {
 		return snapshot{}, false
 	}
-	return b.snapshotOf(sc, snapKey{b.version, px, snapScale(b.zoom, px)})
+	want := b.snapKey(px)
+	s, ok := b.snapshotOf(sc, want)
+	return s, ok && s.key == want
+}
+
+// snapKey is the snapshot a frame wants at the zoom, a thumbnail too; past
+// liveZoom, where frames draw live, a thumbnail takes one at liveZoom.
+func (b *board) snapKey(px float32) snapKey {
+	return snapKey{b.version, px, snapScale(min(b.zoom, liveZoom), px)}
 }
 
 // titleFits reports whether frame i's title, at title, stays clear of every

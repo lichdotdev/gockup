@@ -140,9 +140,15 @@ var renderMu sync.Mutex
 // frame on it ~3ms. Guarded by renderMu.
 var offscreen *headless.Window
 
+// offscreenOf returns a window at least size big; a render of a smaller size
+// takes its top left corner. It only grows: a new one compiles the GPU's
+// shaders again, a few hundred ms.
 func offscreenOf(size image.Point) (*headless.Window, error) {
-	if offscreen != nil && offscreen.Size() == size {
-		return offscreen, nil
+	if offscreen != nil {
+		if have := offscreen.Size(); size.X <= have.X && size.Y <= have.Y {
+			return offscreen, nil
+		}
+		size = image.Pt(max(size.X, offscreen.Size().X), max(size.Y, offscreen.Size().Y))
 	}
 	if offscreen != nil {
 		offscreen.Release()
@@ -204,9 +210,11 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	if err := w.Frame(ops); err != nil {
 		return nil, err
 	}
-	img := image.NewRGBA(image.Rectangle{Max: size})
+	// the whole window's height, so a bottom-left origin (OpenGL), which the
+	// download flips, still leaves the render at the top
+	img := image.NewRGBA(image.Rect(0, 0, size.X, w.Size().Y))
 	if err := w.Screenshot(img); err != nil {
 		return nil, err
 	}
-	return img, nil
+	return img.SubImage(image.Rectangle{Max: size}).(*image.RGBA), nil
 }

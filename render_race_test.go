@@ -92,3 +92,29 @@ screen "Wide" width=60 height=40 { Spacer }`)
 		}
 	}
 }
+
+// The off-screen window only grows: a smaller render takes its top left
+// corner, the right way up.
+func TestASmallRenderInABigWindow(t *testing.T) {
+	f, err := dsl.Parse(`
+screen "Big" width=300 height=200 { Spacer }
+screen "Corner" width=40 height=40 { Flex axis=vertical { Box color="#ff0000" { Spacer width=20 height=20 } } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(NewRegistry())
+	if _, err := s.render(f.Screens[0], 1); err != nil {
+		t.Fatal(err)
+	}
+	img, err := s.render(f.Screens[1], 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Size() != image.Pt(40, 40) {
+		t.Fatalf("image of %v", img.Bounds().Size())
+	}
+	red := func(x, y int) bool { r, g, _, _ := img.At(x, y).RGBA(); return r > 0 && g == 0 }
+	if !red(5, 5) || red(30, 30) || red(5, 30) {
+		t.Errorf("red at (5,5) %v (30,30) %v (5,30) %v, want only the top left", red(5, 5), red(30, 30), red(5, 30))
+	}
+}
