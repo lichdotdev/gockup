@@ -354,8 +354,10 @@ type Session struct {
 	// naturals are the assets' own sizes; parsing an SVG for it each frame
 	// took most of a snapshot's time
 	naturals map[string][2]float32
-	cur      map[string]*stateEntry
-	frame    uint64
+	// highlight is the layer outlined where it is drawn
+	highlight layerRef
+	cur       map[string]*stateEntry
+	frame     uint64
 }
 
 type stateEntry struct {
@@ -400,11 +402,29 @@ func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
 	}
 	ctx := &Ctx{Gtx: gtx, node: n, comp: c, path: path, sess: s, env: env}
+	var dims layout.Dimensions
 	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
-		return s.layoutGoto(ctx, v.Str)
+		dims = s.layoutGoto(ctx, v.Str)
+	} else {
+		dims = c.Layout(ctx)
 	}
-	return c.Layout(ctx)
+	if h := s.highlight; h.off > 0 && n.WrittenAt(h.file, h.off) {
+		w := gtx.Dp(2)
+		r := image.Rectangle{Max: dims.Size}
+		paint.FillShape(gtx.Ops, highlightColor, clip.Stroke{Path: clip.Rect(r.Inset(w / 2)).Path(), Width: float32(w)}.Op())
+	}
+	return dims
 }
+
+// layerRef is a node as written: its declaration's label and its offset in
+// the declaration's text; off 0 is none.
+type layerRef struct {
+	file string
+	off  int
+}
+
+// highlightColor outlines the layer picked in the sidebar on its frame.
+var highlightColor = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
 
 type gotoClick struct{ pressed bool }
 

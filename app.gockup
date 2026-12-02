@@ -159,6 +159,23 @@ fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#
   }
 }
 
+// a layer of the selected screen, as written in it: the chevron folds its children, a click
+// on it outlines it on its frame; a fragment in the components' lavender
+fragment LayerRow name="" detail="" icon="hash.svg" iconColor="#6e6e78" indent=46 chevron="down.svg" chevronColor="#6e6e78" bg="#00000000" color="#a8a8b2" fold="" open="" {
+  Box color=$bg radius=6 {
+    Inset top=4 bottom=4 left=$indent right=8 {
+      Flex axis=horizontal align=center spacing=6 {
+        Box goto=$fold { Image src=$chevron width=9 color=$chevronColor }
+        Flex axis=horizontal align=center spacing=6 weight=1 goto=$open {
+          Image src=$icon width=12 color=$iconColor
+          Text text=$name size=12 color=$color lines=1
+          Text text=$detail size=12 color="#5c5c66" lines=1 weight=1
+        }
+      }
+    }
+  }
+}
+
 // a group of the Pages tab, a page: a click on its name shows only its screens on the
 // board, the chevron folds its rows; the open page is a lavender pill
 fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#8a8a93" chevron="down.svg" chevronColor="#6e6e78" fold="" open="" {

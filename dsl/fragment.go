@@ -111,9 +111,13 @@ func (e *expander) expand(n *Node, sc *scope) ([]*Node, error) {
 	}
 	fr, ok := e.frags[n.Type]
 	if !ok {
-		return []*Node{{Type: n.Type, Props: props, Children: kids, Line: n.Line, File: n.File}}, nil
+		return []*Node{{Type: n.Type, Props: props, Children: kids, Line: n.Line, File: n.File, Off: n.Off}}, nil
 	}
-	return e.call(fr, n, props, kids, sc)
+	nodes, err := e.call(fr, n, props, kids, sc)
+	for _, x := range nodes {
+		x.Calls = append(slices.Clip(x.Calls), n)
+	}
+	return nodes, err
 }
 
 func (e *expander) call(fr *Fragment, n *Node, props []Prop, kids []*Node, sc *scope) ([]*Node, error) {

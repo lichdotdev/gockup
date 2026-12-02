@@ -64,6 +64,25 @@ type Node struct {
 	// File is the imported file the node was written in; "" for the file being parsed.
 	File string
 	Line int
+	// Off is where the node was written in its declaration's text, in bytes.
+	Off int
+	// Calls are the fragment calls an expanded node stands for, as the root
+	// they expanded to; the outermost last.
+	Calls []*Node
+}
+
+// WrittenAt reports whether the node, expanded, is the one written at off in
+// the declaration file names, or stands for it as a fragment call's root.
+func (n *Node) WrittenAt(file string, off int) bool {
+	if n.File == file && n.Off == off {
+		return true
+	}
+	for _, c := range n.Calls {
+		if c.File == file && c.Off == off {
+			return true
+		}
+	}
+	return false
 }
 
 func (n *Node) Prop(name string) (Value, bool) {
@@ -474,7 +493,7 @@ func (p *parser) node() (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{Type: t.text, Line: t.line}
+	n := &Node{Type: t.text, Line: t.line, Off: t.off}
 	if n.Props, err = p.props(); err != nil {
 		return nil, err
 	}

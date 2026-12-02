@@ -47,6 +47,19 @@ func ParseDecl(text string) (Decl, error) {
 	return Decl{Kind: ScreenDecl, Name: f.Screens[0].Name, Text: f.Screens[0].Source}, nil
 }
 
+// ParseWritten reads a screen's declaration as written, its fragment calls
+// left unexpanded: the layers the sidebar shows.
+func ParseWritten(text string) (*Screen, error) {
+	f, err := parseOne(text)
+	if err != nil {
+		return nil, err
+	}
+	if len(f.Screens) != 1 {
+		return nil, fmt.Errorf("not a screen")
+	}
+	return f.Screens[0], nil
+}
+
 func parseOne(text string) (*File, error) {
 	f, imports, err := parseRaw(text)
 	if err != nil {

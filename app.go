@@ -207,7 +207,9 @@ type studio struct {
 	// folded holds the folders closed, by kind and group joined with groupSep.
 	folded map[string]bool
 	// menu is the row whose more menu is open.
-	menu      string
+	menu string
+	// layer is the layer of the selected screen picked in its tree.
+	layer     layerRef
 	board     board
 	th        *material.Theme
 	status    string
@@ -580,6 +582,13 @@ func (a *studio) act(action string) {
 		a.tab, a.menu = dsl.DeclKind(arg), ""
 	case "view":
 		a.grid = arg == "grid"
+	case "layer":
+		off, _ := strconv.Atoi(arg)
+		ref := layerRef{dsl.Decl{Kind: dsl.ScreenDecl, Name: a.selName}.Label(), off}
+		if a.layer == ref {
+			ref = layerRef{}
+		}
+		a.layer = ref
 	case "fold":
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -1326,6 +1335,9 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 		}
 		for i, name := range siblings {
 			a.treeRow(b, kind, items, groups, siblings, i, name, indent, broken)
+			if kind == dsl.ScreenDecl && kind == a.selKind && name == a.selName {
+				a.layerTree(b, name, indent+8)
+			}
 		}
 	}
 	if len(groups) == 0 {
@@ -1542,6 +1554,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
 		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
 		a.board.outlined = a.outlined
+		a.sess.highlight = a.layer
 		screens := a.boardScreens()
 		zoomed := a.board.layout(gtx, a.th, a.sess, screens, a.places, a.boardNotes(screens), a.selName)
 		if a.writeNotes() {
