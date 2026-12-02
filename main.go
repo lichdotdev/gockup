@@ -146,31 +146,17 @@ func (r *Registry) importCmd(args []string, prog string) error {
 	var project *string
 	var force *bool
 	return withDB("import", args[1:], func(db *store.DB, _ []string) error {
-		decls, err := dsl.SplitFile(path)
-		if err != nil {
-			return err
-		}
-		assets, err := AssetsBeside(path)
-		if err != nil {
-			return err
-		}
-		_, probs, err := r.LoadDecls(decls, assets)
-		if err != nil {
-			return err
-		}
-		if errs := Errors(probs); len(errs) > 0 {
-			return fmt.Errorf("not imported:\n%s", joinProblems(probs))
-		}
 		replace := db.ReplaceUnchanged
 		if *force {
 			replace = db.Replace
 		}
-		if err := replace(*project, decls, assets); errors.Is(err, store.ErrChanged) {
-			return fmt.Errorf("not imported: %w; export it first to keep that work, or pass -force to drop it", err)
+		decls, assets, err := r.importProject(path, *project, replace)
+		if errors.Is(err, store.ErrChanged) {
+			return fmt.Errorf("%w, or pass -force to drop it", err)
 		} else if err != nil {
 			return err
 		}
-		fmt.Printf("imported %d declarations and %d assets into %s\n", len(decls), len(assets), *project)
+		fmt.Printf("imported %d declarations and %d assets into %s\n", decls, assets, *project)
 		return nil
 	}, func(fs *flag.FlagSet) {
 		project = fs.String("project", strings.TrimSuffix(filepath.Base(path), fileExt), "project to create or replace")
@@ -186,21 +172,7 @@ func exportCmd(args []string, prog string) error {
 	project := args[0]
 	var out *string
 	return withDB("export", args[1:], func(db *store.DB, _ []string) error {
-		decls, err := db.Decls(project)
-		if err != nil {
-			return err
-		}
-		assets, err := db.Assets(project)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(*out, []byte(dsl.JoinDecls(decls)), 0o644); err != nil {
-			return err
-		}
-		if err := writeAssets(*out, assets); err != nil {
-			return err
-		}
-		if err := db.MarkSynced(project, decls, assets); err != nil {
+		if err := exportProject(db, project, *out); err != nil {
 			return err
 		}
 		fmt.Println(*out)
@@ -208,6 +180,52 @@ func exportCmd(args []string, prog string) error {
 	}, func(fs *flag.FlagSet) {
 		out = fs.String("o", slug(project)+fileExt, "output file")
 	})
+}
+
+// importProject puts the .gockup file at path and the assets beside it in
+// project with replace; it reports how many declarations and assets it took.
+func (r *Registry) importProject(path, project string, replace func(string, []dsl.Decl, map[string][]byte) error) (int, int, error) {
+	decls, err := dsl.SplitFile(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	assets, err := AssetsBeside(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	_, probs, err := r.LoadDecls(decls, assets)
+	if err != nil {
+		return 0, 0, err
+	}
+	if errs := Errors(probs); len(errs) > 0 {
+		return 0, 0, fmt.Errorf("not imported:\n%s", joinProblems(probs))
+	}
+	if err := replace(project, decls, assets); errors.Is(err, store.ErrChanged) {
+		return 0, 0, fmt.Errorf("not imported: %w; export it first to keep that work", err)
+	} else if err != nil {
+		return 0, 0, err
+	}
+	return len(decls), len(assets), nil
+}
+
+// exportProject writes project as one .gockup file, its assets beside it,
+// and takes it as in sync with that file.
+func exportProject(db *store.DB, project, file string) error {
+	decls, err := db.Decls(project)
+	if err != nil {
+		return err
+	}
+	assets, err := db.Assets(project)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(file, []byte(dsl.JoinDecls(decls)), 0o644); err != nil {
+		return err
+	}
+	if err := writeAssets(file, assets); err != nil {
+		return err
+	}
+	return db.MarkSynced(project, decls, assets)
 }
 
 func assetCmd(args []string, prog string) error {

@@ -32,6 +32,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
 
 	"golang.org/x/image/font/gofont/gomono"
 
@@ -241,7 +242,9 @@ type studio struct {
 	// dialog is the one over the window: "search", "shortcuts" or none;
 	// searchQuery and searchPick the quick search's field and picked result,
 	// searchOpened counts its openings, for its field to start empty.
-	dialog                   string
+	dialog string
+	// explorer opens the system's file dialogs; nil off a window
+	explorer                 *explorer.Explorer
 	searchQuery              string
 	searchPick, searchOpened int
 	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
@@ -272,6 +275,7 @@ func (r *Registry) App(db *store.DB) error { return r.app(db, "") }
 func (r *Registry) app(db *store.DB, problem string) error {
 	w := new(app.Window)
 	a := newStudio(r, db, w.Invalidate)
+	a.explorer = explorer.NewExplorer(w)
 	a.status = problem
 	a.loadTheme(systemLight())
 	go a.watch()
@@ -838,6 +842,16 @@ func (a *studio) act(action string) {
 		err = a.db.Move(a.project, dsl.DeclKind(kind), name, to)
 	case "drop":
 		err = a.dropAction(arg)
+	case "export-png":
+		a.menu = ""
+		a.exportScreen(arg)
+	case "export-page":
+		a.menu = ""
+		a.exportPage(arg)
+	case "export-project":
+		a.exportProjectTo(arg)
+	case "import":
+		a.importPicked()
 	case "dup":
 		kind, name, _ := strings.Cut(arg, ":")
 		err = a.duplicate(dsl.DeclKind(kind), name)
@@ -1191,6 +1205,7 @@ func (a *studio) homeScreen() string {
 	b.WriteString(`screen "home" { Page {` + "\n")
 	b.WriteString(`Flex axis=horizontal align=center {` + "\n")
 	b.WriteString(`Header title="Projects" subtitle="Mockups drawn with your real design system." weight=1` + "\n")
+	b.WriteString(`Inset right=12 { Text text="Import" size=13 color="#8a8a93" goto="import" }` + "\n")
 	b.WriteString(`PillButton text="New project" goto="new-project"` + "\nSettingsButton\n}\n")
 	a.notices(&b)
 	ps, err := a.db.Projects()
@@ -1215,9 +1230,9 @@ func (a *studio) homeScreen() string {
 				delText = "Click again to delete"
 			}
 			col := tileColors[i%len(tileColors)]
-			fmt.Fprintf(&b, "ProjectCard weight=1 name=%q detail=%q updated=%q color=%q tint=%q open=%q delete=%q deleteText=%q\n",
+			fmt.Fprintf(&b, "ProjectCard weight=1 name=%q detail=%q updated=%q color=%q tint=%q open=%q export=%q delete=%q deleteText=%q\n",
 				p.Name, fmt.Sprintf("%d screens · %d components", p.Screens, p.Fragments),
-				"Updated "+p.Updated.Local().Format("2006-01-02 15:04"), col, col+"26", "open:"+p.Name, del, delText)
+				"Updated "+p.Updated.Local().Format("2006-01-02 15:04"), col, col+"26", "open:"+p.Name, "export-project:"+p.Name, del, delText)
 		}
 		b.WriteString("}\n")
 	}
@@ -1594,9 +1609,13 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 			continue
 		}
 		key := string(dsl.ScreenDecl) + groupSep + g
-		fmt.Fprintf(b, "Drag group=%q {\n", g)
+		menu := "pagemenu:" + g
+		fmt.Fprintf(b, "Drag group=%q {\nPopover open=%t dx=%d menu=%q {\n", g, a.menu == menu, a.menuBeside(), "ctx:"+menu)
 		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g)
-		b.WriteString("}\n")
+		if a.menu == menu {
+			fmt.Fprintf(b, "ContextMenu {\nMenuItem text=\"Export page as PNGs\" icon=\"export.svg\" open=%q\n}\n", "export-page:"+g)
+		}
+		b.WriteString("}\n}\n")
 		if a.openFolders[key] {
 			rows(g, 30)
 		}
@@ -1696,6 +1715,9 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	fmt.Fprintf(b, "MenuItem text=\"Rename\" icon=\"edit.svg\" open=%q\n", "rename:"+ref)
 	if kind != assetKind {
 		fmt.Fprintf(b, "MenuItem text=\"Duplicate\" icon=\"copy.svg\" key=\"Ctrl+D\" open=%q\n", "dup:"+ref)
+		if kind == dsl.ScreenDecl {
+			fmt.Fprintf(b, "MenuItem text=\"Export PNG\" icon=\"export.svg\" key=\"Ctrl+Shift+E\" open=%q\n", "export-png:"+name)
+		}
 		current := items[index(name)].Group
 		for _, g := range groups {
 			if g != current {
@@ -1739,6 +1761,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
 			key.Filter{Name: "D", Required: key.ModShortcut},
+			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
 		)
 		if !ok {
 			break
@@ -1748,6 +1771,10 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == "E":
+			if a.selKind == dsl.ScreenDecl {
+				a.act("export-png:" + a.selName)
+			}
 		case e.Name == "D":
 			if a.selKind == dsl.ScreenDecl || a.selKind == dsl.FragmentDecl {
 				a.act("dup:" + string(a.selKind) + ":" + a.selName)
@@ -1812,7 +1839,9 @@ func (a *studio) run(w *app.Window) {
 	w.Option(app.Title("gockup"), app.Size(unit.Dp(1200), unit.Dp(800)))
 	var ops op.Ops
 	for {
-		switch e := w.Event().(type) {
+		e := w.Event()
+		a.explorer.ListenEvents(e)
+		switch e := e.(type) {
 		case app.DestroyEvent:
 			return
 		case app.FrameEvent:

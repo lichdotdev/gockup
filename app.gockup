@@ -37,7 +37,7 @@ fragment IconTile icon="folder.svg" color="#9b8cff" tint="#9b8cff26" {
   }
 }
 
-fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#9b8cff" tint="#9b8cff26" open="" delete="" deleteText="Delete" {
+fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#9b8cff" tint="#9b8cff26" open="" export="" delete="" deleteText="Delete" {
   Box color="#141416" radius=14 border=1 borderColor="#26262b" {
     Inset all=20 {
       Flex axis=vertical spacing=14 align=stretch {
@@ -52,6 +52,7 @@ fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#9b8c
         }
         Flex axis=horizontal align=center {
           Text text=$updated size=12 color="#5c5c66" weight=1
+          Inset right=14 { Text text="Export" size=12 color="#8a8a93" goto=$export }
           Text text=$deleteText size=12 color="#ff5c5c" goto=$delete
         }
       }

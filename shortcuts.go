@@ -28,7 +28,7 @@ var shortcuts = []struct {
 	{"TOOLS", []shortcut{{"Move", []string{"V"}}, {"Hand", []string{"H", "Space"}}, {"Note", []string{"N"}}}},
 	{"BOARD", []shortcut{{"Zoom", []string{"Ctrl", "Scroll"}}, {"Pan", []string{"Scroll"}}, {"Tidy up", []string{"Ctrl Alt T"}}}},
 	{"EDIT", []shortcut{
-		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}},
+		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}}, {"Export PNG", []string{"Ctrl Shift E"}},
 		{"Delete note", []string{"Del"}}, {"Rename", []string{"Double click"}},
 	}},
 	{"GO", []shortcut{{"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},

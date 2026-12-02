@@ -56,6 +56,9 @@ file is the trap alone.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
   client's tool list does not refresh.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.
+- **Export and import dialogs need xdg-desktop-portal on Linux** (`gioui.org/x/explorer`): without a
+  portal the status shows the D-Bus error and nothing is written. The file picked to import must be a file
+  on disk: its assets are read from beside it.
 
 ## Mockups
 
