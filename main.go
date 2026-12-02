@@ -17,7 +17,8 @@ import (
 )
 
 const usage = `usage:
-  %[1]s [app] [-db path]                       projects window
+  %[1]s [app] [-db path] [-mcp addr]           projects window, serving MCP over HTTP on addr
+                                               (127.0.0.1:7531; "" for none)
   %[1]s mcp [-db path]                         MCP server on stdio
   %[1]s projects [-db path]                    list projects
   %[1]s import <file.gockup> [-project name] [-force] [-db path]
@@ -49,7 +50,20 @@ func Main(r *Registry) {
 	var err error
 	switch cmd {
 	case "app":
-		err = withDB("app", args, func(db *store.DB, _ []string) error { return r.App(db) })
+		var flags *flag.FlagSet
+		var addr *string
+		err = withDB("app", args, func(db *store.DB, _ []string) error {
+			var problem string
+			if *addr != "" {
+				if err := r.serveMCPHTTP(flags.Lookup("db").Value.String(), *addr); err != nil {
+					problem = "MCP not served: " + err.Error()
+				}
+			}
+			return r.app(db, problem)
+		}, func(fs *flag.FlagSet) {
+			flags = fs
+			addr = fs.String("mcp", defaultMCPAddr, "address the window serves MCP on, over HTTP; empty for none")
+		})
 	case "projects":
 		err = withDB("projects", args, func(db *store.DB, _ []string) error { return listProjects(db) })
 	case "import":

@@ -83,9 +83,14 @@ func main() {
 
 ## MCP
 
+The projects window serves MCP over HTTP while it is open, on the database it shows (`-mcp addr` moves it,
+`-mcp ""` turns it off):
+
 ```sh
-claude mcp add gockup -- /path/to/your-gockup-binary mcp
+claude mcp add --transport http gockup http://127.0.0.1:7531/mcp
 ```
+
+With no window, the `mcp` command serves it on stdio: `claude mcp add gockup -- /path/to/your-gockup-binary mcp`.
 
 Tools: `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),

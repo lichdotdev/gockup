@@ -260,9 +260,13 @@ type studio struct {
 }
 
 // App opens the projects window. It never returns; call it from main.
-func (r *Registry) App(db *store.DB) error {
+func (r *Registry) App(db *store.DB) error { return r.app(db, "") }
+
+// app opens the window, telling problem, if any, in its status.
+func (r *Registry) app(db *store.DB, problem string) error {
 	w := new(app.Window)
 	a := newStudio(r, db, w.Invalidate)
+	a.status = problem
 	a.loadTheme(systemLight())
 	go a.watch()
 	if r.src != nil {

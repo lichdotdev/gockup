@@ -47,6 +47,10 @@ file is the trap alone.
   and drops the comments above it.
 - **`edit_item` refuses a rename that leaves a goto behind**; `rename_item` is the one that carries the
   gotos, calls and notes along.
+- **The window serves MCP from its own connection** (`serveMCPHTTP`): the window learns of a write by
+  SQLite's `data_version`, which only moves for another connection's writes.
+- **One window a port**: a second window on the same address cannot serve MCP and says so in its status;
+  give it another `-mcp`.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
   client's tool list does not refresh.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.
@@ -54,7 +58,7 @@ file is the trap alone.
 ## Mockups
 
 - **The mockup project lives in the user's database** (`~/.config/gockup/gockup-material.db` on Linux),
-  outside git. `task mcp` runs the current source on it: a change that migrates the database leaves the
-  installed window refusing it until `task install` builds it again.
+  outside git, served by the installed window: a new or changed MCP tool reaches it, and the mockups,
+  only after `task install`.
 - **The light mockups are copies** (`Light…` fragments, "… – light" screens), made with the same color map as
   the window's theme: a change to a dark fragment does not reach its light twin; change both.

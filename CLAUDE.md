@@ -16,8 +16,9 @@ mockups. It is a library: each design system builds its own binary (`cmd/gockup-
   user makes lands there in the same commit, before the code.
 - **Writing mockups of many screens**: `docs/AUTHORING.md`.
 - **Every task**: `task --list`. The `gockup` project, gockup's own mockups, lives in the user's database,
-  the one the installed window (`task install`) opens; `task mcp` is the MCP server on it. `task dev` and
-  `task dev:mcp` are a scratch database, `.dev/gockup.db`, for trying what could break the user's.
+  the one the installed window (`task install`) opens. The open window serves MCP over HTTP: the
+  installed one on 127.0.0.1:7531 (the `gockup` server), `task dev` on 7532 (`gockup-dev`), a scratch
+  database, `.dev/gockup.db`, for trying what could break the user's. No window open, no MCP.
 
 ## Workflow for a UI change
 
