@@ -37,6 +37,7 @@ var lightColors = map[string]string{
 	"#c8f7e1":   "#7fe0b3", // the light round the frame the model is at work on
 	"#f5b14c":   "#d9890d", // warning
 	"#ff5c5c":   "#e5484d", // error
+	"#ff8a8a":   "#c2343a", // a compiler's error
 	"#2a1414":   "#fde8e8", // error notice
 	"#2a2410":   "#fdf3dc", // warning notice
 	"#f5d77a":   "#8a6100",

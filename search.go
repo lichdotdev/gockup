@@ -163,8 +163,8 @@ type searchInputState struct {
 // search opens, and its arrows, Enter and Esc drive the results.
 func (a *studio) layoutSearchInput(c *Ctx, th *material.Theme) layout.Dimensions {
 	gtx, st := c.Gtx, State[searchInputState](c, nil)
-	if st.opened != a.searchOpened {
-		st.opened = a.searchOpened
+	if st.opened != a.dialogOpened {
+		st.opened = a.dialogOpened
 		st.ed.SingleLine, st.ed.Submit = true, true
 		st.ed.SetText(a.searchQuery)
 		st.ed.SetCaret(utf8.RuneCountInString(a.searchQuery), 0)

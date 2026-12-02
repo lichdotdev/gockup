@@ -12,10 +12,11 @@ fragment Page {
   }
 }
 
-fragment Header title="" subtitle="" {
-  Flex axis=vertical spacing=4 {
-    Text text=$title size=28 bold=true
-    Text text=$subtitle color="#8a8a93"
+// one of the home's tabs, the page's title too: a lavender line under the open one
+fragment HomeTab text="" color="#5c5c66" line="#00000000" open="" {
+  Overlay align=s goto=$open {
+    Inset bottom=6 { Text text=$text size=28 bold=true color=$color }
+    Sized height=2 { Box color=$line radius=1 fill=true }
   }
 }
 
@@ -54,6 +55,67 @@ fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#9b8c
           Text text=$updated size=12 color="#5c5c66" weight=1
           Inset right=14 { Text text="Export" size=12 color="#8a8a93" goto=$export }
           Text text=$deleteText size=12 color="#ff5c5c" goto=$delete
+        }
+      }
+    }
+  }
+}
+
+// a design system: where it comes from, the projects drawn with it and its state; Rebuild and
+// Remove for an added one, a tag on a built-in one; the Slot is what its build says
+fragment SystemCard name="" detail="" source="" state="" stateColor="#3ecf8e" color="#9b8cff" tint="#9b8cff26" tag="" tagBg="#00000000" rebuildText="" rebuild="" removeText="" remove="" {
+  Box color="#141416" radius=14 border=1 borderColor="#26262b" {
+    Inset all=20 {
+      Flex axis=vertical spacing=14 align=stretch {
+        Flex axis=horizontal align=center {
+          IconTile icon="component.svg" color=$color tint=$tint
+          Spacer weight=1
+          Box color=$tagBg radius=999 { Inset top=2 bottom=3 left=8 right=8 { Text text=$tag size=12 color="#a8a8b2" } }
+        }
+        Flex axis=vertical spacing=4 {
+          Text text=$name size=17 bold=true
+          Text text=$detail size=13 color="#8a8a93"
+          Text text=$source size=12 color="#5c5c66" lines=1
+        }
+        Slot
+        Flex axis=horizontal align=center spacing=6 {
+          Box color=$stateColor radius=999 { Sized width=7 height=7 { Spacer } }
+          Text text=$state size=12 color=$stateColor weight=1
+          Inset right=8 { Text text=$rebuildText size=12 color="#8a8a93" goto=$rebuild }
+          Text text=$removeText size=12 color="#ff5c5c" goto=$remove
+        }
+      }
+    }
+  }
+}
+
+// the line of a build's output that says what is wrong
+fragment SystemProblem text="" {
+  Box color="#00000000" radius=8 border=1 borderColor="#ff5c5c" {
+    Inset top=5 bottom=5 left=8 right=8 { Text text=$text size=12 color="#ff8a8a" }
+  }
+}
+
+// how to add a design system: the sentence for the user's model, to copy
+fragment AddSystemCard ask="" copyText="Copy" copy="" {
+  Box color="#141416" radius=14 border=1 borderColor="#26262b" {
+    Inset all=20 {
+      Flex axis=vertical spacing=10 align=stretch {
+        Flex axis=horizontal align=center spacing=8 {
+          Image src="plus.svg" width=16 color="#9b8cff"
+          Text text="Add your design system" bold=true
+        }
+        Text text="Your model writes an adapter for it and adds it to gockup over MCP. Ask it, with where your design system lives:" size=13 color="#8a8a93"
+        Box color="#0f0f12" radius=8 border=1 borderColor="#26262b" {
+          Inset top=9 bottom=9 left=12 right=10 {
+            Flex axis=horizontal align=center spacing=10 {
+              Text text=$ask color="#c9c9d1" weight=1
+              Flex axis=horizontal align=center spacing=6 goto=$copy {
+                Image src="copy.svg" width=14 color="#8a8a93"
+                Text text=$copyText size=12 color="#8a8a93"
+              }
+            }
+          }
         }
       }
     }
@@ -545,6 +607,67 @@ fragment ShortcutsBox {
         }
         HLine
         Inset top=16 bottom=20 left=20 right=20 { Flex axis=horizontal spacing=32 { Slot } }
+      }
+    }
+  }
+}
+
+// the New project dialog: its name, the design systems to pick from (the Slot), its buttons
+fragment NewProjectBox {
+  Sized width=520 {
+    Box color="#1c1c20" radius=14 border=1 borderColor="#2e2e35" {
+      Flex axis=vertical align=stretch {
+        Inset top=14 bottom=14 left=20 right=16 {
+          Flex axis=horizontal align=center {
+            Text text="New project" size=16 bold=true weight=1
+            Keycap text="Esc"
+          }
+        }
+        HLine
+        Inset top=16 bottom=18 left=20 right=20 {
+          Flex axis=vertical spacing=18 align=stretch {
+            Flex axis=vertical spacing=6 align=stretch {
+              Text text="NAME" size=11 bold=true color="#6e6e78"
+              Box color="#0f0f12" radius=8 border=1 borderColor="#9b8cff" {
+                Inset top=9 bottom=9 left=12 right=12 { NameInput }
+              }
+            }
+            Flex axis=vertical spacing=6 align=stretch {
+              Text text="DESIGN SYSTEM" size=11 bold=true color="#6e6e78"
+              Slot
+            }
+            Flex axis=horizontal align=center spacing=10 {
+              Flex axis=horizontal align=center spacing=6 goto="home-tab:systems" {
+                Image src="component.svg" width=14 color="#8a8a93"
+                Text text="Manage design systems" size=12 color="#8a8a93"
+              }
+              Spacer weight=1
+              Box color="#00000000" radius=999 border=1 borderColor="#2e2e35" goto="dialog-close" {
+                Inset top=7 bottom=7 left=14 right=14 { Text text="Cancel" bold=true color="#c9c9d1" }
+              }
+              Box color="#9b8cff" radius=999 goto="new-project" {
+                Inset top=7 bottom=7 left=16 right=16 { Text text="Create" bold=true color="#0b0b0d" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// a design system to draw the new project with, the picked one outlined and its radio filled
+fragment SystemOption name="" detail="" bg="#00000000" border="#2e2e35" dot="#00000000" open="" {
+  Box color=$bg radius=10 border=1 borderColor=$border goto=$open {
+    Inset top=10 bottom=10 left=12 right=12 {
+      Flex axis=horizontal align=center spacing=12 {
+        Box color="#00000000" radius=999 border=1 borderColor="#6e6e78" {
+          Inset all=3 { Box color=$dot radius=999 { Sized width=8 height=8 { Spacer } } }
+        }
+        Flex axis=vertical spacing=2 weight=1 {
+          Text text=$name size=15
+          Text text=$detail size=12 color="#8a8a93" lines=1
+        }
       }
     }
   }

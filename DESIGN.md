@@ -78,9 +78,17 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 ## Design systems
 
-- **New project** creates at once when there is one design system. With more, it opens a menu under the
-  button, "Draw with" over one item a design system, the default first and marked so; a click creates the
-  project drawn with it and opens it.
+- **The home has two tabs**, its titles: Projects and Design systems, a lavender line under the open one.
+  Import and New project are on Projects only. Design systems are not a setting: they never go in Settings.
+- **The Design systems tab** is the projects' grid, a card each: name, components and projects drawn with it,
+  where it comes from, its state (Ready; Did not build, over the compiler's first line). An added one has
+  Rebuild and Remove, which asks for a second click; the built-in one has a "Built in" tag and neither.
+  Until gockup restarts a removed one says "Removing…". Under the grid, "Add your design system": the
+  sentence to give the model, with Copy.
+- **New project** opens a dialog: the name, focused ("Untitled" when left empty), and the design systems as
+  radio rows with their source and components, the user's own before the built-in, the first picked. One
+  design system shows alone, picked. "Manage design systems" goes to the tab. Enter creates, Esc, Cancel or
+  a click outside closes; a name taken is told in the dialog, which stays open.
 - **A project card** ends its detail with its design system ("11 screens · 19 components · lich") when
   there is more than one.
 

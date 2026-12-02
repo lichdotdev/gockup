@@ -457,17 +457,18 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 		if err != nil {
 			return "", err
 		}
-		if len(list) == 0 {
-			if w.mainDir == "" {
-				return "", errors.New("the design systems changed: restart gockup to pick them up")
-			}
+		if len(list) == 0 && w.mainDir != "" {
 			return w.goBuild()
 		}
 		b, err := newDSBuild(list)
 		if err != nil {
 			return "", err
 		}
-		return b.build()
+		bin, err := b.build()
+		if err != nil {
+			sys.didNotBuild(list, err)
+		}
+		return bin, err
 	}
 	list, err := readInstalled()
 	if err != nil {
@@ -476,6 +477,10 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 	}
 	if len(list) == 0 {
 		return
+	}
+	sys.added = map[string]string{}
+	for _, in := range list {
+		sys.added[in.Name] = in.Source
 	}
 	b, err := newDSBuild(list)
 	if err == nil {
@@ -489,11 +494,7 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 			err = handOver(bin)
 		}
 	}
-	for _, in := range list {
-		if _, ok := sys.regs[in.Name]; !ok {
-			sys.broken[in.Name] = err.Error()
-		}
-	}
+	sys.didNotBuild(list, err)
 	w.setStatus("Design systems not loaded: " + err.Error())
 }
 
@@ -537,4 +538,43 @@ func install(name, source string) (string, error) {
 		return "", err
 	}
 	return name, writeInstalled(list)
+}
+
+// uninstall takes the design system name off the machine; the running
+// process picks the change up through its watch on the list.
+func uninstall(name string) error {
+	if name == "material" {
+		return errors.New("material is built in and stays")
+	}
+	list, err := readInstalled()
+	if err != nil {
+		return err
+	}
+	rest := slices.DeleteFunc(slices.Clone(list), func(in installed) bool { return in.Name == name })
+	if len(rest) == len(list) {
+		return fmt.Errorf("no design system %q was added", name)
+	}
+	return writeInstalled(rest)
+}
+
+// rebuildInstalled builds the installed design systems again, changed or not;
+// the running process does it, through its watch on the list.
+func rebuildInstalled() error {
+	list, err := readInstalled()
+	if err != nil {
+		return err
+	}
+	b, err := newDSBuild(list)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(b.dir, "fingerprint")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	p, err := installListPath()
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	return os.Chtimes(p, now, now)
 }

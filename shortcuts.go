@@ -2,8 +2,10 @@ package gockup
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -59,6 +61,10 @@ func (a *studio) shortcutsDialog(b *strings.Builder) {
 // windowKeys are the keys the whole window answers, whatever page it shows:
 // the dialogs' and Esc, which closes what is open, innermost first.
 func (a *studio) windowKeys(gtx layout.Context) {
+	if a.clip != "" {
+		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(a.clip))})
+		a.clip = ""
+	}
 	for {
 		ev, ok := gtx.Event(
 			key.Filter{Name: "K", Required: key.ModShortcut},
@@ -124,6 +130,8 @@ func (a *studio) overPage(src string) string {
 		a.searchDialog(&b)
 	case "shortcuts":
 		a.shortcutsDialog(&b)
+	case "new-project":
+		a.newProjectDialog(&b)
 	}
 	b.WriteString("} }\n")
 	return b.String()

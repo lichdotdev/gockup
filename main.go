@@ -69,13 +69,15 @@ func Main(systems ...System) {
 		var flags *flag.FlagSet
 		var addr *string
 		err = withDB("app", args, func(db *store.DB, _ []string) error {
-			var problem string
-			if *addr != "" {
-				if err := sys.serveMCPHTTP(flags.Lookup("db").Value.String(), *addr); err != nil {
-					problem = "MCP not served: " + err.Error()
+			return sys.app(db, func() string {
+				if *addr == "" {
+					return ""
 				}
-			}
-			return sys.app(db, problem)
+				if err := sys.serveMCPHTTP(flags.Lookup("db").Value.String(), *addr); err != nil {
+					return "MCP not served: " + err.Error()
+				}
+				return ""
+			})
 		}, func(fs *flag.FlagSet) {
 			flags = fs
 			addr = fs.String("mcp", defaultMCPAddr, "address the window serves MCP on, over HTTP; empty for none")

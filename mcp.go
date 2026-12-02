@@ -212,8 +212,9 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 			"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "gockup", "version": "0.1.0"},
 			"instructions": "Build UI mockups with the user's real Gio design system, organized in projects of screens and fragments " +
-				"(reusable components). Call list_design_systems first: when the user's own design system is not there, it tells how to add it. " +
-				"Then list_projects; create_project takes the design system a project draws with, and list_components its components. " +
+				"(reusable components). Every project is drawn with one design system, chosen when it is created. Start with list_design_systems: " +
+				"when the user's own is not installed, import it first (it tells how: write an adapter, then add_design_system), and tell the user you are doing so. " +
+				"Then list_projects; create_project names the design system, and list_components shows its components. " +
 				"Add or replace one screen or fragment per write_item, change one with edit_item and always check them with render_screen.",
 		}, nil
 	case "ping":
@@ -261,15 +262,17 @@ var (
 	tools           = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg})},
-		{"name": "list_design_systems", "description": "The design systems projects can draw with, and how to add the user's own.", "inputSchema": schema(map[string]any{})},
-		{"name": "add_design_system", "description": "Add the user's design system, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
+		{"name": "list_design_systems", "description": "The design systems installed, each with its state, and how to import the user's own.", "inputSchema": schema(map[string]any{})},
+		{"name": "add_design_system", "description": "Import the user's design system into gockup, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
 			"package and restarts into that build. A compile error comes back to fix in the adapter. list_design_systems tells how to write one.",
 			"inputSchema": schema(map[string]any{
 				"source": map[string]any{"type": "string", "description": "the adapter package: an absolute directory, or a module path with an optional @version"},
 				"name":   map[string]any{"type": "string", "description": "what projects call it; the package's name without a gockup- prefix when omitted"},
 			}, "source")},
+		{"name": "remove_design_system", "description": "Remove a design system added with add_design_system; its projects stay. Only when the user asked for it.",
+			"inputSchema": schema(map[string]any{"name": map[string]any{"type": "string", "description": "the design system, as list_design_systems names it"}}, "name")},
 		{"name": "list_projects", "description": "List the projects with their design system and how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
-		{"name": "create_project", "description": "Create an empty project drawn with a design system.",
+		{"name": "create_project", "description": "Create an empty project drawn with a design system, which it keeps; required when more than one is installed.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg}, "project")},
 		{"name": "rename_project", "description": "Rename a project.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
@@ -373,7 +376,12 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "list_projects":
 		return s.listProjects()
 	case "list_design_systems":
-		return textResult(s.designSystems()), nil
+		return s.designSystems()
+	case "remove_design_system":
+		if err := uninstall(args.Name); err != nil {
+			return toolResult{}, err
+		}
+		return textResult(fmt.Sprintf("removed %s; gockup restarts without it within seconds. Its projects stay, and open again once it is added back.", args.Name)), nil
 	case "add_design_system":
 		name, err := install(args.Name, args.Source)
 		if err != nil {
@@ -382,6 +390,9 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		return textResult(fmt.Sprintf("built gockup with %s; it restarts into that build within seconds, then create_project with design_system %q "+
 			"and list_components with it. Call add_design_system again after changing the adapter.", name, name)), nil
 	case "create_project":
+		if args.DesignSystem == "" && len(s.sys.names) > 1 {
+			return toolResult{}, fmt.Errorf("name the design_system the project is drawn with, one of: %s (ask the user when it is not clear)", strings.Join(s.sys.names, ", "))
+		}
 		ds, err := s.sys.resolve(args.DesignSystem)
 		if err != nil {
 			return toolResult{}, err
@@ -769,6 +780,7 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 	f, probs, err := reg.LoadDecls(decls, assets)
 	sess := NewSession(reg)
 	sess.SetAssets(assets)
+	sess.layoutMu = s.sys.layoutMu
 	return f, probs, sess, err
 }
 
@@ -900,23 +912,28 @@ const adapterGuide = `To add the user's design system, write an adapter and call
 5. create_project with design_system set to its name, list_components to see it, then the screens.
 `
 
-func (s *mcpServer) designSystems() string {
+func (s *mcpServer) designSystems() (toolResult, error) {
+	ps, err := s.db.Projects()
+	if err != nil {
+		return toolResult{}, err
+	}
 	var b strings.Builder
-	installed, _ := readInstalled()
-	for i, name := range s.sys.names {
-		fmt.Fprintf(&b, "%s", name)
-		if i == 0 {
-			b.WriteString(" (default)")
+	b.WriteString("Installed design systems:\n")
+	for i, st := range s.sys.states() {
+		fmt.Fprintf(&b, "- %s: %s", st.Name, st.State)
+		if st.Problem != "" {
+			fmt.Fprintf(&b, " (%s; fix the adapter, then add_design_system again)", st.Problem)
 		}
-		for _, in := range installed {
-			if in.Name == name {
-				fmt.Fprintf(&b, ", from %s", in.Source)
-			}
+		fmt.Fprintf(&b, "; %d components, %d projects", st.Components, s.sys.projectsOn(ps, st.Name))
+		switch {
+		case i == 0:
+			b.WriteString("; built in, the default")
+		case st.BuiltIn:
+			b.WriteString("; built in")
+		default:
+			fmt.Fprintf(&b, "; from %s", st.Source)
 		}
 		b.WriteString("\n")
 	}
-	for name, why := range s.sys.broken {
-		fmt.Fprintf(&b, "%s, did not build: %s\n", name, why)
-	}
-	return b.String() + "\n" + adapterGuide
+	return textResult(b.String() + "\n" + adapterGuide), nil
 }

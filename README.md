@@ -114,7 +114,7 @@ claude mcp add --transport http gockup http://127.0.0.1:7531/mcp
 
 The `mcp` command serves it on stdio, window or not: `claude mcp add gockup -- gockup mcp`.
 
-Tools: `list_design_systems`, `add_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
+Tools: `list_design_systems`, `add_design_system`, `remove_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment or note; the whole project is validated, nothing invalid is written), `edit_item`
 (replace a snippet), `rename_item` (the gotos, calls and notes pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),

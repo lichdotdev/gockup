@@ -49,6 +49,7 @@ type appState struct {
 	Name    string
 	Paged   bool   `json:",omitempty"`
 	Page    string `json:",omitempty"`
+	Systems bool   `json:",omitempty"`
 }
 
 //go:embed app.gockup
@@ -240,9 +241,17 @@ type studio struct {
 	// settings is whether the settings page is open, over the view it was
 	// opened from
 	settings bool
-	// dialog is the one over the window: "search", "shortcuts" or none;
-	// searchQuery and searchPick the quick search's field and picked result,
-	// searchOpened counts its openings, for its field to start empty.
+	// systemsTab is the home showing the design systems, not the projects.
+	systemsTab bool
+	// clip is text for the clipboard, written by the next frame; copied is
+	// whether the last action was a copy.
+	clip   string
+	copied bool
+	// newName and newSystem are the New project dialog's field and pick.
+	newName, newSystem string
+	// dialog is the one over the window: "search", "shortcuts", "new-project"
+	// or none; searchQuery and searchPick the quick search's field and picked
+	// result, dialogOpened counts the openings, for a field to start empty.
 	dialog string
 	// picked are the screens selected together on the board, two or more,
 	// selName the last of them; nil when one is
@@ -252,7 +261,7 @@ type studio struct {
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
-	searchPick, searchOpened int
+	searchPick, dialogOpened int
 	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
 	// at sideFrom (dp from the card's left) with the width sideStart; sideLaid
 	// is the width the edge's handle was last laid out at, which the pointer's
@@ -275,15 +284,17 @@ type studio struct {
 }
 
 // App opens the projects window. It never returns; call it from main.
-func (r *Registry) App(db *store.DB) error { return single(r).app(db, "") }
+func (r *Registry) App(db *store.DB) error { return single(r).app(db, func() string { return "" }) }
 
-// app opens the window, telling problem, if any, in its status.
-func (sys *systems) app(db *store.DB, problem string) error {
+// app opens the window; serve starts its MCP server once renders can take
+// the window's turn, and tells why it could not, for the status.
+func (sys *systems) app(db *store.DB, serve func() string) error {
 	r := sys.first()
 	w := new(app.Window)
 	a := newStudio(sys, db, w.Invalidate)
+	sys.layoutMu = &a.mu
 	a.explorer = explorer.NewExplorer(w)
-	a.status = problem
+	a.status = serve()
 	a.loadTheme(systemLight())
 	go a.watch()
 	if r.src != nil {
@@ -320,7 +331,7 @@ func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
-		a.paged, a.page = st.Paged, st.Page
+		a.paged, a.page, a.systemsTab = st.Paged, st.Page, st.Systems
 		a.opened = time.Now()
 	}
 	os.Unsetenv(appStateEnv)
@@ -428,6 +439,12 @@ func (a *studio) registry(th *material.Theme) *Registry {
 			return a.layoutSearchInput(c, th)
 		},
 	})
+	ui.Register("NameInput", Component{
+		Doc: "the New project dialog's name: Enter creates",
+		Layout: func(c *Ctx) layout.Dimensions {
+			return a.layoutNameInput(c, th)
+		},
+	})
 	ui.Register("Working", Component{
 		Doc:   "three dots pulsing one after the other: the model at work",
 		Props: []Prop{{Name: "color", Type: Color, Default: accent}},
@@ -449,8 +466,7 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Children: true,
 		Props: []Prop{
 			{Name: "open", Type: Bool, Default: false},
-			{Name: "dx", Type: Number, Default: 0, Doc: "dp from the first child's left edge to the menu's, beside it"},
-			{Name: "at", Type: Enum, Enum: []string{"beside", "under"}, Doc: "beside: dx from its top left; under: below it, right edges lined up"},
+			{Name: "dx", Type: Number, Default: 0, Doc: "dp from the first child's left edge to the menu's"},
 			{Name: "menu", Type: String, Doc: "the action of a right click on the first child"},
 		},
 		Layout: a.layoutPopover,
@@ -523,9 +539,6 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 // click, and the area around the open menu, for a click outside it.
 type popoverState struct{ anchor, outside int }
 
-// menuGap is the room between a button and the menu it opens under it, in dp.
-const menuGap = 6
-
 func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	gtx, st, kids := c.Gtx, State[popoverState](c, nil), c.Children()
 	if len(kids) == 0 {
@@ -577,16 +590,11 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	mgtx := gtx
 	mgtx.Constraints = layout.Constraints{Max: gtx.Constraints.Max.Add(image.Pt(gtx.Dp(400), gtx.Dp(400)))}
 	menu := op.Record(gtx.Ops)
-	var size image.Point
 	for _, k := range kids[1:] {
-		size = k.Widget(mgtx).Size
+		k.Widget(mgtx)
 	}
 	call := menu.Stop()
-	at := image.Pt(gtx.Dp(c.Dp("dx")), 0)
-	if c.Enum("at") == "under" {
-		at = image.Pt(dims.Size.X-size.X, dims.Size.Y+gtx.Dp(menuGap))
-	}
-	off := op.Offset(at).Push(gtx.Ops)
+	off := op.Offset(image.Pt(gtx.Dp(c.Dp("dx")), 0)).Push(gtx.Ops)
 	call.Add(gtx.Ops)
 	off.Pop()
 	op.Defer(gtx.Ops, m.Stop())
@@ -695,7 +703,7 @@ func appIcons() map[string][]byte {
 
 // savedState is the open project and selection, for appStateEnv; a.mu must be held.
 func (a *studio) savedState() string {
-	b, _ := json.Marshal(appState{a.project, a.selKind, a.selName, a.paged, a.page})
+	b, _ := json.Marshal(appState{a.project, a.selKind, a.selName, a.paged, a.page, a.systemsTab})
 	return string(b)
 }
 
@@ -705,7 +713,7 @@ func (a *studio) act(action string) {
 		return
 	}
 	verb, arg, _ := strings.Cut(action, ":")
-	a.status = ""
+	a.status, a.copied = "", verb == "copy"
 	if slices.Contains([]string{"home", "open", "move", "drop", "dup", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
 		// the toast's Undo goes back past the model's changes only: once the
 		// user changes something too, it would take theirs as well
@@ -744,7 +752,7 @@ func (a *studio) act(action string) {
 		err = a.pickTheme(arg)
 	case "search":
 		a.dialog, a.searchQuery, a.searchPick, a.menu = "search", "", 0, ""
-		a.searchOpened++
+		a.dialogOpened++
 	case "shortcuts":
 		a.dialog, a.menu = "shortcuts", ""
 	case "dialog-close":
@@ -830,7 +838,25 @@ func (a *studio) act(action string) {
 		}
 	case "new-project":
 		a.menu = ""
-		err = a.newProject(arg)
+		err = a.newProject()
+	case "ask-project":
+		a.askProject()
+	case "pick-system":
+		a.newSystem = arg
+	case "home-tab":
+		a.systemsTab, a.dialog = arg == "systems", ""
+	case "rebuild-system":
+		if err = rebuildInstalled(); err == nil {
+			a.status = "Rebuilding " + arg + ": gockup restarts when it is done."
+		}
+	case "del-system":
+		if a.confirmed(action) {
+			if err = uninstall(arg); err == nil {
+				a.status = "Removed " + arg + ": gockup restarts without it. Its projects stay."
+			}
+		}
+	case "copy":
+		a.clip = arg
 	case "del-project":
 		if a.confirmed(action) {
 			err = a.db.DeleteProject(arg)
@@ -935,29 +961,11 @@ func (a *studio) newGroupName(kind dsl.DeclKind) string {
 	}
 }
 
+// untitled names a project created without a name.
+const untitled = "Untitled"
+
 // untitledTries bounds the search for a free "Untitled N" name.
 const untitledTries = 100
-
-// newProjectButton creates a project at once with one design system, and
-// with more opens a menu of them to pick the one it draws with.
-func (a *studio) newProjectButton(b *strings.Builder) {
-	if len(a.sys.names) < 2 {
-		b.WriteString(`PillButton text="New project" goto="new-project"` + "\n")
-		return
-	}
-	const menu = "new-project"
-	fmt.Fprintf(b, "Popover open=%t at=under menu=%q {\n", a.menu == menu, "ctx:"+menu)
-	fmt.Fprintf(b, "PillButton text=\"New project\" goto=%q\n", "menu:"+menu)
-	b.WriteString("ContextMenu {\nInset top=6 bottom=4 left=10 { Text text=\"Draw with\" size=12 color=\"#5c5c66\" }\n")
-	for i, name := range a.sys.names {
-		key := ""
-		if i == 0 {
-			key = "default"
-		}
-		fmt.Fprintf(b, "MenuItem text=%q icon=\"screen.svg\" key=%q open=%q\n", name, key, "new-project:"+name)
-	}
-	b.WriteString("}\n}\n")
-}
 
 // drawnWith ends a project card's detail with its design system, when there is a choice of them.
 func (a *studio) drawnWith(ds string) string {
@@ -970,19 +978,28 @@ func (a *studio) drawnWith(ds string) string {
 	return " · " + ds
 }
 
-func (a *studio) newProject(designSystem string) error {
-	ds, err := a.sys.resolve(designSystem)
+// newProject creates the project the dialog asked for and opens it, named
+// Untitled when it was given no name.
+func (a *studio) newProject() error {
+	ds, err := a.sys.resolve(a.newSystem)
 	if err != nil {
 		return err
 	}
+	if name := strings.TrimSpace(a.newName); name != "" {
+		if err := a.db.CreateProject(name, ds); err != nil {
+			return err
+		}
+		a.openNew(name)
+		return nil
+	}
 	for i := 1; i <= untitledTries; i++ {
-		name := "Untitled"
+		name := untitled
 		if i > 1 {
-			name = fmt.Sprintf("Untitled %d", i)
+			name = fmt.Sprintf("%s %d", untitled, i)
 		}
 		err := a.db.CreateProject(name, ds)
 		if err == nil {
-			a.project, a.selKind, a.selName = name, "", ""
+			a.openNew(name)
 			return nil
 		}
 		if !strings.Contains(err.Error(), "already exists") {
@@ -990,6 +1007,11 @@ func (a *studio) newProject(designSystem string) error {
 		}
 	}
 	return errors.New("no free Untitled name; rename some projects")
+}
+
+func (a *studio) openNew(name string) {
+	a.project, a.selKind, a.selName = name, "", ""
+	a.dialog, a.newName, a.newSystem = "", "", ""
 }
 
 func (a *studio) deleteItem(kind dsl.DeclKind, name string) error {
@@ -1263,6 +1285,8 @@ func (a *studio) regen() {
 		src = a.presentScreen()
 	case a.project != "":
 		src = a.projectScreen()
+	case a.systemsTab:
+		src = a.systemsScreen()
 	}
 	src = a.overPage(src)
 	src = appLibrary + "\n" + src
@@ -1280,12 +1304,7 @@ func (a *studio) regen() {
 func (a *studio) homeScreen() string {
 	var b strings.Builder
 	b.WriteString(`screen "home" { Page {` + "\n")
-	b.WriteString(`Flex axis=horizontal align=center {` + "\n")
-	b.WriteString(`Header title="Projects" subtitle="Mockups drawn with your real design system." weight=1` + "\n")
-	b.WriteString(`Inset right=12 { Text text="Import" size=13 color="#8a8a93" goto="import" }` + "\n")
-	a.newProjectButton(&b)
-	b.WriteString("SettingsButton\n}\n")
-	a.notices(&b)
+	a.homeHead(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
 		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2a1414", errColor)

@@ -52,7 +52,8 @@ func TestDraggingARowReordersIt(t *testing.T) {
 	}
 	// find C's row: the list's targets are in its own pixels
 	var at f32.Point
-	for y := float32(0); y < 800 && at == (f32.Point{}); y += 2 {
+	const belowBackLink = 60 // a click on the link leaves the project
+	for y := float32(belowBackLink); y < 800 && at == (f32.Point{}); y += 2 {
 		p := f32.Pt(180, y) // right of the tabs
 		s.send(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: p})
 		if l.pressed == "C" {

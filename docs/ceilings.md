@@ -78,6 +78,11 @@ file is the trap alone.
   pick that up.
 - **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
   apart, not two processes'.
+- **Rebuild and Remove act on the whole build**: every installed design system is compiled again and the
+  window restarts. One that fails keeps the running build, but the next start, with nothing current to hand
+  over to, has only material until it builds: an adapter fetched by module path needs the network for it.
+- **One design system that does not compile marks every one missing from the build** "did not build", with
+  that same compiler line.
 - **A `.gockup` file does not say its design system**: `import` takes the first that draws it without errors.
 
 ## Mockups
