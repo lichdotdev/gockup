@@ -8,7 +8,7 @@ import (
 	"github.com/lichdotdev/gockup/dsl"
 )
 
-func TestThemeFollowsTheSystemTillPicked(t *testing.T) {
+func TestThemePickedInTheSettings(t *testing.T) {
 	t.Cleanup(func() { applyTheme(false) })
 	db := testDB(t)
 	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`}}, nil); err != nil {
@@ -16,23 +16,32 @@ func TestThemeFollowsTheSystemTillPicked(t *testing.T) {
 	}
 	a := newStudio(NewRegistry(), db, func() {})
 	a.loadTheme(false)
-	if a.light {
-		t.Fatal("light on a dark system with nothing picked")
+	a.act("open:P")
+	if !strings.Contains(a.projectScreen(), "SettingsButton") {
+		t.Fatal("no way to the settings from a project")
 	}
-	a.act("theme")
+	a.act("settings")
+	if !a.settings || !strings.Contains(a.settingsScreen(), `ThemeSegment name="System" bg="#26262b"`) {
+		t.Fatalf("the settings open on System picked: open %v", a.settings)
+	}
+	a.act("theme:light")
 	if picked, _ := db.Setting(themeSetting); !a.light || picked != "light" {
-		t.Errorf("after the toggle: light %v, kept %q", a.light, picked)
+		t.Errorf("Light picked: light %v, kept %q", a.light, picked)
 	}
 	if a.loadTheme(false); !a.light {
 		t.Error("the pick is forgotten at the next start")
 	}
-	a.act("open:P")
-	if src := a.projectScreen(); !strings.Contains(src, `ThemeToggle icon="moon.svg"`) {
-		t.Error("the light theme offers no way back to the dark")
+	// the dark preview keeps its colors in the light theme
+	if src := lightSource(a.settingsScreen()); !strings.Contains(src, `ground="#0F0F12"`) {
+		t.Error("the light theme repaints the dark theme's preview")
 	}
-	a.act("theme")
+	a.act("theme:system")
 	if picked, _ := db.Setting(themeSetting); a.light || picked != "" {
-		t.Errorf("back to the system's dark: light %v, kept %q, want it forgotten", a.light, picked)
+		t.Errorf("System on a dark computer: light %v, kept %q", a.light, picked)
+	}
+	a.act("settings-close")
+	if a.settings || a.project != "P" {
+		t.Errorf("closing the settings: open %v, project %q", a.settings, a.project)
 	}
 }
 

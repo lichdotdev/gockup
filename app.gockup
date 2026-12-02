@@ -270,11 +270,60 @@ fragment StatusPill text="" color="#3ecf8e" tint="#3ecf8e1f" {
   }
 }
 
-// the button to the other theme: a sun in the dark, a moon in the light
-fragment ThemeToggle icon="sun.svg" tip="Light theme" {
-  Tip text=$tip {
-    Box radius=999 goto="theme" {
-      Inset all=6 { Image src=$icon width=18 color="#8a8a93" }
+// the gear to the settings page
+fragment SettingsButton {
+  Tip text="Settings" {
+    Box radius=999 goto="settings" {
+      Inset all=6 { Image src="gear.svg" width=18 color="#8a8a93" }
+    }
+  }
+}
+
+// the settings page's head in its sidebar: the arrow back to where it was opened from, the title
+fragment SettingsHead {
+  Inset left=6 bottom=14 {
+    Flex axis=horizontal align=center spacing=8 {
+      Image src="back.svg" width=18 color="#8a8a93" goto="settings-close"
+      Text text="Settings" size=20 bold=true
+    }
+  }
+}
+
+// the app in miniature in a theme: its ground, the floating sidebar, the top bar's pill and a
+// frame; app.go gives the colors, which stay the theme's own whatever theme shows them
+fragment ThemePreview ground="#00000000" surface="#00000000" line="#00000000" accent="#00000000" {
+  Box color=$ground radius=6 border=1 borderColor=$line {
+    Inset all=4 {
+      Flex axis=horizontal spacing=4 {
+        Box color=$surface radius=3 border=1 borderColor=$line {
+          Sized width=16 height=34 {
+            Inset top=5 left=3 right=3 {
+              Flex axis=vertical spacing=3 align=stretch {
+                Box color=$accent radius=999 { Sized height=3 { Spacer } }
+                Box color=$line radius=999 { Sized height=3 { Spacer } }
+                Box color=$line radius=999 { Sized height=3 { Spacer } }
+              }
+            }
+          }
+        }
+        Flex axis=vertical spacing=4 {
+          Box color=$surface radius=999 border=1 borderColor=$line { Sized width=34 height=6 { Spacer } }
+          Box color="#ffffff" radius=2 border=1 borderColor=$accent { Sized width=14 height=22 { Spacer } }
+        }
+      }
+    }
+  }
+}
+
+// one choice of the theme selector: its preview (the Slot) in a fixed spot over its name; the
+// picked one raised
+fragment ThemeSegment name="" bg="#00000000" color="#8a8a93" open="" {
+  Box color=$bg radius=9 goto=$open {
+    Inset top=8 bottom=8 left=12 right=12 {
+      Flex axis=vertical align=center spacing=6 {
+        Sized width=74 height=54 { Center { Slot } }
+        Text text=$name size=12 color=$color
+      }
     }
   }
 }

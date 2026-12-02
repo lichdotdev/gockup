@@ -138,15 +138,14 @@ func (a *studio) loadTheme(systemLight bool) {
 	a.regen()
 }
 
-// pickTheme shows a theme and keeps the pick; picking the system's own lets
-// the theme follow the system again.
-func (a *studio) pickTheme(light bool) error {
-	a.setTheme(light)
-	picked := map[bool]string{true: "light", false: "dark"}[light]
-	if light == a.systemLight {
-		picked = ""
+// pickTheme shows and keeps a theme: "light", "dark", or "system" to follow
+// the system's.
+func (a *studio) pickTheme(choice string) error {
+	if choice == "system" {
+		choice = ""
 	}
-	return a.db.SetSetting(themeSetting, picked)
+	a.setTheme(choice == "light" || choice == "" && a.systemLight)
+	return a.db.SetSetting(themeSetting, choice)
 }
 
 func (a *studio) setTheme(light bool) {
@@ -156,12 +155,45 @@ func (a *studio) setTheme(light bool) {
 	a.board.dotsKey = image.Point{}
 }
 
-// themeToggle writes the button to the other theme: a moon in the light, a
-// sun in the dark.
-func (a *studio) themeToggle(b *strings.Builder) {
-	icon, tip := "sun.svg", "Light theme"
-	if a.light {
-		icon, tip = "moon.svg", "Dark theme"
+// The previews show each theme in its own colors whatever theme shows them:
+// written in capitals, which the light theme's replacer, working on the
+// lowercase colors of the UI, leaves as they are.
+const (
+	lightPreview = `ground="#F4F4F6" surface="#FFFFFF" line="#E4E4E9" accent="#7C6CF0"`
+	darkPreview  = `ground="#0F0F12" surface="#141416" line="#2E2E35" accent="#9B8CFF"`
+)
+
+// settingsScreen is the settings page, laid out as a project: its sections
+// in the floating sidebar, the open one beside it filling the window.
+func (a *studio) settingsScreen() string {
+	picked, _ := a.db.Setting(themeSetting)
+	if picked == "" {
+		picked = "system"
 	}
-	fmt.Fprintf(b, "ThemeToggle icon=%q tip=%q\n", icon, tip)
+	now := "dark"
+	if a.systemLight {
+		now = "light"
+	}
+	var b strings.Builder
+	b.WriteString("screen \"settings\" { Overlay align=nw {\nBox color=\"#0b0b0d\" fill=true { Spacer }\n")
+	fmt.Fprintf(&b, "Sidebar width=%d {\nSettingsHead\n", a.sideWidth)
+	b.WriteString("Row name=\"Appearance\" icon=\"sun.svg\" iconColor=\"#9b8cff\" bg=\"#9b8cff26\" color=\"#ececf0\"\n}\n")
+	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#141416\" radius=16 border=1 borderColor=\"#26262b\" fill=true {\n", a.sidebarSpan())
+	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
+	b.WriteString("Flex axis=vertical spacing=14 align=stretch {\nText text=\"Appearance\" size=20 bold=true\nHLine\n}\n")
+	b.WriteString("Flex axis=vertical spacing=10 {\nFlex axis=vertical spacing=2 {\nText text=\"Theme\" size=15\n")
+	fmt.Fprintf(&b, "Text text=%q size=12 color=\"#8a8a93\"\n}\n", "System follows your computer's, "+now+" now.")
+	b.WriteString("Box color=\"#0f0f12\" radius=12 border=1 borderColor=\"#26262b\" { Inset all=4 { Flex axis=horizontal spacing=4 {\n")
+	segment := func(name, choice, preview string) {
+		bg, color := "#00000000", "#8a8a93"
+		if picked == choice {
+			bg, color = "#26262b", "#ececf0"
+		}
+		fmt.Fprintf(&b, "ThemeSegment name=%q bg=%q color=%q open=%q { %s }\n", name, bg, color, "theme:"+choice, preview)
+	}
+	segment("Light", "light", "ThemePreview "+lightPreview)
+	segment("Dark", "dark", "ThemePreview "+darkPreview)
+	segment("System", "system", "Overlay align=se { Inset right=12 bottom=10 { ThemePreview "+lightPreview+" } ThemePreview "+darkPreview+" }")
+	b.WriteString("} } }\n}\n} }\n} } }\n} }\n")
+	return b.String()
 }

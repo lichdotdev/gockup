@@ -8,7 +8,7 @@ The decisions behind the gockup window's UI. Change one here first, then in the 
   screens that use them. Colors live in `app.gockup`; the few the generated source needs are constants
   in `app.go`.
 - A change to the UI starts as a mockup in the `gockup` project (the dev database), written through the
-  MCP tools as a user would. Options go side by side with the current UI for comparison, a before and an
+  MCP tools as a user would, in both themes: the light one beside the dark one. Options go side by side with the current UI for comparison, a before and an
   after for a single direction. Options not chosen are deleted; the project keeps only mockups of the UI
   as it is.
 
@@ -41,7 +41,7 @@ Every dark color has a light one that takes its role (`lightColors` in `theme.go
 listed): ground `#f4f4f6` with `#d4d4dc` dots, white surfaces with `#e4e4e9` borders, text `#18181b`,
 `#52525b`, `#8a8a93`, the accent a deeper `#7c6cf0` for contrast on white. Frames get a hairline
 `#e4e4e9` edge, white on the light ground. The theme follows the system's (read when the app opens) until
-the sun or moon button beside the status picks the other; picking the system's again follows it again.
+the user picks Light or Dark in the settings; System, the default, follows it again.
 
 ### Shape
 
@@ -72,6 +72,16 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - **Inspector**: a floating panel under the status pill, closed until asked for (the button or the
   status).
 - **Tools and zoom**: pills in the bottom right corner.
+
+## Settings
+
+- The gear beside the status (and beside New project on the projects page) opens the settings over the
+  view it was opened from; the arrow before the title goes back to it.
+- Laid out as a project: the sections are rows in the floating sidebar, under "← Settings"; the open one
+  fills the rest of the window as a card titled level with the sidebar's title. The ground is the plain
+  one of the pages: the dots are the board's alone.
+- Theme is a selector of the app in miniature in each theme (ground, sidebar, top bar, a frame), System
+  showing both, overlapped; each preview keeps its own theme's colors whatever theme shows it.
 
 ## Sidebar
 

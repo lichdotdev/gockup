@@ -222,6 +222,9 @@ type studio struct {
 	// light is the theme shown; systemLight the one the system asks for,
 	// which the theme follows until the user picks the other.
 	light, systemLight bool
+	// settings is whether the settings page is open, over the view it was
+	// opened from
+	settings bool
 	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
 	// at sideFrom (dp from the card's left) with the width sideStart; sideLaid
 	// is the width the edge's handle was last laid out at, which the pointer's
@@ -651,7 +654,11 @@ func (a *studio) act(action string) {
 		}
 		a.layer = ref
 	case "theme":
-		err = a.pickTheme(!a.light)
+		err = a.pickTheme(arg)
+	case "settings":
+		a.settings, a.menu = true, ""
+	case "settings-close":
+		a.settings = false
 	case "fold":
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -1065,7 +1072,10 @@ func (a *studio) refresh() {
 // regen redraws the app's UI from the state already loaded; a.mu must be held.
 func (a *studio) regen() {
 	src := a.homeScreen()
-	if a.project != "" {
+	switch {
+	case a.settings:
+		src = a.settingsScreen()
+	case a.project != "":
 		src = a.projectScreen()
 	}
 	src = appLibrary + "\n" + src
@@ -1085,9 +1095,7 @@ func (a *studio) homeScreen() string {
 	b.WriteString(`screen "home" { Page {` + "\n")
 	b.WriteString(`Flex axis=horizontal align=center {` + "\n")
 	b.WriteString(`Header title="Projects" subtitle="Mockups drawn with your real design system." weight=1` + "\n")
-	b.WriteString(`PillButton text="New project" goto="new-project"` + "\n")
-	a.themeToggle(&b)
-	b.WriteString("}\n")
+	b.WriteString(`PillButton text="New project" goto="new-project"` + "\nSettingsButton\n}\n")
 	a.notices(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
@@ -1257,7 +1265,7 @@ func (a *studio) projectScreen() string {
 	default:
 		fmt.Fprintf(&b, "StatusPill text=\"Valid\" color=%q tint=%q\n", okColor, okColor+"1f")
 	}
-	a.themeToggle(&b)
+	b.WriteString("SettingsButton\n")
 	if a.inspector {
 		b.WriteString("InspectorToggle color=\"#9b8cff\" bg=\"#9b8cff26\"\n")
 	} else {
