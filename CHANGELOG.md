@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **gockup is on the AUR**, as `gockup-bin`.
+- **gockup is on Homebrew and on the AUR**: `brew install --cask lichdotdev/tap/gockup`, `yay -S gockup-bin`.
 
 ## [0.1.0] - 2026-12-02
 
