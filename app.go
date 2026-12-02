@@ -1439,6 +1439,9 @@ func (a *studio) inspectorPanel(b *strings.Builder) {
 		}
 		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", p.String(), "#1c1c20", col)
 	}
+	if a.selKind == dsl.FragmentDecl {
+		a.usagesSection(b)
+	}
 	if i := findDecl(a.decls, a.selKind, a.selName); i >= 0 {
 		fmt.Fprintf(b, "Text text=\"SOURCE\" size=12 bold=true color=%q\n", mutedColor)
 		fmt.Fprintf(b, "Text text=%q size=12 mono=true color=\"#c9c9d1\"\n", a.decls[i].Text)

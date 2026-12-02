@@ -532,3 +532,16 @@ fragment ShortcutRow text="" {
     }
   }
 }
+
+// an item using the inspector's component, and how many times: a click selects it
+fragment UsageRow icon="screen.svg" iconColor="#5ea8ff" name="" count="" open="" {
+  HoverBox color="#26262b" radius=8 goto=$open {
+    Inset top=6 bottom=6 left=8 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Image src=$icon width=14 color=$iconColor
+        Text text=$name size=13 lines=1 weight=1
+        Text text=$count size=12 color="#6e6e78"
+      }
+    }
+  }
+}

@@ -70,7 +70,10 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - **Top bar**: two floating pills, the crumbs (Projects / project / item) on the left beside the sidebar,
   the status and the inspector button on the right.
 - **Inspector**: a floating panel under the status pill, closed until asked for (the button or the
-  status).
+  status): the problems, then the selected item's source. A component selected shows over its source
+  what uses it, USED IN · N: the screens, then the components, that call it in their own text (one used
+  through another counts for that one), "×2" for more than one call; a click selects it. None: "Used
+  nowhere".
 - **Tools and zoom**: pills in the bottom right corner.
 
 ## Settings
