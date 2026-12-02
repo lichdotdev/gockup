@@ -76,6 +76,14 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   nowhere".
 - **Tools and zoom**: pills in the bottom right corner.
 
+## Design systems
+
+- **New project** creates at once when there is one design system. With more, it opens a menu under the
+  button, "Draw with" over one item a design system, the default first and marked so; a click creates the
+  project drawn with it and opens it.
+- **A project card** ends its detail with its design system ("11 screens · 19 components · lich") when
+  there is more than one.
+
 ## Export and import
 
 The system's own dialogs pick where (xdg-desktop-portal on Linux); a dialog closed without a pick does

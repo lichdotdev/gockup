@@ -79,8 +79,6 @@ file is the trap alone.
 - **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
   apart, not two processes'.
 - **A `.gockup` file does not say its design system**: `import` takes the first that draws it without errors.
-- **A project created in the window draws with material**; another design system is the model's
-  `create_project` to ask for.
 
 ## Mockups
 

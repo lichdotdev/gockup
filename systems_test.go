@@ -162,3 +162,31 @@ func TestTheMaterialBinarysDatabaseIsAdopted(t *testing.T) {
 		t.Error("an existing gockup.db was replaced")
 	}
 }
+
+func TestNewProjectAsksWhichDesignSystemDrawsIt(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	db := testDB(t)
+	a := newStudio(newSystems([]System{{"a", withComponent("OnlyA")}, {"b", withComponent("OnlyB")}}, nil), db, func() {})
+	if home := a.homeScreen(); !strings.Contains(home, `goto="menu:new-project"`) || !strings.Contains(home, "Popover open=false") {
+		t.Errorf("closed: New project should open the menu:\n%s", home)
+	}
+	a.act("menu:new-project")
+	home := a.homeScreen()
+	for _, want := range []string{"Popover open=true", "Draw with", `text="a" icon="screen.svg" key="default" open="new-project:a"`, `open="new-project:b"`} {
+		if !strings.Contains(home, want) {
+			t.Errorf("open menu lacks %s:\n%s", want, home)
+		}
+	}
+	a.act("new-project:b")
+	if ds, err := db.DesignSystem("Untitled"); err != nil || ds != "b" || a.project != "Untitled" || a.menu != "" {
+		t.Errorf("created on %q (%v), open %q, menu %q; want Untitled on b, open, menu closed", ds, err, a.project, a.menu)
+	}
+	a.act("home")
+	if home := a.homeScreen(); !strings.Contains(home, `detail="0 screens · 0 components · b"`) {
+		t.Errorf("the card does not tell its design system:\n%s", home)
+	}
+	one := newStudio(single(NewRegistry()), testDB(t), func() {})
+	if home := one.homeScreen(); !strings.Contains(home, `goto="new-project"`) || strings.Contains(home, " · \"") {
+		t.Errorf("one design system: New project should create at once:\n%s", home)
+	}
+}

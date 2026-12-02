@@ -449,7 +449,8 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Children: true,
 		Props: []Prop{
 			{Name: "open", Type: Bool, Default: false},
-			{Name: "dx", Type: Number, Default: 0, Doc: "dp from the first child's left edge to the menu's"},
+			{Name: "dx", Type: Number, Default: 0, Doc: "dp from the first child's left edge to the menu's, beside it"},
+			{Name: "at", Type: Enum, Enum: []string{"beside", "under"}, Doc: "beside: dx from its top left; under: below it, right edges lined up"},
 			{Name: "menu", Type: String, Doc: "the action of a right click on the first child"},
 		},
 		Layout: a.layoutPopover,
@@ -522,6 +523,9 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 // click, and the area around the open menu, for a click outside it.
 type popoverState struct{ anchor, outside int }
 
+// menuGap is the room between a button and the menu it opens under it, in dp.
+const menuGap = 6
+
 func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	gtx, st, kids := c.Gtx, State[popoverState](c, nil), c.Children()
 	if len(kids) == 0 {
@@ -570,12 +574,20 @@ func (a *studio) layoutPopover(c *Ctx) layout.Dimensions {
 	event.Op(gtx.Ops, &st.outside)
 	pass.Pop()
 	outside.Pop()
-	off := op.Offset(image.Pt(gtx.Dp(c.Dp("dx")), 0)).Push(gtx.Ops)
 	mgtx := gtx
 	mgtx.Constraints = layout.Constraints{Max: gtx.Constraints.Max.Add(image.Pt(gtx.Dp(400), gtx.Dp(400)))}
+	menu := op.Record(gtx.Ops)
+	var size image.Point
 	for _, k := range kids[1:] {
-		k.Widget(mgtx)
+		size = k.Widget(mgtx).Size
 	}
+	call := menu.Stop()
+	at := image.Pt(gtx.Dp(c.Dp("dx")), 0)
+	if c.Enum("at") == "under" {
+		at = image.Pt(dims.Size.X-size.X, dims.Size.Y+gtx.Dp(menuGap))
+	}
+	off := op.Offset(at).Push(gtx.Ops)
+	call.Add(gtx.Ops)
 	off.Pop()
 	op.Defer(gtx.Ops, m.Stop())
 	return dims
@@ -817,7 +829,8 @@ func (a *studio) act(action string) {
 			err = nil
 		}
 	case "new-project":
-		err = a.newProject()
+		a.menu = ""
+		err = a.newProject(arg)
 	case "del-project":
 		if a.confirmed(action) {
 			err = a.db.DeleteProject(arg)
@@ -925,13 +938,49 @@ func (a *studio) newGroupName(kind dsl.DeclKind) string {
 // untitledTries bounds the search for a free "Untitled N" name.
 const untitledTries = 100
 
-func (a *studio) newProject() error {
+// newProjectButton creates a project at once with one design system, and
+// with more opens a menu of them to pick the one it draws with.
+func (a *studio) newProjectButton(b *strings.Builder) {
+	if len(a.sys.names) < 2 {
+		b.WriteString(`PillButton text="New project" goto="new-project"` + "\n")
+		return
+	}
+	const menu = "new-project"
+	fmt.Fprintf(b, "Popover open=%t at=under menu=%q {\n", a.menu == menu, "ctx:"+menu)
+	fmt.Fprintf(b, "PillButton text=\"New project\" goto=%q\n", "menu:"+menu)
+	b.WriteString("ContextMenu {\nInset top=6 bottom=4 left=10 { Text text=\"Draw with\" size=12 color=\"#5c5c66\" }\n")
+	for i, name := range a.sys.names {
+		key := ""
+		if i == 0 {
+			key = "default"
+		}
+		fmt.Fprintf(b, "MenuItem text=%q icon=\"screen.svg\" key=%q open=%q\n", name, key, "new-project:"+name)
+	}
+	b.WriteString("}\n}\n")
+}
+
+// drawnWith ends a project card's detail with its design system, when there is a choice of them.
+func (a *studio) drawnWith(ds string) string {
+	if len(a.sys.names) < 2 {
+		return ""
+	}
+	if ds == "" {
+		ds = a.sys.names[0]
+	}
+	return " · " + ds
+}
+
+func (a *studio) newProject(designSystem string) error {
+	ds, err := a.sys.resolve(designSystem)
+	if err != nil {
+		return err
+	}
 	for i := 1; i <= untitledTries; i++ {
 		name := "Untitled"
 		if i > 1 {
 			name = fmt.Sprintf("Untitled %d", i)
 		}
-		err := a.db.CreateProject(name, a.sys.names[0])
+		err := a.db.CreateProject(name, ds)
 		if err == nil {
 			a.project, a.selKind, a.selName = name, "", ""
 			return nil
@@ -1234,7 +1283,8 @@ func (a *studio) homeScreen() string {
 	b.WriteString(`Flex axis=horizontal align=center {` + "\n")
 	b.WriteString(`Header title="Projects" subtitle="Mockups drawn with your real design system." weight=1` + "\n")
 	b.WriteString(`Inset right=12 { Text text="Import" size=13 color="#8a8a93" goto="import" }` + "\n")
-	b.WriteString(`PillButton text="New project" goto="new-project"` + "\nSettingsButton\n}\n")
+	a.newProjectButton(&b)
+	b.WriteString("SettingsButton\n}\n")
 	a.notices(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
@@ -1259,7 +1309,7 @@ func (a *studio) homeScreen() string {
 			}
 			col := tileColors[i%len(tileColors)]
 			fmt.Fprintf(&b, "ProjectCard weight=1 name=%q detail=%q updated=%q color=%q tint=%q open=%q export=%q delete=%q deleteText=%q\n",
-				p.Name, fmt.Sprintf("%d screens · %d components", p.Screens, p.Fragments),
+				p.Name, fmt.Sprintf("%d screens · %d components%s", p.Screens, p.Fragments, a.drawnWith(p.DesignSystem)),
 				"Updated "+p.Updated.Local().Format("2006-01-02 15:04"), col, col+"26", "open:"+p.Name, "export-project:"+p.Name, del, delText)
 		}
 		b.WriteString("}\n")
