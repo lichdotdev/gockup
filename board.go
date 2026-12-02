@@ -755,6 +755,10 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			w := gtx.Dp(2)
 			outline := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
 			paint.FillShape(gtx.Ops, col, clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(w)}.Op())
+		} else if frameEdge.A > 0 {
+			w := gtx.Dp(1)
+			edge := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
+			paint.FillShape(gtx.Ops, frameEdge, clip.Stroke{Path: edge.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
 	}
 	framePlaces := make(map[string]f32.Point, len(b.frames))

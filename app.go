@@ -219,6 +219,9 @@ type studio struct {
 	menu string
 	// layer is the layer of the selected screen picked in its tree.
 	layer layerRef
+	// light is the theme shown; systemLight the one the system asks for,
+	// which the theme follows until the user picks the other.
+	light, systemLight bool
 	// sideWidth is the sidebar card's width, in dp. A drag of its edge starts
 	// at sideFrom (dp from the card's left) with the width sideStart; sideLaid
 	// is the width the edge's handle was last laid out at, which the pointer's
@@ -244,6 +247,7 @@ type studio struct {
 func (r *Registry) App(db *store.DB) error {
 	w := new(app.Window)
 	a := newStudio(r, db, w.Invalidate)
+	a.loadTheme(systemLight())
 	go a.watch()
 	if r.src != nil {
 		go r.src.run(func(bin string) {
@@ -301,7 +305,10 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Layout: func(c *Ctx) layout.Dimensions {
 			l := material.Label(th, unit.Sp(c.Number("size")), c.String("text"))
 			l.MaxLines = int(c.Number("lines"))
-			l.Color = c.Color("color")
+			l.Color = textColor
+			if c.Has("color") {
+				l.Color = c.Color("color")
+			}
 			if c.Bool("bold") {
 				l.Font.Weight = font.Bold
 			}
@@ -537,7 +544,7 @@ func layoutField(c *Ctx, th *material.Theme) layout.Dimensions {
 	}
 	st.focused = focused
 	e := material.Editor(th, &st.ed, "")
-	e.TextSize, e.Color, e.SelectionColor = unit.Sp(c.Number("size")), textColor, color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
+	e.TextSize, e.Color, e.SelectionColor = unit.Sp(c.Number("size")), textColor, noteSelect
 	e.Font.Typeface = "sans-serif"
 	return e.Layout(gtx)
 }
@@ -643,6 +650,8 @@ func (a *studio) act(action string) {
 			ref = layerRef{}
 		}
 		a.layer = ref
+	case "theme":
+		err = a.pickTheme(!a.light)
 	case "fold":
 		if a.folded == nil {
 			a.folded = map[string]bool{}
@@ -1059,7 +1068,11 @@ func (a *studio) regen() {
 	if a.project != "" {
 		src = a.projectScreen()
 	}
-	f, err := dsl.Parse(appLibrary + "\n" + src)
+	src = appLibrary + "\n" + src
+	if a.light {
+		src = lightSource(src)
+	}
+	f, err := dsl.Parse(src)
 	if err != nil {
 		// the generated UI is ours: a parse error here is a bug in this file
 		panic(fmt.Sprintf("gockup app UI: %v\n%s", err, src))
@@ -1072,7 +1085,9 @@ func (a *studio) homeScreen() string {
 	b.WriteString(`screen "home" { Page {` + "\n")
 	b.WriteString(`Flex axis=horizontal align=center {` + "\n")
 	b.WriteString(`Header title="Projects" subtitle="Mockups drawn with your real design system." weight=1` + "\n")
-	b.WriteString(`PillButton text="New project" goto="new-project"` + "\n}\n")
+	b.WriteString(`PillButton text="New project" goto="new-project"` + "\n")
+	a.themeToggle(&b)
+	b.WriteString("}\n")
 	a.notices(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
@@ -1242,6 +1257,7 @@ func (a *studio) projectScreen() string {
 	default:
 		fmt.Fprintf(&b, "StatusPill text=\"Valid\" color=%q tint=%q\n", okColor, okColor+"1f")
 	}
+	a.themeToggle(&b)
 	if a.inspector {
 		b.WriteString("InspectorToggle color=\"#9b8cff\" bg=\"#9b8cff26\"\n")
 	} else {

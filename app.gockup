@@ -270,6 +270,15 @@ fragment StatusPill text="" color="#3ecf8e" tint="#3ecf8e1f" {
   }
 }
 
+// the button to the other theme: a sun in the dark, a moon in the light
+fragment ThemeToggle icon="sun.svg" tip="Light theme" {
+  Tip text=$tip {
+    Box radius=999 goto="theme" {
+      Inset all=6 { Image src=$icon width=18 color="#8a8a93" }
+    }
+  }
+}
+
 fragment InspectorToggle color="#8a8a93" bg="#00000000" {
   Box color=$bg radius=999 goto="inspector" {
     Inset all=6 { Image src="panel.svg" width=18 color=$color }

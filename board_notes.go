@@ -37,14 +37,21 @@ var (
 	noteDelete    = color.NRGBA{R: 0xff, G: 0x5c, B: 0x5c, A: 0xff}
 )
 
-// noteLooks are each status's name and color.
+var (
+	todoColor    = color.NRGBA{R: 0xa8, G: 0xa8, B: 0xb2, A: 0xff}
+	doingColor   = color.NRGBA{R: 0xf5, G: 0xb1, B: 0x4c, A: 0xff}
+	decidedColor = color.NRGBA{R: 0x3e, G: 0xcf, B: 0x8e, A: 0xff}
+	noteSelect   = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
+)
+
+// noteLooks are each status's name and color, the theme's.
 var noteLooks = map[dsl.NoteStatus]struct {
 	label string
-	color color.NRGBA
+	color *color.NRGBA
 }{
-	dsl.NoteTodo:    {"To do", color.NRGBA{R: 0xa8, G: 0xa8, B: 0xb2, A: 0xff}},
-	dsl.NoteDoing:   {"In progress", color.NRGBA{R: 0xf5, G: 0xb1, B: 0x4c, A: 0xff}},
-	dsl.NoteDecided: {"Decided", color.NRGBA{R: 0x3e, G: 0xcf, B: 0x8e, A: 0xff}},
+	dsl.NoteTodo:    {"To do", &todoColor},
+	dsl.NoteDoing:   {"In progress", &doingColor},
+	dsl.NoteDecided: {"Decided", &decidedColor},
 }
 
 // openness ranks the statuses for a frame's title, the most open first.
@@ -253,7 +260,7 @@ func layoutNoteCard(gtx layout.Context, th *material.Theme, n *dsl.Note, border 
 	look := noteLooks[n.Status]
 	return noteBox(gtx, noteWidth, border, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical, Spacing: layout.SpaceEnd}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return statusLabel(gtx, th, look.label, look.color) }),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return statusLabel(gtx, th, look.label, *look.color) }),
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
 			layout.Rigid(noteLabel(th, 14, n.Text, noteTextColor)),
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
@@ -290,7 +297,7 @@ func (b *board) layoutNoteEdit(gtx layout.Context, th *material.Theme) layout.Di
 			}), layout.Rigid(layout.Spacer{Width: 6}.Layout))
 		}
 		ed := material.Editor(th, &e.editor, "Write a note")
-		ed.TextSize, ed.Color, ed.HintColor, ed.SelectionColor = 14, noteTextColor, noteMuted, color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0x4d}
+		ed.TextSize, ed.Color, ed.HintColor, ed.SelectionColor = 14, noteTextColor, noteMuted, noteSelect
 		ed.Font.Typeface = "sans-serif"
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -364,12 +371,12 @@ func statusChip(gtx layout.Context, th *material.Theme, s dsl.NoteStatus, picked
 	look := noteLooks[s]
 	tint, border := color.NRGBA{}, noteBorder
 	if picked {
-		tint, border = look.color, look.color
+		tint, border = *look.color, *look.color
 		tint.A, border.A = 0x1f, 0x66
 	}
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 3, Bottom: 3, Left: 8, Right: 9}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return statusLabel(gtx, th, look.label, look.color)
+		return statusLabel(gtx, th, look.label, *look.color)
 	})
 	call := m.Stop()
 	r := image.Rectangle{Max: dims.Size}
@@ -412,14 +419,14 @@ func layoutTitleStatus(gtx layout.Context, th *material.Theme, s dsl.NoteStatus,
 	gtx.Constraints.Min = image.Point{}
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 2, Bottom: 2, Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return statusLabel(gtx, th, look.label, look.color)
+		return statusLabel(gtx, th, look.label, *look.color)
 	})
 	call := m.Stop()
 	if dims.Size.X > room {
 		return false
 	}
 	defer op.Offset(at.Sub(image.Pt(0, dims.Size.Y/2))).Push(gtx.Ops).Pop()
-	tint := look.color
+	tint := *look.color
 	tint.A = 0x1f
 	paint.FillShape(gtx.Ops, tint, clip.UniformRRect(image.Rectangle{Max: dims.Size}, dims.Size.Y/2).Op(gtx.Ops))
 	call.Add(gtx.Ops)

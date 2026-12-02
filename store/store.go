@@ -91,6 +91,11 @@ var migrations = []string{
 		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE (project_id, name)
 	)`,
+	// the app's own choices, such as its theme
+	`CREATE TABLE settings (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	)`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -229,6 +234,26 @@ func (d *DB) RenameProject(old, name string) error {
 		return fmt.Errorf("project %q already exists", name)
 	}
 	return affected(res, err, "project "+old)
+}
+
+// Setting is the app's choice named key, "" when it made none.
+func (d *DB) Setting(key string) (string, error) {
+	var v string
+	err := d.db.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// SetSetting keeps the app's choice named key; "" forgets it.
+func (d *DB) SetSetting(key, value string) error {
+	if value == "" {
+		_, err := d.db.Exec("DELETE FROM settings WHERE key = ?", key)
+		return err
+	}
+	_, err := d.db.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value)
+	return err
 }
 
 // DeleteProject removes the project with its screens and components.

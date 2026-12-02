@@ -632,3 +632,24 @@ func TestNotesAreStoredAndUndone(t *testing.T) {
 		t.Errorf("one undo brings A and its note back: %s", got)
 	}
 }
+
+func TestSettings(t *testing.T) {
+	db := open(t)
+	if v, err := db.Setting("theme"); v != "" || err != nil {
+		t.Fatalf("unset = %q, %v", v, err)
+	}
+	for _, v := range []string{"light", "dark"} {
+		if err := db.SetSetting("theme", v); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := db.Setting("theme"); got != v {
+			t.Errorf("theme = %q, want %q", got, v)
+		}
+	}
+	if err := db.SetSetting("theme", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.Setting("theme"); got != "" {
+		t.Errorf("forgotten theme = %q", got)
+	}
+}

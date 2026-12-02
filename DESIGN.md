@@ -35,6 +35,14 @@ UI3: the board runs under everything and the rest floats over it.
 
 A status color tints its own background at `1f` alpha (the status pill).
 
+### Light theme
+
+Every dark color has a light one that takes its role (`lightColors` in `theme.go`, the one place they are
+listed): ground `#f4f4f6` with `#d4d4dc` dots, white surfaces with `#e4e4e9` borders, text `#18181b`,
+`#52525b`, `#8a8a93`, the accent a deeper `#7c6cf0` for contrast on white. Frames get a hairline
+`#e4e4e9` edge, white on the light ground. The theme follows the system's (read when the app opens) until
+the sun or moon button beside the status picks the other; picking the system's again follows it again.
+
 ### Shape
 
 - Everything that floats is rounded: cards 16dp, the inspector 14dp, rows 8dp, frames 12dp of the
