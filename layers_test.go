@@ -118,3 +118,24 @@ func TestTheSidebarsEdgeFollowsTheDragBetweenFrames(t *testing.T) {
 		t.Errorf("width %d after the pointer went to 30, want %d", s.a.sideWidth, sideDefault+30)
 	}
 }
+
+func TestSelectingAScreenEntersItsFolder(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{
+		{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Spacer }`, Group: "Flow"},
+		{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer }`, Group: "Flow"},
+		{Kind: dsl.ScreenDecl, Name: "C", Text: `screen "C" { Spacer }`},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("sel:screen:B")
+	if !a.paged || a.page != "Flow" || len(a.boardScreens()) != 2 {
+		t.Errorf("after selecting B: paged %v page %q, %d screens on the board", a.paged, a.page, len(a.boardScreens()))
+	}
+	a.act("sel:screen:C")
+	if a.paged || len(a.boardScreens()) != 3 {
+		t.Errorf("a screen in no folder shows them all: paged %v, %d screens", a.paged, len(a.boardScreens()))
+	}
+}

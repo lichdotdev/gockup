@@ -71,7 +71,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   screens; Assets holds the components and the images, each a section.
 - In Pages, the groups are pages, as in Figma: All screens on top, then each group with its count. A click
   on a group's name enters it and the board shows only its screens, framed; the chevron only folds its
-  rows. Selecting a screen of another group goes to that group; the crumbs show the group entered. The open
+  rows. Selecting a screen in the sidebar opens its group's page, and one in no group opens All screens; a
+  click on a frame on the board leaves the page as it is. The crumbs show the group entered. The open
   page is a lavender pill, and the selected row under it a lighter one.
 - In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
   under Ungrouped, shown only when there are groups.

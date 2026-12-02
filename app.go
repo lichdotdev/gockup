@@ -731,8 +731,15 @@ func (a *studio) act(action string) {
 			a.menu = ""
 		}
 		a.selKind, a.selName, a.tab = dsl.DeclKind(kind), name, dsl.DeclKind(kind)
-		if i := findDecl(a.decls, a.selKind, name); a.paged && a.selKind == dsl.ScreenDecl && i >= 0 && a.decls[i].Group != a.page {
-			a.enterPage(a.decls[i].Group)
+		// a screen's folder is its page: picking the screen opens it, and one
+		// in no folder shows every screen
+		if i := findDecl(a.decls, a.selKind, name); a.selKind == dsl.ScreenDecl && i >= 0 {
+			switch g := a.decls[i].Group; {
+			case g != "" && (!a.paged || g != a.page):
+				a.enterPage(g)
+			case g == "" && a.paged:
+				a.paged, a.board.fit = false, true
+			}
 		}
 		a.board.focus = name
 		a.seen(a.selKind, name)
