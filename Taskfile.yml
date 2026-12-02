@@ -35,6 +35,11 @@ tasks:
     cmds:
       - go build -trimpath -ldflags "-X github.com/lichdotdev/gockup.sourceDir={{.ROOT_DIR}}" -o {{.HOME}}/.local/bin/gockup {{.CMD}}
 
+  release:
+    desc: "Cut a release, changelog and tag, to push after: task release -- 0.2.0"
+    cmds:
+      - scripts/release.sh {{.CLI_ARGS}}
+
   build:
     desc: Build gockup into bin/
     cmds:

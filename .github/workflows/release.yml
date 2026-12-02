@@ -1,0 +1,111 @@
+name: release
+
+# scripts/release.sh cuts the tag. A pre-release (v0.2.0-rc.1) is published as
+# one, which install.sh does not pick.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/notes.sh "$GITHUB_REF_NAME" > notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    strategy:
+      matrix:
+        include:
+          # the oldest runner: its glibc is the floor the binary asks of a machine
+          - { runner: ubuntu-22.04, goos: linux, goarch: amd64 }
+          - { runner: ubuntu-22.04-arm, goos: linux, goarch: arm64 }
+          - { runner: macos-latest, goos: darwin, goarch: arm64 }
+          - { runner: macos-latest, goos: darwin, goarch: amd64 }
+          - { runner: windows-latest, goos: windows, goarch: amd64 }
+          - { runner: windows-latest, goos: windows, goarch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      # Gio needs cgo everywhere but on Windows
+      CGO_ENABLED: ${{ matrix.goos == 'windows' && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: System packages
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev \
+            libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
+
+      # Out of the checkout: a file in it would stamp the build +dirty. The
+      # version Go stamps is the gockup a build of design systems fetches.
+      - name: Build
+        run: |
+          out="$RUNNER_TEMP/out"
+          bin="gockup${{ matrix.goos == 'windows' && '.exe' || '' }}"
+          mkdir -p "$out"
+          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/gockup
+          stamped="$(go version -m "$out/$bin" | awk '$1 == "mod" { print $3 }')"
+          [ "$stamped" = "$GITHUB_REF_NAME" ] || { echo "::error::stamped $stamped, not $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Package
+        run: |
+          cp LICENSE README.md "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out"
+          name="gockup_${GOOS}_${GOARCH}"
+          if [ "$GOOS" = windows ]; then
+            7z a "../$name.zip" ./*
+          else
+            tar czf "../$name.tar.gz" ./*
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gockup_${{ matrix.goos }}_${{ matrix.goarch }}
+          path: |
+            ${{ runner.temp }}/gockup_*.tar.gz
+            ${{ runner.temp }}/gockup_*.zip
+
+  publish:
+    needs: [notes, ci, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum gockup_* > checksums.txt
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md $pre gockup_* checksums.txt

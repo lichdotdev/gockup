@@ -1,26 +1,46 @@
 #!/bin/sh
-# Installs gockup from a checkout and registers its MCP server with Claude Code.
-# A checkout, not go install ...@latest: Go refuses that for a module whose go.mod
-# has a replace, and gockup's replaces gioui.org with the lichdotdev fork.
+# Installs the latest gockup release and registers its MCP server with Claude Code.
 set -eu
 
-dir="${GOCKUP_HOME:-$HOME/.local/share/gockup}"
-repo="${GOCKUP_REPO:-https://github.com/lichdotdev/gockup}"
+repo="https://github.com/lichdotdev/gockup"
+bin="${GOCKUP_BIN:-$HOME/.local/bin}"
 
-for tool in git go; do
-	command -v "$tool" >/dev/null || { echo "gockup needs $tool on PATH" >&2; exit 1; }
-done
+case "$(uname -s)" in
+Linux) os=linux ;;
+Darwin) os=darwin ;;
+*) echo "no install script for $(uname -s): download gockup from $repo/releases" >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+x86_64 | amd64) arch=amd64 ;;
+arm64 | aarch64) arch=arm64 ;;
+*) echo "no gockup release for $(uname -m): build it from source, $repo" >&2; exit 1 ;;
+esac
 
-if [ -d "$dir/.git" ]; then
-	git -C "$dir" pull --ff-only --quiet
+if [ -n "${GOCKUP_VERSION:-}" ]; then
+	from="$repo/releases/download/v${GOCKUP_VERSION#v}"
 else
-	git clone --quiet "$repo" "$dir"
+	from="$repo/releases/latest/download"
 fi
-go install -C "$dir" ./cmd/gockup
-
-bin="$(go env GOBIN)"
-[ -n "$bin" ] || bin="$(go env GOPATH)/bin"
-echo "installed $bin/gockup"
+file="gockup_${os}_$arch.tar.gz"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+curl -fsSL -o "$file" "$from/$file"
+curl -fsSL -o checksums.txt "$from/checksums.txt"
+grep " $file\$" checksums.txt >sum
+if command -v sha256sum >/dev/null; then sha256sum -c sum >/dev/null; else shasum -a 256 -c sum >/dev/null; fi
+tar xzf "$file"
+mkdir -p "$bin"
+install -m 755 gockup "$bin/gockup"
+if ! version="$("$bin/gockup" version)"; then
+	echo "gockup is at $bin/gockup but does not start: on Linux it needs EGL, Wayland, X11 and xkbcommon, $repo#requirements" >&2
+	exit 1
+fi
+echo "installed gockup $version in $bin"
+case ":$PATH:" in
+*":$bin:"*) ;;
+*) echo "add $bin to your PATH" ;;
+esac
 
 if command -v claude >/dev/null; then
 	if claude mcp get gockup >/dev/null 2>&1; then

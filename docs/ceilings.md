@@ -62,10 +62,12 @@ file is the trap alone.
 
 ## Design systems
 
-- **gockup installs from a checkout, not with `go install …@version`**: its `go.mod` replaces `gioui.org`
-  with the lichdotdev fork, and Go refuses `@version` installs of a module with replaces. The checkout stays:
-  a build of the installed design systems compiles gockup from it.
-
+- **`go install …@version` does not install gockup**: its `go.mod` replaces `gioui.org` with the lichdotdev
+  fork, and Go refuses that for a module with replaces. It comes as a release binary, or from a checkout,
+  which must stay: a build of the installed design systems compiles gockup from it.
+- **A release binary must be stamped with its exact tag** (`gockup version`): a build of design systems fetches
+  that version of gockup. One built with a file too many in the checkout is stamped `+dirty` and cannot add a
+  design system; the release pipeline checks it.
 - **Every installed design system compiles into one build, on one `go.mod`**: they share a version of every
   module, Gio included. A design system's `replace` wins over gockup's (its fork of Gio, say); two design
   systems replacing the same module differently cannot be installed together, and `add_design_system` says so.
@@ -80,9 +82,9 @@ file is the trap alone.
   apart, not two processes'.
 - **Rebuild and Remove act on the whole build**: every installed design system is compiled again and the
   window restarts. One that fails puts all of them on the last good build, with that same compiler line.
-- **The last good build is a whole gockup, not only its design systems**: it is opened only when its file is
-  newer than the `gockup` started, or an update of gockup would be undone. After one, an adapter that does
-  not compile leaves material alone. A `gockup` installed with an old file time passes for not updated.
+- **The last good build is a whole gockup, not only its design systems**: it is opened only when it is of
+  the release started or, for a gockup from a checkout, newer than its file, or an update of gockup would
+  be undone. After one, an adapter that does not compile leaves material alone.
 - **A `.gockup` file does not say its design system**: `import` takes the first that draws it without errors.
 
 ## Mockups

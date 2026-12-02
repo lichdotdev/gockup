@@ -15,7 +15,9 @@ mockups. One binary, `cmd/gockup`: material is built in, and every design system
   that file in the same commit.
 - **How the window looks and behaves**: `DESIGN.md`. Read it before drawing or changing UI; a decision the
   user makes lands there in the same commit, before the code.
-- **Writing mockups of many screens**: `docs/AUTHORING.md`.
+- **Writing mockups of many screens**: `docs/AUTHORING.md`. The language, adapters and the MCP server:
+  `docs/GUIDE.md`. `README.md` and `site/` (GitHub Pages, published on a push to main) sell the tool to
+  someone who has never seen it: no internals there.
 - **Every task**: `task --list`. The `gockup` project, gockup's own mockups, lives in the user's database,
   the one the installed window (`task install`) opens. The open window serves MCP over HTTP: the
   installed one on 127.0.0.1:7531 (the `gockup` server), `task dev` on 7532 (`gockup-dev`), a scratch
@@ -40,6 +42,13 @@ mockups. One binary, `cmd/gockup`: material is built in, and every design system
 - A Go-side color the window paints joins `themed` in `theme.go`, or it stays dark in the light theme.
 - No new dependency without asking. The system theme is read by shelling out to tools the OS ships
   (`gdbus`, `gsettings`, `defaults`, `reg`) for that reason.
+
+## Releases
+
+- A change a user notices adds its line under `[Unreleased]` in `CHANGELOG.md` in the same commit, told from
+  their side of the screen.
+- `task release -- 0.2.0` turns that section into the version's, commits and tags; pushing the tag builds the
+  binaries and publishes them with that section as the notes. Cut and push one only when the user asks.
 
 ## Local gate (before every commit)
 

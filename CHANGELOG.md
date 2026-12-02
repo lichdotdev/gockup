@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+The first release.
+
+### Added
+
+- **Mockups drawn with real Gio widgets**, written in a small language: screens, fragments with parameters, layout primitives, images, and links between screens. Gio's Material is built in.
+- **Your own design system.** An adapter registers its widgets, gockup compiles itself with it and restarts into that build. The Design systems tab shows each one's state, with Rebuild and Remove. One that stops compiling keeps drawing from its last good build.
+- **An MCP server**, over stdio (`gockup mcp`) and over HTTP while the window is open. A model adds the design system, creates projects, writes and edits screens, renders them to check, and lays the board out.
+- **The `from_app` prompt**, which rebuilds the screens of an app you already have as a project.
+- **The projects window.** Every screen on a board with arrows for the flow, pages, layers, notes, quick search, undo and redo, in a light and a dark theme. What the model changes lights up and can be undone at once.
+- **Presenting.** One screen at a time, live, walking its links.
+- **Import and export.** A project as one `.gockup` file, a screen or a page as PNGs.
+- **Files without a project.** `gockup preview`, `render`, `overview` and `check` work on a `.gockup` file.
+- **Binaries for Linux, macOS and Windows**, on amd64 and arm64, and an install script for Linux and macOS.
