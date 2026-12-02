@@ -12,6 +12,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # the runner has no display and no GPU: without it eglInitialize fails
+      EGL_PLATFORM: surfaceless
     steps:
       - uses: actions/checkout@v7
 
