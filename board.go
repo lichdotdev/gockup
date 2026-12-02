@@ -717,6 +717,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		size := f32.Pt(float32(gtx.Dp(unit.Dp(sc.Width))), float32(gtx.Dp(unit.Dp(sc.Height))))
 		rects[i] = image.Rectangle{Min: at.Round(), Max: at.Add(size.Mul(b.zoom)).Round()}
 	}
+	layoutFlow(gtx, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
 	for i, sc := range screens {
 		place, r := places[i], rects[i]
 		at := b.offset.Add(place.Mul(px * b.zoom))
