@@ -34,6 +34,12 @@ tasks:
       - go vet ./...
       - go test ./...
 
+  install:
+    desc: Install the material binary in ~/.local/bin, a build that never restarts itself on a source change
+    # -trimpath drops the source paths the binary would watch and rebuild from
+    cmds:
+      - go build -trimpath -o {{.HOME}}/.local/bin/gockup-material {{.CMD}}
+
   build:
     desc: Build the material binary into bin/
     cmds:
