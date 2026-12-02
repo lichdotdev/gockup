@@ -23,6 +23,9 @@ const (
 	flowApart = 4   // an arrow's way off the middles' line, dp
 	flowDot   = 3.5 // the origin dot's radius, dp
 	flowHead  = 6   // the head's arms, dp
+	// navFrom is how many screens lead to one for it to be navigation, a bar
+	// every screen repeats, whose arrows would bury the flow's.
+	navFrom = 4
 )
 
 // flowArrow is an arrow from one frame's edge to another's: straight, or an
@@ -38,21 +41,29 @@ type flowArrow struct {
 // from where the line between their middles leaves one frame to where it
 // enters the other, apart by the side of the way it goes, so that two
 // screens leading to each other show two arrows; frames that overlap have
-// none.
+// none. Those to a screen that navFrom or more lead to are only the selected's.
 func flowArrows(screens []*dsl.Screen, rects []image.Rectangle, selected string, apart float32) []flowArrow {
 	at := map[string]int{}
 	for i, sc := range screens {
 		at[sc.Name] = i
 	}
+	targets := make([][]string, len(screens))
+	from := map[string]int{}
+	for i, sc := range screens {
+		for _, to := range gotos(sc.Root) {
+			if _, ok := at[to]; ok && to != sc.Name && !slices.Contains(targets[i], to) {
+				targets[i] = append(targets[i], to)
+				from[to]++
+			}
+		}
+	}
 	var out []flowArrow
 	for i, sc := range screens {
-		var done []string
-		for _, to := range gotos(sc.Root) {
-			j, ok := at[to]
-			if !ok || j == i || slices.Contains(done, to) || rects[i].Overlaps(rects[j]) {
+		for _, to := range targets[i] {
+			j := at[to]
+			if rects[i].Overlaps(rects[j]) || from[to] >= navFrom && sc.Name != selected {
 				continue
 			}
-			done = append(done, to)
 			out = append(out, flowBetween(rects, i, j, apart, sc.Name == selected || to == selected))
 		}
 	}

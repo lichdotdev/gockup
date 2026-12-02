@@ -192,11 +192,13 @@ light); a click on the veil or Esc closes it and does nothing else.
   the screens a goto leads to in the column after, left to right from the first screen; a screen's states
   ("Login – error" of "Login") in rows of three under it; screens on no journey in rows under the rest.
   A page is laid out from where its frames start.
-- The flow is always on the board, under the frames: an arrow from each screen to every screen its gotos
+- The flow is on the board, under the frames: an arrow from each screen to every screen its gotos
   open, once per target, a dot where it starts and a head where it ends, 2dp. From frame edge to frame
   edge along the line between their middles; one that would cross another frame arcs over the row going
   right and under it going back left. Two screens leading to each other get two arrows, side by side.
   The selected frame's arrows, both ways, are lavender; the others gray (`#5c5c66`, `#a1a1aa` light).
+  A screen that four or more on the board lead to is navigation: the arrows to it show only from the
+  selected frame, or a bar every screen repeats would bury the flow.
 - A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
   till that one comes; from 100% up, where few fit the window, it is always live. A frame that is live
   but not selected takes no clicks itself: a click selects it.

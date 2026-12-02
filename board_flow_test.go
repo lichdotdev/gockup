@@ -76,3 +76,45 @@ screen "C" { Spacer }
 		t.Errorf("B → A past C = %+v, want an arc from B's bottom to A's", b)
 	}
 }
+
+func TestNavigationShowsOnlyFromTheSelectedScreen(t *testing.T) {
+	f, _, err := NewRegistry().LoadSource(`
+fragment Nav { Box goto="Home" { Spacer } }
+screen "Home" { Box goto="A" { Spacer } }
+screen "A" { Box goto="B" { Nav } }
+screen "B" { Nav }
+screen "C" { Nav }
+screen "D" { Nav }
+`, "nav.gockup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rects []image.Rectangle
+	for i := range f.Screens {
+		rects = append(rects, image.Rect(i*200, 0, i*200+100, 100))
+	}
+	for _, c := range []struct {
+		selected   string
+		lit, plain int
+	}{
+		{"", 0, 2},     // Home → A, A → B
+		{"C", 1, 2},    // and C → Home
+		{"Home", 1, 1}, // Home → A, not the four that lead to Home
+		{"A", 3, 0},    // Home → A, A → B, A → Home
+	} {
+		lit, plain := 0, 0
+		for _, a := range flowArrows(f.Screens, rects, c.selected, 0) {
+			if a.lit {
+				lit++
+			} else {
+				plain++
+			}
+		}
+		if lit != c.lit || plain != c.plain {
+			t.Errorf("%q selected: %d lit arrows and %d others, want %d and %d", c.selected, lit, plain, c.lit, c.plain)
+		}
+	}
+	if got := len(flowArrows(f.Screens[:4], rects[:4], "", 0)); got != 5 {
+		t.Errorf("three screens leading to Home: %d arrows, want all 5", got)
+	}
+}
