@@ -58,10 +58,15 @@ func TestTheHighlightedLayerIsOutlinedOnItsFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the Card is the 40x40 box in the middle: 30..70
-	if got := color.NRGBAModel.Convert(img.At(31, 50)).(color.NRGBA); got != highlightColor {
+	highlighted := func(c color.NRGBA) bool {
+		// the GPU's sRGB round trip may be off by one
+		near := func(a, b uint8) bool { return max(a, b)-min(a, b) <= 1 }
+		return near(c.R, highlightColor.R) && near(c.G, highlightColor.G) && near(c.B, highlightColor.B) && c.A == highlightColor.A
+	}
+	if got := color.NRGBAModel.Convert(img.At(31, 50)).(color.NRGBA); !highlighted(got) {
 		t.Errorf("Card's edge is %v, want the highlight", got)
 	}
-	if got := color.NRGBAModel.Convert(img.At(50, 50)).(color.NRGBA); got == highlightColor {
+	if got := color.NRGBAModel.Convert(img.At(50, 50)).(color.NRGBA); highlighted(got) {
 		t.Error("the highlight fills the Card")
 	}
 }

@@ -124,7 +124,7 @@ func (a *studio) searchDialog(b *strings.Builder) {
 		}
 		bg, enter := "#00000000", ""
 		if i == a.searchPick {
-			bg, enter = "#9b8cff26", "↵"
+			bg, enter = pickedFill, "↵"
 		}
 		icon := searchIcons[h.kind]
 		fmt.Fprintf(b, "SearchRow icon=%q iconColor=%q pre=%q match=%q post=%q where=%q bg=%q key=%q open=%q\n",

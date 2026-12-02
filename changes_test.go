@@ -64,7 +64,7 @@ func TestModelChangesShowAToastAndOutlines(t *testing.T) {
 		t.Errorf("second change: outlined %v\n%s", a.outlined, ui)
 	}
 	a.act("tab:asset")
-	if !strings.Contains(a.projectScreen(), `Row name="Gap" icon="component.svg" iconColor="#9b8cff" dot="#3ecf8e"`) {
+	if !strings.Contains(a.projectScreen(), `Row name="Gap" icon="component.svg" iconColor="#ffab5e" dot="#34e08f"`) {
 		t.Errorf("Gap's row has no dot:\n%s", a.projectScreen())
 	}
 	a.act("sel:screen:B")

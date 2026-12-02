@@ -253,7 +253,7 @@ func (a *studio) alignBar(b *strings.Builder) {
 	}
 	spread, h, v := mutedColor, "", ""
 	if len(a.picked) > 2 {
-		spread, h, v = "#c9c9d1", "align:dist-h", "align:dist-v"
+		spread, h, v = "#dccfc7", "align:dist-h", "align:dist-v"
 	}
 	fmt.Fprintf(b, "AlignBar count=%q spread=%q spreadH=%q spreadV=%q\n", plural(len(a.picked), "screen"), spread, h, v)
 }

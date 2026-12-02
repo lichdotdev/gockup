@@ -389,7 +389,7 @@ func TestTheLastGoodBuildOnThePage(t *testing.T) {
 	page := a.systemsScreen()
 	for _, want := range []string{
 		`source="Compiled into this gockup" state="Ready" `,
-		`source="/src/b" state="Ready, last good build" stateColor="#f5b14c"`, `SystemProblem text="b.go:1: x" color="#f5b14c"`,
+		`source="/src/b" state="Ready, last good build" stateColor="#ffcf4a"`, `SystemProblem text="b.go:1: x" color="#ffcf4a"`,
 		`source="/src/c" state="Did not build"`,
 	} {
 		if !strings.Contains(page, want) {

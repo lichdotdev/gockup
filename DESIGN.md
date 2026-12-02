@@ -19,28 +19,32 @@ UI3: the board runs under everything and the rest floats over it.
 
 ### Colors
 
+Coral on warm grays. The grays lean to the coral's hue, never to blue; purple is godemirror's. The error is
+a pink and the warning a yellow, so neither reads as the accent.
+
 | Role | Color |
 |---|---|
-| Window and board ground | `#0f0f12` (board), `#0b0b0d` (pages) |
-| Floating surface: cards, pills, panels | `#141416`, border `#26262b` |
-| Toast surface | `#1c1c20`, border `#2e2e35` |
-| Text | `#ececf0`; secondary `#a8a8b2`, `#8a8a93`; muted `#6e6e78`, `#5c5c66` |
-| Accent: selection, open tab, active tool | `#9b8cff`; fills at `26` (selected row) or `33` (active tool) alpha |
-| Screens | `#5ea8ff` |
-| Components | `#9b8cff` |
-| Images | `#3ecf8e` |
-| Valid, changed by the model | `#3ecf8e` |
-| Warning | `#f5b14c` |
-| Error | `#ff5c5c` |
+| Window and board ground | `#13100e` (board), `#0e0b0a` (pages) |
+| Floating surface: cards, pills, panels | `#1a1614`, border `#302824` |
+| Toast surface | `#231d1a`, border `#3a302b` |
+| Text | `#fbf3ee`; secondary `#bbaca3`, `#9c8d84`; muted `#80726a`, `#6f625b` |
+| Accent: the selected frame, open tab, main button | `#ff5f3d`, a coral |
+| What is selected: row, page, active tool | fill `#3a2019`, text `#ff9a80`; a row under another selected one, or a layer, `#2a1a15` |
+| Screens | `#4db5ff` |
+| Components | `#ffab5e`, an apricot |
+| Images | `#34e08f` |
+| Valid, changed by the model | `#34e08f` |
+| Warning | `#ffcf4a` |
+| Error | `#ff4d7d` |
 
 A status color tints its own background at `1f` alpha (the status pill).
 
 ### Light theme
 
 Every dark color has a light one that takes its role (`lightColors` in `theme.go`, the one place they are
-listed): ground `#f4f4f6` with `#d4d4dc` dots, white surfaces with `#e4e4e9` borders, text `#18181b`,
-`#52525b`, `#8a8a93`, the accent a deeper `#7c6cf0` for contrast on white. Frames get a hairline
-`#e4e4e9` edge, white on the light ground. The theme follows the system's (read when the app opens) until
+listed): ground `#f7f1eb` with `#dbccbf` dots, white surfaces with `#ebe0d7` borders, text `#241a15`,
+`#5e4c43`, `#948177`, the accent a deeper `#d93d1f` for contrast on white. Frames get a hairline
+`#ebe0d7` edge, white on the light ground. The theme follows the system's (read when the app opens) until
 the user picks Light or Dark in the settings; System, the default, follows it again.
 
 ### Shape
@@ -61,7 +65,7 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 ## Layout
 
-- **Board** under the whole window: subtle dots (`#36363e`) that light up in the accent around the
+- **Board** under the whole window: subtle dots (`#463a34`) that light up in the accent around the
   pointer (the flashlight), over the bare board only: never over a frame or anything floating (the
   sidebar, the pills, a menu, the toast, the inspector). Fit, focus and the zoom buttons leave out what the sidebar and the top bar
   cover.
@@ -78,7 +82,10 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 
 ## Design systems
 
-- **The home has two tabs**, its titles: Projects and Design systems, a lavender line under the open one.
+- **The icon** opens the home's head, 52dp, as tall as the titles and the line under them; each theme has its
+  own (`appicons/logo-dark.svg`, `logo-light.svg`, the same as `site/icon-*.svg`). The desktop's, on a dark
+  tile, is `packaging/gockup.svg`.
+- **The home has two tabs**, its titles: Projects and Design systems, a coral line under the open one.
   Import and New project are on Projects only. Design systems are not a setting: they never go in Settings.
 - **The Design systems tab** is the projects' grid, a card each: name, components and projects drawn with it,
   where it comes from, its state: Ready; Ready, last good build, in amber over the compiler's first line,
@@ -129,21 +136,21 @@ board" pill, comes back with the last screen presented selected.
 
 ## Sidebar
 
-- Two tabs, **Pages** and **Assets**, plain text with a lavender line under the open one. Pages holds the
+- Two tabs, **Pages** and **Assets**, plain text with a coral line under the open one. Pages holds the
   screens; Assets holds the components and the images, each a section.
 - In Pages, the groups are pages, as in Figma: All screens on top, then each group with its count. A click
   on a group's name enters it and the board shows only its screens, framed; the chevron only folds its
   rows. Selecting a screen in the sidebar opens its group's page, and one in no group opens All screens; a
   click on a frame on the board leaves the page as it is. The crumbs show the group entered. The open
-  page is a lavender pill, and the selected row under it a lighter one.
+  page is a coral pill, and the selected row under it a lighter one.
 - Folders, the screens' and the components' groups, start closed; selecting an item, from the sidebar, the
   board or the project's opening, opens its folder once, and the user can close it again.
 - In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
   under Ungrouped, shown only when there are groups.
-- A row: kind icon in the kind's color, name. The selected row is a lavender pill and shows its menu's
+- A row: kind icon in the kind's color, name. The selected row is a coral pill and shows its menu's
   `⋯`. An item with problems paints its icon red or yellow.
 - A row is reordered by dragging it (screens and components; images stay in name order): it fades while a
-  2dp lavender line shows where it drops, before or after the row under the pointer; dropped on a group's
+  2dp coral line shows where it drops, before or after the row under the pointer; dropped on a group's
   head it goes first in that group, dropped among another group's rows it moves to that group. One change
   for Undo.
 - A row's actions (rename, duplicate, move to a group, new group, delete) are a context menu: from the row's more button or a
@@ -159,22 +166,22 @@ board" pill, comes back with the last screen presented selected.
   drops it. A screen's gotos, a fragment's calls and an image's srcs follow the new name, in one change
   for Ctrl+Z. A double click on the project's name over the tabs renames the project the same way.
 - The selected screen opens in its layers under its row, as Figma's tree: the nodes as written in the
-  screen, a fragment call one layer in the components' lavender with what was written inside it as its
+  screen, a fragment call one layer in the components' apricot with what was written inside it as its
   children, the others with `#`; beside each, its text (or another prop that names it) in a fainter gray.
   The chevron folds a layer's children, the one left of the screen's row the whole tree (the root has
-  none of its own); a click on a layer gives it a faint lavender fill and outlines it
-  in lavender, 2dp, where it is drawn on its frame; a second click lets it go.
+  none of its own); a click on a layer gives it a faint coral fill and outlines it
+  in coral, 2dp, where it is drawn on its frame; a second click lets it go.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 - Under the project's name, a search field with its `Ctrl K` keycap opens the quick search.
 
 ## Dialogs
 
-A dialog opens over the whole window, behind a veil (black at 40% in the dark, `#18181b` at 15% in the
+A dialog opens over the whole window, behind a veil (black at 40% in the dark, `#241a15` at 15% in the
 light); a click on the veil or Esc closes it and does nothing else.
 
 - **Quick search** (Ctrl+K or the sidebar's field): a 560dp box near the top, the field over the results
   in sections, Screens, Components, Notes, 6 each at most. The typed part of a name is bold; names starting
-  with it come first; with nothing typed it lists the screens. The arrows move the lavender pick, Enter or
+  with it come first; with nothing typed it lists the screens. The arrows move the coral pick, Enter or
   a click goes to it: a screen or a component is selected and centered, a note goes to its screen.
 - **Shortcuts** (Ctrl+/): every key of the window, by what it acts on, in two columns, each key a keycap.
 - Esc closes what is open, innermost first: a dialog, the note being written, a rename, a menu, the
@@ -182,7 +189,7 @@ light); a click on the veil or Esc closes it and does nothing else.
 
 ## Board
 
-- Frames are titled above, rounded, the selected one outlined in lavender. A title is cut with an ellipsis
+- Frames are titled above, rounded, the selected one outlined in coral. A title is cut with an ellipsis
   at its frame's width, and left out when it would fall on another frame.
 - A screen with no place of its own takes the next free spot of the rows, around the frames dragged
   somewhere, so no frame lands on another; dragging one over another stays the user's call. Frames keep
@@ -196,7 +203,7 @@ light); a click on the veil or Esc closes it and does nothing else.
   open, once per target, a dot where it starts and a head where it ends, 2dp. From frame edge to frame
   edge along the line between their middles; one that would cross another frame arcs over the row going
   right and under it going back left. Two screens leading to each other get two arrows, side by side.
-  The selected frame's arrows, both ways, are lavender; the others gray (`#5c5c66`, `#a1a1aa` light).
+  The selected frame's arrows, both ways, are coral; the others gray (`#6f625b`, `#ab988d` light).
   A screen that four or more on the board lead to is navigation: the arrows to it show only from the
   selected frame, or a bar every screen repeats would bury the flow.
 - A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
@@ -207,7 +214,7 @@ light); a click on the veil or Esc closes it and does nothing else.
   name and shortcuts in a tooltip.
 - Frames are picked together by Shift+click (on a picked one, it leaves), by the box (the frames it
   touches; with Shift, added) or Ctrl+A (the page's); Esc or a click on one frame goes back to one. Each
-  picked frame is outlined, the whole of them in a lavender hairline 4dp out, the crumbs say "3 screens",
+  picked frame is outlined, the whole of them in a coral hairline 4dp out, the crumbs say "3 screens",
   their rows are filled (the menu and the layers stay the last one's). Dragging one moves them all, one
   change for Undo. The align bar floats left of the tools: the count, then align left, center, right,
   top, middle, bottom by the outermost frames, and spread across or down (three or more) keeping the
@@ -233,20 +240,20 @@ a model lays it out on purpose with `list_places` and `place_screens`.
 
 Context on the board, for the user and for the model: why a screen is the way it is, what is still to do.
 
-- A note is a card (`#1c1c20`, border `#2e2e35`, 12dp corners, 220dp wide) with its text always in sight:
+- A note is a card (`#231d1a`, border `#3a302b`, 12dp corners, 220dp wide) with its text always in sight:
   its status on top, the text, then where and whose it is ("On Login · you, Dec 1"). It scales with the
   zoom, as the frames do.
 - Pinned to a frame it goes where the frame goes; free, it stays where it was put on the ground. Dropped on
   a frame it pins to it, on the ground it comes loose. Deleting a screen deletes its notes with it.
-- Three statuses: To do (`#a8a8b2`), In progress (`#f5b14c`), Decided (`#3ecf8e`), a dot and the name in
+- Three statuses: To do (`#bbaca3`), In progress (`#ffcf4a`), Decided (`#34e08f`), a dot and the name in
   the status color. A frame's title shows the most open status of its notes (In progress, then To do,
   then Decided) as a pill tinted at `1f`, when it fits beside the title.
 - The Note tool, then a click on a frame or the ground, opens a new note there and goes back to Move. The
-  card itself turns into the field, outlined in lavender (280dp wide, for the statuses side by side):
+  card itself turns into the field, outlined in coral (280dp wide, for the statuses side by side):
   the statuses to pick, the text with the cursor, where it is. A click outside keeps it, Esc drops it, an
   empty one is dropped. Enter is a new line.
 - A double click on a note opens it the same way, with Delete where Esc was; a click selects it
-  (lavender border) and Delete or Backspace deletes it. Every change is one Ctrl+Z.
+  (coral border) and Delete or Backspace deletes it. Every change is one Ctrl+Z.
 - The model writes notes through MCP like any item, stamped as the model's; it reads a screen's notes with
   the screen.
 

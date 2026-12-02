@@ -26,7 +26,7 @@ func (a *studio) homeHead(b *strings.Builder) {
 	tab := func(text, open string, on bool) {
 		color, line := mutedColor, "#00000000"
 		if on {
-			color, line = "#ececf0", "#9b8cff"
+			color, line = "#fbf3ee", "#ff5f3d"
 		}
 		fmt.Fprintf(b, "HomeTab text=%q color=%q line=%q open=%q\n", text, color, line, open)
 	}
@@ -34,12 +34,17 @@ func (a *studio) homeHead(b *strings.Builder) {
 	if a.systemsTab {
 		about = "The components your mockups are drawn with. A project picks one when it is created."
 	}
-	b.WriteString("Flex axis=horizontal align=center {\nFlex axis=vertical spacing=8 weight=1 {\nFlex axis=horizontal spacing=24 {\n")
+	logo := "logo-dark.svg"
+	if a.light {
+		logo = "logo-light.svg"
+	}
+	fmt.Fprintf(b, "Flex axis=horizontal align=center {\nInset right=18 { Image src=%q width=52 }\n", logo)
+	b.WriteString("Flex axis=vertical spacing=8 weight=1 {\nFlex axis=horizontal spacing=24 {\n")
 	tab("Projects", "home-tab:projects", !a.systemsTab)
 	tab("Design systems", "home-tab:systems", a.systemsTab)
-	fmt.Fprintf(b, "}\nText text=%q color=\"#8a8a93\"\n}\n", about)
+	fmt.Fprintf(b, "}\nText text=%q color=\"#9c8d84\"\n}\n", about)
 	if !a.systemsTab {
-		b.WriteString(`Inset right=12 { Text text="Import" size=13 color="#8a8a93" goto="import" }` + "\n")
+		b.WriteString(`Inset right=12 { Text text="Import" size=13 color="#9c8d84" goto="import" }` + "\n")
 		b.WriteString(`PillButton text="New project" goto="ask-project"` + "\n")
 	}
 	b.WriteString("SettingsButton\n}\n")
@@ -54,7 +59,7 @@ func (a *studio) systemsScreen() string {
 	a.homeHead(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
-		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2a1414", errColor)
+		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2e131b", errColor)
 	}
 	i := 0
 	for row := range slices.Chunk(a.sys.states(), homeColumns) {
@@ -76,7 +81,7 @@ func (a *studio) systemsScreen() string {
 
 func (a *studio) systemCard(b *strings.Builder, st dsState, projects int, tile string) {
 	state, color := "Ready", okColor
-	problemColor, problemLine := "#ff8a8a", errColor
+	problemColor, problemLine := "#ff8fab", errColor
 	switch st.State {
 	case dsLastGood:
 		state, color, problemColor, problemLine = "Ready, last good build", warnColor, warnColor, warnColor
@@ -101,7 +106,7 @@ func (a *studio) systemCard(b *strings.Builder, st dsState, projects int, tile s
 		fmt.Fprintf(b, " rebuildText=\"Rebuild\" rebuild=%q removeText=%q remove=%q", "rebuild-system:"+st.Name, delText, del)
 	}
 	if st.BuiltIn {
-		b.WriteString(" tag=\"Built in\" tagBg=\"#26262b\"")
+		b.WriteString(" tag=\"Built in\" tagBg=\"#302824\"")
 	}
 	b.WriteString(" {\n")
 	if st.Problem != "" {
@@ -167,9 +172,9 @@ func (a *studio) askProject() {
 func (a *studio) newProjectDialog(b *strings.Builder) {
 	b.WriteString("Flex axis=horizontal justify=center { Inset top=110 { Surface { NewProjectBox {\n")
 	for _, st := range a.sys.drawable() {
-		bg, border, dot := "#00000000", "#2e2e35", "#00000000"
+		bg, border, dot := "#00000000", "#3a302b", "#00000000"
 		if st.Name == a.newSystem {
-			bg, border, dot = "#9b8cff1a", "#9b8cff", "#9b8cff"
+			bg, border, dot = pickedFill, "#ff5f3d", "#ff5f3d"
 		}
 		detail := systemSource(st) + " · " + plural(st.Components, "component")
 		if st.BuiltIn {
@@ -178,7 +183,7 @@ func (a *studio) newProjectDialog(b *strings.Builder) {
 		fmt.Fprintf(b, "SystemOption name=%q detail=%q bg=%q border=%q dot=%q open=%q\n", systemName(st), detail, bg, border, dot, "pick-system:"+st.Name)
 	}
 	if a.status != "" {
-		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.status, "#2a1414", errColor)
+		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.status, "#2e131b", errColor)
 	}
 	b.WriteString("} } } }\n")
 }

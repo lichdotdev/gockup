@@ -101,7 +101,7 @@ func TestAPageHeadIsFilledUnderItsMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.a.act("open:P")
-	head := `GroupHead name="Sign in" count="1" bg="#26262b"`
+	head := `GroupHead name="Sign in" count="1" bg="#302824"`
 	if strings.Contains(s.a.projectScreen(), head) {
 		t.Fatal("the head is filled with no menu open")
 	}

@@ -21,7 +21,7 @@ func TestThemePickedInTheSettings(t *testing.T) {
 		t.Fatal("no way to the settings from a project's sidebar")
 	}
 	a.act("settings")
-	if !a.settings || !strings.Contains(a.settingsScreen(), `ThemeSegment name="System" bg="#26262b"`) {
+	if !a.settings || !strings.Contains(a.settingsScreen(), `ThemeSegment name="System" bg="#302824"`) {
 		t.Fatalf("the settings open on System picked: open %v", a.settings)
 	}
 	a.act("theme:light")
@@ -32,7 +32,7 @@ func TestThemePickedInTheSettings(t *testing.T) {
 		t.Error("the pick is forgotten at the next start")
 	}
 	// the dark preview keeps its colors in the light theme
-	if src := lightSource(a.settingsScreen()); !strings.Contains(src, `ground="#0F0F12"`) {
+	if src := lightSource(a.settingsScreen()); !strings.Contains(src, `ground="#13100E"`) {
 		t.Error("the light theme repaints the dark theme's preview")
 	}
 	a.act("theme:system")

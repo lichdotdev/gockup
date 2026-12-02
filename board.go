@@ -51,10 +51,10 @@ const (
 )
 
 var (
-	dotColor        = color.NRGBA{R: 0x36, G: 0x36, B: 0x3e, A: 0xff}
-	dotLit          = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
-	frameTitleColor = color.NRGBA{R: 0x8a, G: 0x8a, B: 0x93, A: 0xff}
-	accent          = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
+	dotColor        = color.NRGBA{R: 0x46, G: 0x3a, B: 0x34, A: 0xff}
+	dotLit          = color.NRGBA{R: 0xff, G: 0x5f, B: 0x3d, A: 0xff}
+	frameTitleColor = color.NRGBA{R: 0x9c, G: 0x8d, B: 0x84, A: 0xff}
+	accent          = color.NRGBA{R: 0xff, G: 0x5f, B: 0x3d, A: 0xff}
 )
 
 // tool is what a drag on the board does, as in Figma: Move (V) drags frames,
@@ -427,7 +427,7 @@ func fitTo(box f32.Point, canvas image.Point, pxPerDp float32) (float32, f32.Poi
 func clampZoom(z float32) float32 { return min(max(z, minZoom), maxZoom) }
 
 // changedColor outlines a frame the model changed.
-var changedColor = color.NRGBA{R: 0x3e, G: 0xcf, B: 0x8e, A: 0xff}
+var changedColor = color.NRGBA{R: 0x34, G: 0xe0, B: 0x8f, A: 0xff}
 
 // outlineColor is the outline of a frame, if it has one: the selected one's,
 // or the one of a frame the model changed.

@@ -15,34 +15,38 @@ import (
 
 // lightColors is the light theme: each color of the dark UI, as app.gockup
 // and the Go code write it, and the one that takes its role in the light.
-// An alpha written after a color (#9b8cff26) stays.
+// An alpha written after a color (#ff5f3d26) stays.
 var lightColors = map[string]string{
-	"#00000066": "#18181b26", // the dialogs' veil
-	"#0f0f12":   "#f4f4f6",   // board ground
-	"#0b0b0d":   "#f7f7f9",   // projects page ground
-	"#141416":   "#ffffff",   // floating surface: cards, pills, panels
-	"#1c1c20":   "#ffffff",   // toast, menus and notes
-	"#26262b":   "#e4e4e9",   // borders and rules
-	"#2e2e35":   "#dcdce3",   // toast and menu borders
-	"#36363e":   "#d4d4dc",   // board dots
-	"#ececf0":   "#18181b",   // text
-	"#c9c9d1":   "#3f3f46",
-	"#a8a8b2":   "#52525b", // secondary text
-	"#8a8a93":   "#71717a",
-	"#6e6e78":   "#8a8a93", // muted text
-	"#5c5c66":   "#a1a1aa",
-	"#9b8cff":   "#7c6cf0", // accent, deeper for contrast on white
-	"#5ea8ff":   "#2f80ed", // screens
-	"#3ecf8e":   "#16a36a", // valid, changed by the model, images
+	"#00000066": "#241a1526", // the dialogs' veil
+	"#13100e":   "#f7f1eb",   // board ground
+	"#0e0b0a":   "#fbf7f3",   // projects page ground
+	"#1a1614":   "#ffffff",   // floating surface: cards, pills, panels
+	"#231d1a":   "#ffffff",   // toast, menus and notes
+	"#302824":   "#ebe0d7",   // borders and rules
+	"#3a302b":   "#e3d6cb",   // toast and menu borders
+	"#463a34":   "#dbccbf",   // board dots
+	"#fbf3ee":   "#241a15",   // text
+	"#dccfc7":   "#4a3a32",
+	"#bbaca3":   "#5e4c43", // secondary text
+	"#9c8d84":   "#7d6a5f",
+	"#80726a":   "#948177", // muted text
+	"#6f625b":   "#ab988d",
+	"#ff5f3d":   "#d93d1f", // accent, deeper for contrast on white
+	"#ffab5e":   "#bd6500", // components
+	"#3a2019":   "#ffe4db", // what is selected: fill, fainter fill, text
+	"#2a1a15":   "#fff1eb",
+	"#ff9a80":   "#c23413",
+	"#4db5ff":   "#1583d8", // screens
+	"#34e08f":   "#0d9a58", // valid, changed by the model, images
 	"#c8f7e1":   "#7fe0b3", // the light round the frame the model is at work on
-	"#f5b14c":   "#d9890d", // warning
-	"#ff5c5c":   "#e5484d", // error
-	"#ff8a8a":   "#c2343a", // a compiler's error
-	"#2a1414":   "#fde8e8", // error notice
+	"#ffcf4a":   "#9a7400", // warning
+	"#ff4d7d":   "#d11f57", // error
+	"#ff8fab":   "#b3194a", // a compiler's error
+	"#2e131b":   "#fde8ee", // error notice
 	"#2a2410":   "#fdf3dc", // warning notice
 	"#f5d77a":   "#8a6100",
-	"#4cc9b0":   "#0f9d84",
-	"#ff7aa8":   "#d6336c",
+	"#23d9b7":   "#0a8f7a",
+	"#c58bff":   "#8a4fd6",
 }
 
 var lightReplacer = func() *strings.Replacer {
@@ -86,7 +90,7 @@ func applyTheme(light bool) {
 	}
 	frameEdge = color.NRGBA{}
 	if light {
-		frameEdge = color.NRGBA{R: 0xe4, G: 0xe4, B: 0xe9, A: 0xff}
+		frameEdge = color.NRGBA{R: 0xeb, G: 0xe0, B: 0xd7, A: 0xff}
 	}
 }
 
@@ -162,8 +166,8 @@ func (a *studio) setTheme(light bool) {
 // written in capitals, which the light theme's replacer, working on the
 // lowercase colors of the UI, leaves as they are.
 const (
-	lightPreview = `ground="#F4F4F6" surface="#FFFFFF" line="#E4E4E9" accent="#7C6CF0"`
-	darkPreview  = `ground="#0F0F12" surface="#141416" line="#2E2E35" accent="#9B8CFF"`
+	lightPreview = `ground="#F7F1EB" surface="#FFFFFF" line="#EBE0D7" accent="#D93D1F"`
+	darkPreview  = `ground="#13100E" surface="#1A1614" line="#3A302B" accent="#FF5F3D"`
 )
 
 // settingsScreen is the settings page, laid out as a project: its sections
@@ -178,19 +182,19 @@ func (a *studio) settingsScreen() string {
 		now = "light"
 	}
 	var b strings.Builder
-	b.WriteString("screen \"settings\" { Overlay align=nw {\nBox color=\"#0b0b0d\" fill=true { Spacer }\n")
+	b.WriteString("screen \"settings\" { Overlay align=nw {\nBox color=\"#0e0b0a\" fill=true { Spacer }\n")
 	fmt.Fprintf(&b, "Sidebar width=%d {\nSettingsHead\n", a.sideWidth)
-	b.WriteString("Row name=\"Appearance\" icon=\"sun.svg\" iconColor=\"#9b8cff\" bg=\"#9b8cff26\" color=\"#ececf0\"\n}\n")
-	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#141416\" radius=16 border=1 borderColor=\"#26262b\" fill=true {\n", a.sidebarSpan())
+	fmt.Fprintf(&b, "Row name=\"Appearance\" icon=\"sun.svg\" iconColor=\"#ff5f3d\" bg=%q color=%q\n}\n", pickedFill, pickedText)
+	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#1a1614\" radius=16 border=1 borderColor=\"#302824\" fill=true {\n", a.sidebarSpan())
 	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
 	b.WriteString("Flex axis=vertical spacing=14 align=stretch {\nText text=\"Appearance\" size=20 bold=true\nHLine\n}\n")
 	b.WriteString("Flex axis=vertical spacing=10 {\nFlex axis=vertical spacing=2 {\nText text=\"Theme\" size=15\n")
-	fmt.Fprintf(&b, "Text text=%q size=12 color=\"#8a8a93\"\n}\n", "System follows your computer's, "+now+" now.")
-	b.WriteString("Box color=\"#0f0f12\" radius=12 border=1 borderColor=\"#26262b\" { Inset all=4 { Flex axis=horizontal spacing=4 {\n")
+	fmt.Fprintf(&b, "Text text=%q size=12 color=\"#9c8d84\"\n}\n", "System follows your computer's, "+now+" now.")
+	b.WriteString("Box color=\"#13100e\" radius=12 border=1 borderColor=\"#302824\" { Inset all=4 { Flex axis=horizontal spacing=4 {\n")
 	segment := func(name, choice, preview string) {
-		bg, color := "#00000000", "#8a8a93"
+		bg, color := "#00000000", "#9c8d84"
 		if picked == choice {
-			bg, color = "#26262b", "#ececf0"
+			bg, color = "#302824", "#fbf3ee"
 		}
 		fmt.Fprintf(&b, "ThemeSegment name=%q bg=%q color=%q open=%q { %s }\n", name, bg, color, "theme:"+choice, preview)
 	}

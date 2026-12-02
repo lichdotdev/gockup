@@ -65,16 +65,16 @@ func (a *studio) presentScreen() string {
 	prev, next := mutedColor, mutedColor
 	prevGo, nextGo := "", ""
 	if i > 0 {
-		prev, prevGo = "#c9c9d1", "present-prev"
+		prev, prevGo = "#dccfc7", "present-prev"
 	}
 	if i >= 0 && i < len(names)-1 {
-		next, nextGo = "#c9c9d1", "present-next"
+		next, nextGo = "#dccfc7", "present-next"
 	}
 	var b strings.Builder
 	b.WriteString(`screen "present" { Overlay align=nw {` + "\n")
-	b.WriteString(`Box color="#0b0b0d" fill=true { Spacer }` + "\nPresented\n")
+	b.WriteString(`Box color="#0e0b0a" fill=true { Spacer }` + "\nPresented\n")
 	b.WriteString(`Inset left=16 top=16 { Pill top=6 bottom=6 left=8 right=14 { Flex axis=horizontal align=center spacing=8 { Keycap text="Esc"` +
-		` Text text="Back to the board" size=13 color="#8a8a93" goto="present-exit" } } }` + "\n")
+		` Text text="Back to the board" size=13 color="#9c8d84" goto="present-exit" } } }` + "\n")
 	fmt.Fprintf(&b, "Inset bottom=16 { Flex axis=vertical { Spacer weight=1\nFlex axis=horizontal { Spacer weight=1\n"+
 		"Pill top=4 bottom=4 left=4 right=4 { Flex axis=horizontal align=center spacing=6 {\n"+
 		"Box radius=999 goto=%q { Inset all=6 { Image src=\"chevron-left.svg\" width=16 color=%q } }\n"+

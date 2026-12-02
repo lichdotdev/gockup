@@ -16,7 +16,7 @@ import (
 
 // flowColor is the arrows' between frames, but the selected frame's, which
 // are the accent.
-var flowColor = color.NRGBA{R: 0x5c, G: 0x5c, B: 0x66, A: 0xff}
+var flowColor = color.NRGBA{R: 0x6f, G: 0x62, B: 0x5b, A: 0xff}
 
 const (
 	flowWidth = 2   // dp

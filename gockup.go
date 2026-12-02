@@ -424,7 +424,7 @@ type layerRef struct {
 }
 
 // highlightColor outlines the layer picked in the sidebar on its frame.
-var highlightColor = color.NRGBA{R: 0x9b, G: 0x8c, B: 0xff, A: 0xff}
+var highlightColor = color.NRGBA{R: 0xff, G: 0x5f, B: 0x3d, A: 0xff}
 
 type gotoClick struct{ pressed bool }
 

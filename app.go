@@ -58,9 +58,9 @@ var appLibrary string
 //go:embed appicons/*.svg
 var appIconFS embed.FS
 
-var appCanvasBg = color.NRGBA{R: 0x0f, G: 0x0f, B: 0x12, A: 0xff}
+var appCanvasBg = color.NRGBA{R: 0x13, G: 0x10, B: 0x0e, A: 0xff}
 
-var textColor = color.NRGBA{R: 0xec, G: 0xec, B: 0xf0, A: 0xff}
+var textColor = color.NRGBA{R: 0xfb, G: 0xf3, B: 0xee, A: 0xff}
 
 // The sidebar's card is as wide as the user drags its edge, in dp, between
 // sideMin and sideMax; it floats sideMargin off the window's edge, and as much
@@ -89,18 +89,23 @@ const topSpan = 56
 
 // Colors written into the generated UI's source; app.gockup holds the rest.
 const (
-	okColor    = "#3ecf8e"
-	warnColor  = "#f5b14c"
-	errColor   = "#ff5c5c"
-	mutedColor = "#5c5c66"
+	okColor        = "#34e08f"
+	warnColor      = "#ffcf4a"
+	errColor       = "#ff4d7d"
+	mutedColor     = "#6f625b"
+	componentColor = "#ffab5e"
+	// what is selected: its fill, a fainter one under another, and its text
+	pickedFill  = "#3a2019"
+	pickedFaint = "#2a1a15"
+	pickedText  = "#ff9a80"
 )
 
 // tipState is whether the pointer is over a Tip's child.
 type tipState struct{ hover bool }
 
 var (
-	tipBg  = color.NRGBA{R: 0x26, G: 0x26, B: 0x2b, A: 0xff}
-	tipKey = color.NRGBA{R: 0x8a, G: 0x8a, B: 0x93, A: 0xff}
+	tipBg  = color.NRGBA{R: 0x30, G: 0x28, B: 0x24, A: 0xff}
+	tipKey = color.NRGBA{R: 0x9c, G: 0x8d, B: 0x84, A: 0xff}
 )
 
 func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
@@ -166,7 +171,7 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 }
 
 // tileColors tell projects apart on the home grid, in turn.
-var tileColors = []string{"#9b8cff", "#4cc9b0", "#f5b14c", "#ff7aa8", "#5ea8ff"}
+var tileColors = []string{"#ff5f3d", "#23d9b7", "#ffcf4a", "#c58bff", "#4db5ff"}
 
 // assetKind selects an asset in the sidebar; assets are not declarations.
 const assetKind = store.AssetKind
@@ -1307,7 +1312,7 @@ func (a *studio) homeScreen() string {
 	a.homeHead(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
-		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2a1414", errColor)
+		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2e131b", errColor)
 	}
 	if len(ps) == 0 && err == nil {
 		fmt.Fprintf(&b, "EmptyCard text=%q\n", "No projects yet: create one here, with the MCP server, or import a .gockup file.")
@@ -1512,14 +1517,14 @@ func (a *studio) projectScreen() string {
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", a.sidebarSpan())
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
 	if a.paged {
-		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#c9c9d1\"\n", mutedColor, groupTitle(a.page))
+		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#dccfc7\"\n", mutedColor, groupTitle(a.page))
 	}
 	if a.selName != "" {
 		last := a.selName
 		if len(a.picked) > 1 {
 			last = plural(len(a.picked), "screen")
 		}
-		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#ececf0\" bold=true\n", mutedColor, last)
+		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#fbf3ee\" bold=true\n", mutedColor, last)
 	}
 	b.WriteString("} } }\n")
 	a.notices(&b)
@@ -1538,7 +1543,7 @@ func (a *studio) projectScreen() string {
 		fmt.Fprintf(&b, "StatusPill text=\"Valid\" color=%q tint=%q\n", okColor, okColor+"1f")
 	}
 	if a.inspector {
-		b.WriteString("InspectorToggle color=\"#9b8cff\" bg=\"#9b8cff26\"\n")
+		fmt.Fprintf(&b, "InspectorToggle color=%q bg=%q\n", pickedText, pickedFill)
 	} else {
 		b.WriteString("InspectorToggle\n")
 	}
@@ -1548,7 +1553,7 @@ func (a *studio) projectScreen() string {
 	}
 	b.WriteString("} }\n}\n")
 	if a.selKind == dsl.ScreenDecl {
-		on, onBg, off, offBg := "#ececf0", "#9b8cff33", "#8a8a93", "#00000000"
+		on, onBg, off, offBg := pickedText, pickedFill, "#9c8d84", "#00000000"
 		pill := func(name string, open bool) string {
 			col, bg := off, offBg
 			if open {
@@ -1569,9 +1574,9 @@ func (a *studio) projectScreen() string {
 		if n := len(a.toast) - 1; n > 0 {
 			more = fmt.Sprintf(" and %d more", n)
 		}
-		icon := `Image src="edit.svg" width=14 color="#9b8cff"`
+		icon := `Image src="edit.svg" width=14 color="#ff5f3d"`
 		if time.Now().Before(a.board.workingUntil) {
-			icon = `Working color="#9b8cff"`
+			icon = `Working color="#ff5f3d"`
 		}
 		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q { %s }\nSpacer weight=1\n} }\n",
 			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, icon)
@@ -1584,21 +1589,21 @@ func (a *studio) projectScreen() string {
 func (a *studio) inspectorPanel(b *strings.Builder) {
 	b.WriteString("Panel title=\"INSPECTOR\" {\n")
 	if a.loadErr != nil {
-		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.loadErr.Error(), "#2a1414", errColor)
+		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.loadErr.Error(), "#2e131b", errColor)
 	}
 	for _, p := range a.probs {
 		col := errColor
 		if p.Warning {
 			col = warnColor
 		}
-		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", p.String(), "#1c1c20", col)
+		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", p.String(), "#231d1a", col)
 	}
 	if a.selKind == dsl.FragmentDecl {
 		a.usagesSection(b)
 	}
 	if i := findDecl(a.decls, a.selKind, a.selName); i >= 0 {
 		fmt.Fprintf(b, "Text text=\"SOURCE\" size=12 bold=true color=%q\n", mutedColor)
-		fmt.Fprintf(b, "Text text=%q size=12 mono=true color=\"#c9c9d1\"\n", a.decls[i].Text)
+		fmt.Fprintf(b, "Text text=%q size=12 mono=true color=\"#dccfc7\"\n", a.decls[i].Text)
 	} else if a.selKind == assetKind {
 		fmt.Fprintf(b, "Text text=%q size=13 color=%q\n", fmt.Sprintf("%s · %d bytes · Image src=%q", a.selName, len(a.assets[a.selName]), a.selName), mutedColor)
 	}
@@ -1606,10 +1611,10 @@ func (a *studio) inspectorPanel(b *strings.Builder) {
 }
 
 // kindIcon is the icon of a kind's rows and its color: screens blue,
-// components lavender, images green.
+// components apricot, images green.
 var kindIcon = map[dsl.DeclKind][2]string{
-	dsl.ScreenDecl:   {"screen.svg", "#5ea8ff"},
-	dsl.FragmentDecl: {"component.svg", "#9b8cff"},
+	dsl.ScreenDecl:   {"screen.svg", "#4db5ff"},
+	dsl.FragmentDecl: {"component.svg", componentColor},
 	assetKind:        {"image.svg", okColor},
 }
 
@@ -1625,7 +1630,7 @@ func (a *studio) pagesTab() bool { return a.tab == "" || a.tab == dsl.ScreenDecl
 func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
 	tab := func(text string, kind dsl.DeclKind, open bool) {
 		if open {
-			fmt.Fprintf(b, "SideTab text=%q color=\"#ececf0\" line=\"#9b8cff\" open=%q\n", text, "tab:"+string(kind))
+			fmt.Fprintf(b, "SideTab text=%q color=\"#fbf3ee\" line=\"#ff5f3d\" open=%q\n", text, "tab:"+string(kind))
 		} else {
 			fmt.Fprintf(b, "SideTab text=%q open=%q\n", text, "tab:"+string(kind))
 		}
@@ -1634,7 +1639,7 @@ func (a *studio) sidebarTree(b *strings.Builder, broken map[string]string) {
 	tab("Pages", dsl.ScreenDecl, a.pagesTab())
 	tab("Assets", assetKind, !a.pagesTab())
 	if a.pagesTab() {
-		on, off := "#ececf0", "#6e6e78"
+		on, off := "#fbf3ee", "#80726a"
 		if a.grid {
 			on, off = off, on
 		}
@@ -1729,13 +1734,13 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 // group, whose name enters it and whose chevron folds its rows.
 func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string, rows func(group string, indent int)) {
 	head := func(name, count, icon, chevron, chevronColor, fold, open string, on, menuOpen bool) {
-		bg, col := "#00000000", "#8a8a93"
+		bg, col := "#00000000", "#9c8d84"
 		switch {
 		case on:
-			bg, col = "#9b8cff26", "#ececf0"
+			bg, col = pickedFill, pickedText
 		case menuOpen:
 			// as a row its menu is open on
-			bg = "#26262b"
+			bg = "#302824"
 		}
 		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q\n",
 			name, count, bg, col, icon, chevron, chevronColor, fold, open)
@@ -1754,7 +1759,7 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 		key := string(dsl.ScreenDecl) + groupSep + g
 		menu := "pagemenu:" + g
 		fmt.Fprintf(b, "Drag group=%q {\nPopover open=%t dx=%d menu=%q {\n", g, a.menu == menu, a.menuBeside(), "ctx:"+menu)
-		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g, a.menu == menu)
+		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#80726a", "folder:"+key, "page:"+g, a.paged && a.page == g, a.menu == menu)
 		if a.menu == menu {
 			fmt.Fprintf(b, "ContextMenu {\nMenuItem text=\"Export page as PNGs\" icon=\"export.svg\" open=%q\n}\n", "export-page:"+g)
 		}
@@ -1779,7 +1784,7 @@ func (a *studio) cells(b *strings.Builder, names []string) {
 		b.WriteString("Inset top=4 bottom=8 left=4 right=4 { Flex axis=horizontal spacing=10 {\n")
 		for _, name := range names[i:min(i+2, len(names))] {
 			if a.selKind == dsl.ScreenDecl && name == a.selName {
-				fmt.Fprintf(b, "Cell name=%q open=%q border=\"#9b8cff\" color=\"#ececf0\"\n", name, "sel:screen:"+name)
+				fmt.Fprintf(b, "Cell name=%q open=%q border=\"#ff5f3d\" color=\"#fbf3ee\"\n", name, "sel:screen:"+name)
 			} else {
 				fmt.Fprintf(b, "Cell name=%q open=%q\n", name, "sel:screen:"+name)
 			}
@@ -1834,23 +1839,23 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
 	switch {
 	case selected:
-		bg := "#9b8cff26"
+		bg := pickedFill
 		if a.paged && kind == dsl.ScreenDecl {
-			bg = "#9b8cff14" // lighter than the open page's head right above it
+			bg = pickedFaint // lighter than the open page's head right above it
 		}
 		chev, chevColor, fold := "down.svg", "#00000000", ""
 		if kind == dsl.ScreenDecl {
 			key := screenFold(dsl.Decl{Kind: kind, Name: name}.Label())
 			chev, chevColor, fold = chevron(a.folded[key]), mutedColor, "fold:"+key
 		}
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
-			name, icon, iconColor, dot, bg, indent, "sel:"+ref, "menu:"+ref, "#8a8a93", chev, chevColor, max(0, indent-chevronGutter), fold)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=%q indent=%d open=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
+			name, icon, iconColor, dot, bg, pickedText, indent, "sel:"+ref, "menu:"+ref, "#9c8d84", chev, chevColor, max(0, indent-chevronGutter), fold)
 	case kind == dsl.ScreenDecl && slices.Contains(a.picked, name):
 		// picked with the selected one: filled, its menu and layers the selected one's
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#9b8cff26\" color=\"#ececf0\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=%q indent=%d open=%q\n", name, icon, iconColor, dot, pickedFill, pickedText, indent, "sel:"+ref)
 	case open:
 		// the row a right click opened the menu of, not selected
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#26262b\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#302824\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 	default:
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)
 	}

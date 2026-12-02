@@ -323,7 +323,7 @@ func TestAppPagesGrid(t *testing.T) {
 	a.act("open:P")
 	a.act("view:grid")
 	ui := a.projectScreen()
-	if strings.Count(ui, "Cell name=") != 3 || !strings.Contains(ui, `Cell name="A" open="sel:screen:A" border="#9b8cff"`) || strings.Contains(ui, "Row name=") {
+	if strings.Count(ui, "Cell name=") != 3 || !strings.Contains(ui, `Cell name="A" open="sel:screen:A" border="#ff5f3d"`) || strings.Contains(ui, "Row name=") {
 		t.Errorf("grid:\n%s", ui)
 	}
 	a.uiSess.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(1200, 800))}, a.view)
@@ -364,7 +364,7 @@ func TestAppGroupViews(t *testing.T) {
 	}
 	a.act("page:G1")
 	ui := a.projectScreen()
-	if got := onBoard(); !slices.Equal(got, []string{"A", "B"}) || !strings.Contains(ui, `Crumb text="G1"`) || !strings.Contains(ui, `GroupHead name="G1" count="2" bg="#9b8cff26"`) {
+	if got := onBoard(); !slices.Equal(got, []string{"A", "B"}) || !strings.Contains(ui, `Crumb text="G1"`) || !strings.Contains(ui, `GroupHead name="G1" count="2" bg="#3a2019"`) {
 		t.Errorf("inside G1: board %v\n%s", got, ui)
 	}
 	if !a.board.fit {
@@ -487,7 +487,7 @@ func TestAppContextMenu(t *testing.T) {
 		t.Errorf("right click on B: selected %s, menu %q", a.selName, a.menu)
 	}
 	ui = a.projectScreen()
-	if !strings.Contains(ui, `Row name="B" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#26262b"`) || !strings.Contains(ui, `MenuItem text="Move to G"`) {
+	if !strings.Contains(ui, `Row name="B" icon="screen.svg" iconColor="#4db5ff" dot="#00000000" bg="#302824"`) || !strings.Contains(ui, `MenuItem text="Move to G"`) {
 		t.Errorf("B's menu, B not selected:\n%s", ui)
 	}
 	// Esc closes it

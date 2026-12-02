@@ -39,9 +39,9 @@ func (a *studio) layerTree(b *strings.Builder, screen string, indent int) {
 		if findDecl(a.decls, dsl.FragmentDecl, n.Type) >= 0 {
 			icon, iconColor = kindIcon[dsl.FragmentDecl][0], kindIcon[dsl.FragmentDecl][1]
 		}
-		bg, color := "#00000000", "#a8a8b2"
+		bg, color := "#00000000", "#bbaca3"
 		if a.layer == (layerRef{label, n.Off}) {
-			bg, color = "#9b8cff1f", "#ececf0"
+			bg, color = pickedFaint, pickedText
 		}
 		fmt.Fprintf(b, "LayerRow name=%q detail=%q icon=%q iconColor=%q indent=%d chevron=%q chevronColor=%q bg=%q color=%q fold=%q open=%q\n",
 			n.Type, layerDetail(n), icon, iconColor, indent+16*depth, chev, chevColor, bg, color, fold, fmt.Sprintf("layer:%d", n.Off))
