@@ -57,7 +57,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
   pointer (the flashlight), over the bare board only: never over a frame or anything floating (the
   sidebar, the pills, a menu, the toast, the inspector). Fit, focus and the zoom buttons leave out what the sidebar and the top bar
   cover.
-- **Sidebar**: a floating card, 270dp wide, on the left. Back link, project name, then the tabs.
+- **Sidebar**: a floating card on the left, 270dp wide until its right edge is dragged (220 to 480dp; the
+  board, the crumbs, the toast and the context menus follow it). Back link, project name, then the tabs.
 - **Top bar**: two floating pills, the crumbs (Projects / project / item) on the left beside the sidebar,
   the status and the inspector button on the right.
 - **Inspector**: a floating panel under the status pill, closed until asked for (the button or the

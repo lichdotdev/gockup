@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
+
 	"github.com/lichdotdev/gockup/dsl"
 )
 
@@ -59,5 +62,37 @@ func TestTheHighlightedLayerIsOutlinedOnItsFrame(t *testing.T) {
 	}
 	if got := color.NRGBAModel.Convert(img.At(50, 50)).(color.NRGBA); got == highlightColor {
 		t.Error("the highlight fills the Card")
+	}
+}
+
+func TestDraggingTheSidebarsEdgeResizesIt(t *testing.T) {
+	s := newNoteStudio(t)
+	drag := func(dx float32) {
+		at := f32.Pt(float32(sideMargin+s.a.sideWidth-3), 400)
+		s.send(
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at},
+			pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at.Add(f32.Pt(dx, 0))},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at.Add(f32.Pt(dx, 0))},
+		)
+		s.frame()
+	}
+	drag(50)
+	if s.a.sideWidth != sideDefault+50 || s.a.board.covered.X != sideDefault+50+2*sideMargin {
+		t.Errorf("width %d, board covered %d after dragging 50 right", s.a.sideWidth, s.a.board.covered.X)
+	}
+	// the context menu still opens 8dp past the card's right edge: the row
+	// starts 24dp in, 10 around the card and 14 inside it
+	s.a.act("menu:screen:A")
+	if want := fmt.Sprintf("dx=%d", sideDefault+50+8-14); !strings.Contains(s.a.projectScreen(), want) {
+		t.Errorf("the row's menu does not open beside the wider sidebar: no %s", want)
+	}
+	s.a.act("menu-close")
+	drag(-1000)
+	if s.a.sideWidth != sideMin {
+		t.Errorf("width %d after dragging far left, want %d", s.a.sideWidth, sideMin)
+	}
+	drag(1000)
+	if s.a.sideWidth != sideMax {
+		t.Errorf("width %d after dragging far right, want %d", s.a.sideWidth, sideMax)
 	}
 }

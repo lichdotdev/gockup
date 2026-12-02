@@ -60,14 +60,23 @@ var appCanvasBg = color.NRGBA{R: 0x0f, G: 0x0f, B: 0x12, A: 0xff}
 
 var textColor = color.NRGBA{R: 0xec, G: 0xec, B: 0xf0, A: 0xff}
 
-// sidebarSpan is the board's width, in dp, under app.gockup's floating Sidebar:
-// 270 wide and 10 off the window's edge, 10 more before anything beside it.
-const sidebarSpan = 290
+// The sidebar's card is as wide as the user drags its edge, in dp, between
+// sideMin and sideMax; it floats sideMargin off the window's edge, and as much
+// again before anything beside it (app.gockup's Sidebar).
+const (
+	sideDefault = 270
+	sideMin     = 220
+	sideMax     = 480
+	sideMargin  = 10
+)
+
+// sidebarSpan is the board's width, in dp, under the floating sidebar.
+func (a *studio) sidebarSpan() int { return a.sideWidth + 2*sideMargin }
 
 // menuBeside is how far a row's context menu opens from the row's left edge,
-// in dp: the row starts 24 in (app.gockup's Sidebar: 10 around its card, 14
-// inside it) and the menu 8 past the card's right edge, at 280.
-const menuBeside = 280 + 8 - 24
+// in dp: the row starts 24 in (10 around the card, 14 inside it) and the menu
+// 8 past the card's right edge.
+func (a *studio) menuBeside() int { return sideMargin + a.sideWidth + 8 - 24 }
 
 // topSpan is the board's height, in dp, under the top bar's pills.
 const topSpan = 56
@@ -209,7 +218,12 @@ type studio struct {
 	// menu is the row whose more menu is open.
 	menu string
 	// layer is the layer of the selected screen picked in its tree.
-	layer     layerRef
+	layer layerRef
+	// sideWidth is the sidebar card's width, in dp; sideGrab where a drag of
+	// its edge took it, in pixels from the edge's handle.
+	sideWidth int
+	sideGrab  float32
+	sideDrag  bool
 	board     board
 	th        *material.Theme
 	status    string
@@ -248,7 +262,7 @@ func (r *Registry) App(db *store.DB) error {
 }
 
 func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
-	a := &studio{reg: r, db: db, invalidate: invalidate, sess: NewSession(r)}
+	a := &studio{reg: r, db: db, invalidate: invalidate, sess: NewSession(r), sideWidth: sideDefault}
 	th := material.NewTheme()
 	// system fonts for the UI, plus Go Mono for the inspector's source
 	mono, _ := opentype.ParseCollection(gomono.TTF)
@@ -294,6 +308,41 @@ func (a *studio) registry(th *material.Theme) *Registry {
 				l.Font.Typeface = "Go Mono"
 			}
 			return l.Layout(c.Gtx)
+		},
+	})
+	ui.Register("SideResize", Component{
+		Doc: "the sidebar's right edge, which a drag moves",
+		Layout: func(c *Ctx) layout.Dimensions {
+			gtx := c.Gtx
+			for {
+				ev, ok := gtx.Event(pointer.Filter{Target: &a.sideWidth, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
+				if !ok {
+					break
+				}
+				e, ok := ev.(pointer.Event)
+				if !ok {
+					continue
+				}
+				switch e.Kind {
+				case pointer.Press:
+					a.sideGrab, a.sideDrag = e.Position.X, true
+				case pointer.Drag:
+					// the handle follows the edge, so the pointer's distance from
+					// where it took the handle is how far the edge moves
+					if w := min(max(a.sideWidth+int(math.Round(float64((e.Position.X-a.sideGrab)/pxPerDp(gtx)))), sideMin), sideMax); a.sideDrag && w != a.sideWidth {
+						a.sideWidth = w
+						a.regen()
+						a.invalidate()
+					}
+				case pointer.Release, pointer.Cancel:
+					a.sideDrag = false
+				}
+			}
+			size := image.Pt(gtx.Dp(6), gtx.Constraints.Max.Y)
+			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+			pointer.CursorColResize.Add(gtx.Ops)
+			event.Op(gtx.Ops, &a.sideWidth)
+			return layout.Dimensions{Size: size}
 		},
 	})
 	ui.Register("Tip", Component{
@@ -1152,7 +1201,7 @@ func (a *studio) projectScreen() string {
 	// the inspector and the board's tools float over it
 	var b strings.Builder
 	b.WriteString(`screen "project" { Overlay align=sw {` + "\nOverlay align=se {\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
-	b.WriteString("Sidebar {\nBackLink\n")
+	fmt.Fprintf(&b, "Sidebar width=%d {\nBackLink\n", a.sideWidth)
 	if ref := "project:" + a.project; a.renaming == ref {
 		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
 	} else {
@@ -1160,7 +1209,7 @@ func (a *studio) projectScreen() string {
 	}
 	a.sidebarTree(&b, broken)
 	b.WriteString("}\n")
-	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", sidebarSpan)
+	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", a.sidebarSpan())
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
 	if a.paged {
 		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#c9c9d1\"\n", mutedColor, groupTitle(a.page))
@@ -1213,7 +1262,7 @@ func (a *studio) projectScreen() string {
 			more = fmt.Sprintf(" and %d more", n)
 		}
 		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q\nSpacer weight=1\n} }\n",
-			sidebarSpan, "The model "+first.verb, first.decl.Name, more)
+			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more)
 	}
 	b.WriteString("} }\n")
 	return b.String()
@@ -1454,7 +1503,7 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		return
 	}
 	open := a.menu == ref
-	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, menuBeside, "ctx:"+ref)
+	fmt.Fprintf(b, "Popover open=%t dx=%d menu=%q {\n", open, a.menuBeside(), "ctx:"+ref)
 	defer b.WriteString("}\n")
 	index := func(n string) int { return slices.IndexFunc(items, func(d dsl.Decl) bool { return d.Name == n }) }
 	switch {
@@ -1552,7 +1601,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		}
 	}
 	if a.selKind == dsl.ScreenDecl && a.file != nil {
-		a.board.covered = image.Pt(gtx.Dp(sidebarSpan), gtx.Dp(topSpan))
+		a.board.covered = image.Pt(gtx.Dp(unit.Dp(a.sidebarSpan())), gtx.Dp(topSpan))
 		a.board.outlined = a.outlined
 		a.sess.highlight = a.layer
 		screens := a.boardScreens()
@@ -1583,7 +1632,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	}
 	paint.FillShape(gtx.Ops, appCanvasBg, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	if sc := a.canvas; sc != nil {
-		layout.Inset{Left: sidebarSpan, Top: topSpan}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		layout.Inset{Left: unit.Dp(a.sidebarSpan()), Top: topSpan}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return a.layoutComponent(gtx, sc)
 		})
 	}
