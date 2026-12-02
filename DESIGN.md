@@ -83,12 +83,13 @@ nothing; what was done, or why not, shows in the status.
 
 - **A screen as a PNG**: Export PNG in its menu, or Ctrl+Shift+E with it selected; the save dialog, named
   for the screen. 2x, as `render_screen` draws it.
-- **A page as PNGs**: Export page as PNGs in the menu of its head (a right click on it); a folder picked,
+- **A page as PNGs**: Export page as PNGs in the menu of its head (a right click on it, which fills the head
+  as a row's menu fills its row); a folder picked,
   and in it a folder named for the page, a PNG a screen.
 - **A project as a `.gockup` file**: Export on its card, on the projects page; a folder picked, and in it
   the file and its assets beside it, as `gockup export` writes them.
 - **Import**, beside New project: a `.gockup` file picked, with the assets beside it, becomes the project
-  named for the file; one changed since its last import or export is left as it is and the status says so.
+  named for the file, which opens; one changed since its last import or export is left as it is and the status says so.
 
 ## Settings
 

@@ -147,13 +147,20 @@ func (a *studio) importPicked() {
 			// the assets are read from beside the file, so it needs a path
 			return "", errors.New("import needs a file on this computer")
 		}
-		project := strings.TrimSuffix(filepath.Base(f.Name()), fileExt)
 		a.mu.Lock()
-		decls, assets, err := a.reg.importProject(f.Name(), project, a.db.ReplaceUnchanged)
-		a.mu.Unlock()
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("Imported %s: %s, %s", project, plural(decls, "declaration"), plural(assets, "asset")), nil
+		defer a.mu.Unlock()
+		return a.importFile(f.Name())
 	})
+}
+
+// importFile imports the .gockup file at path into the project named for
+// it and opens that project; a.mu must be held.
+func (a *studio) importFile(path string) (string, error) {
+	project := strings.TrimSuffix(filepath.Base(path), fileExt)
+	decls, assets, err := a.reg.importProject(path, project, a.db.ReplaceUnchanged)
+	if err != nil {
+		return "", err
+	}
+	a.act("open:" + project)
+	return fmt.Sprintf("Imported %s: %s, %s", project, plural(decls, "declaration"), plural(assets, "asset")), nil
 }

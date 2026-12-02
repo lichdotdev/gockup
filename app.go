@@ -1589,15 +1589,19 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 // pageHeads writes the Pages tab's groups as pages: All screens, then each
 // group, whose name enters it and whose chevron folds its rows.
 func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string, rows func(group string, indent int)) {
-	head := func(name, count, icon, chevron, chevronColor, fold, open string, on bool) {
+	head := func(name, count, icon, chevron, chevronColor, fold, open string, on, menuOpen bool) {
 		bg, col := "#00000000", "#8a8a93"
-		if on {
+		switch {
+		case on:
 			bg, col = "#9b8cff26", "#ececf0"
+		case menuOpen:
+			// as a row its menu is open on
+			bg = "#26262b"
 		}
 		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q\n",
 			name, count, bg, col, icon, chevron, chevronColor, fold, open)
 	}
-	head("All screens", strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", !a.paged)
+	head("All screens", strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", !a.paged, false)
 	for _, g := range append(slices.Clone(groups), "") {
 		n := 0
 		for _, it := range items {
@@ -1611,7 +1615,7 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 		key := string(dsl.ScreenDecl) + groupSep + g
 		menu := "pagemenu:" + g
 		fmt.Fprintf(b, "Drag group=%q {\nPopover open=%t dx=%d menu=%q {\n", g, a.menu == menu, a.menuBeside(), "ctx:"+menu)
-		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g)
+		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#6e6e78", "folder:"+key, "page:"+g, a.paged && a.page == g, a.menu == menu)
 		if a.menu == menu {
 			fmt.Fprintf(b, "ContextMenu {\nMenuItem text=\"Export page as PNGs\" icon=\"export.svg\" open=%q\n}\n", "export-page:"+g)
 		}

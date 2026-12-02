@@ -78,3 +78,35 @@ func TestAPagesMenuExportsIt(t *testing.T) {
 		t.Errorf("no Export PNG in the screen's menu")
 	}
 }
+
+func TestAnImportOpensItsProject(t *testing.T) {
+	s := newNoteStudio(t)
+	file := filepath.Join(t.TempDir(), "Signup.gockup")
+	if err := os.WriteFile(file, []byte(`screen "Form" { Spacer }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.a.act("home")
+	msg, err := s.a.importFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.a.project != "Signup" || msg != "Imported Signup: 1 declaration, 0 assets" {
+		t.Errorf("after the import: project %q, %q", s.a.project, msg)
+	}
+}
+
+func TestAPageHeadIsFilledUnderItsMenu(t *testing.T) {
+	s := newNoteStudio(t)
+	if err := s.a.db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Group: "Sign in", Text: `screen "A" { Spacer }`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.a.act("open:P")
+	head := `GroupHead name="Sign in" count="1" bg="#26262b"`
+	if strings.Contains(s.a.projectScreen(), head) {
+		t.Fatal("the head is filled with no menu open")
+	}
+	s.a.act("ctx:pagemenu:Sign in")
+	if !strings.Contains(s.a.projectScreen(), head) {
+		t.Errorf("the head is not filled under its menu")
+	}
+}
