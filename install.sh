@@ -90,7 +90,8 @@ if [ -n "$first" ] && ! cmp -s "$first" "$bin/gockup"; then
 fi
 
 if command -v claude >/dev/null; then
-	if claude mcp get gockup >/dev/null 2>&1; then
+	# from /: a server the current directory's project alone has does not count
+	if (cd / && claude mcp get gockup) >/dev/null 2>&1; then
 		echo "Claude Code already has a gockup MCP server"
 	else
 		claude mcp add --scope user gockup -- "$bin/gockup" mcp
