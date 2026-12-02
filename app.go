@@ -68,6 +68,10 @@ const (
 	sideMin     = 220
 	sideMax     = 480
 	sideMargin  = 10
+	// chevronGutter is the width a row's chevron takes left of its indent, dp:
+	// a 9dp chevron and 3dp to the icon, which fits the indent of a row in no
+	// group.
+	chevronGutter = 12
 )
 
 // sidebarSpan is the board's width, in dp, under the floating sidebar.
@@ -1612,8 +1616,13 @@ func (a *studio) treeRow(b *strings.Builder, kind dsl.DeclKind, items []dsl.Decl
 		if a.paged && kind == dsl.ScreenDecl {
 			bg = "#9b8cff14" // lighter than the open page's head right above it
 		}
-		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q\n",
-			name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93")
+		chev, chevColor, fold := "down.svg", "#00000000", ""
+		if kind == dsl.ScreenDecl {
+			key := screenFold(dsl.Decl{Kind: kind, Name: name}.Label())
+			chev, chevColor, fold = chevron(a.folded[key]), mutedColor, "fold:"+key
+		}
+		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=%q color=\"#ececf0\" indent=%d open=%q up=%q upColor=%q down=%q downColor=%q more=%q moreColor=%q chevron=%q chevronColor=%q chevronAt=%d fold=%q\n",
+			name, icon, iconColor, dot, bg, indent, "sel:"+ref, up, arrowColor(up), down, arrowColor(down), "menu:"+ref, "#8a8a93", chev, chevColor, max(0, indent-chevronGutter), fold)
 	case open:
 		// the row a right click opened the menu of, not selected
 		fmt.Fprintf(b, "Row name=%q icon=%q iconColor=%q dot=%q bg=\"#26262b\" indent=%d open=%q\n", name, icon, iconColor, dot, indent, "sel:"+ref)

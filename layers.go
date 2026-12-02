@@ -23,13 +23,17 @@ func (a *studio) layerTree(b *strings.Builder, screen string, indent int) {
 		return
 	}
 	label := a.decls[i].Label()
+	if a.folded[screenFold(label)] {
+		return
+	}
 	var walk func(n *dsl.Node, depth int)
 	walk = func(n *dsl.Node, depth int) {
 		key := "layer" + groupSep + label + groupSep + fmt.Sprint(n.Off)
 		folded := a.folded[key]
-		chev, chevColor := chevron(folded), mutedColor
-		if len(n.Children) == 0 {
-			chevColor = "#00000000"
+		chev, chevColor, fold := chevron(folded), mutedColor, "fold:"+key
+		if len(n.Children) == 0 || depth == 0 {
+			// the root folds with the screen's row
+			chevColor, fold = "#00000000", ""
 		}
 		icon, iconColor := "hash.svg", mutedColor
 		if findDecl(a.decls, dsl.FragmentDecl, n.Type) >= 0 {
@@ -40,7 +44,7 @@ func (a *studio) layerTree(b *strings.Builder, screen string, indent int) {
 			bg, color = "#9b8cff1f", "#ececf0"
 		}
 		fmt.Fprintf(b, "LayerRow name=%q detail=%q icon=%q iconColor=%q indent=%d chevron=%q chevronColor=%q bg=%q color=%q fold=%q open=%q\n",
-			n.Type, layerDetail(n), icon, iconColor, indent+16*depth, chev, chevColor, bg, color, "fold:"+key, fmt.Sprintf("layer:%d", n.Off))
+			n.Type, layerDetail(n), icon, iconColor, indent+16*depth, chev, chevColor, bg, color, fold, fmt.Sprintf("layer:%d", n.Off))
 		if folded {
 			return
 		}
@@ -50,6 +54,10 @@ func (a *studio) layerTree(b *strings.Builder, screen string, indent int) {
 	}
 	walk(sc.Root, 0)
 }
+
+// screenFold is the folded key of a screen's whole layer tree, which its row
+// folds.
+func screenFold(label string) string { return "layer" + groupSep + label }
 
 // layerDetail is what tells a layer from its siblings: its text, or another
 // prop that names it.

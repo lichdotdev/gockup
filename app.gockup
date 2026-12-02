@@ -174,22 +174,26 @@ fragment Section title="" chevron="down.svg" open="" indent=4 {
 }
 
 // a row of the sidebar: the selected one is a lavender pill that shows its tools: up, down, more
-fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#00000000" color="#a8a8b2" indent=10 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" {
-  Box color=$bg radius=8 {
-    Inset top=6 bottom=6 left=$indent right=8 {
-      Flex axis=horizontal align=center spacing=8 {
-        Image src=$icon width=13 color=$iconColor
-        Text text=$name size=13 color=$color lines=1 weight=1 goto=$open
-        Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
-        Image src="up.svg" width=14 color=$upColor goto=$up
-        Image src="down.svg" width=14 color=$downColor goto=$down
-        Image src="more.svg" width=14 color=$moreColor goto=$more
+fragment Row name="" icon="screen.svg" iconColor="#5ea8ff" dot="#00000000" bg="#00000000" color="#a8a8b2" indent=10 open="" up="" upColor="#00000000" down="" downColor="#00000000" more="" moreColor="#00000000" chevron="down.svg" chevronColor="#00000000" chevronAt=0 fold="" {
+  Overlay align=w {
+    Box color=$bg radius=8 {
+      Inset top=6 bottom=6 left=$indent right=8 {
+        Flex axis=horizontal align=center spacing=8 {
+          Image src=$icon width=13 color=$iconColor
+          Text text=$name size=13 color=$color lines=1 weight=1 goto=$open
+          Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+          Image src="up.svg" width=14 color=$upColor goto=$up
+          Image src="down.svg" width=14 color=$downColor goto=$down
+          Image src="more.svg" width=14 color=$moreColor goto=$more
+        }
       }
     }
+    Flex axis=vertical justify=center { Inset left=$chevronAt { Box goto=$fold { Inset top=4 bottom=4 right=3 { Image src=$chevron width=9 color=$chevronColor } } } }
   }
 }
 
-// a layer of the selected screen, as written in it: the chevron folds its children, a click
+// a layer of the selected screen, as written in it: the chevron folds its children (the
+// root's, the screen's row), a click
 // on it outlines it on its frame; a fragment in the components' lavender
 fragment LayerRow name="" detail="" icon="hash.svg" iconColor="#6e6e78" indent=46 chevron="down.svg" chevronColor="#6e6e78" bg="#00000000" color="#a8a8b2" fold="" open="" {
   Box color=$bg radius=6 {

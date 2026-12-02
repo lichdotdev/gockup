@@ -112,7 +112,8 @@ Sans-serif everywhere; Go Mono only for source in the inspector. Section titles 
 - The selected screen opens in its layers under its row, as Figma's tree: the nodes as written in the
   screen, a fragment call one layer in the components' lavender with what was written inside it as its
   children, the others with `#`; beside each, its text (or another prop that names it) in a fainter gray.
-  The chevron folds a layer's children; a click on a layer gives it a faint lavender fill and outlines it
+  The chevron folds a layer's children, the one left of the screen's row the whole tree (the root has
+  none of its own); a click on a layer gives it a faint lavender fill and outlines it
   in lavender, 2dp, where it is drawn on its frame; a second click lets it go.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 

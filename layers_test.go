@@ -3,6 +3,7 @@ package gockup
 import (
 	"fmt"
 	"image/color"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -162,5 +163,27 @@ func TestFoldersStartClosedButTheSelectedOnes(t *testing.T) {
 	a.act("tab:fragment")
 	if strings.Contains(a.projectScreen(), `Row name="Gap"`) {
 		t.Error("a component folder starts open")
+	}
+}
+
+func TestTheScreensRowFoldsItsWholeTree(t *testing.T) {
+	db := testDB(t)
+	if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" { Overlay { Flex { Spacer } } }`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	a := newStudio(NewRegistry(), db, func() {})
+	a.act("open:P")
+	a.act("sel:screen:A")
+	fold := "fold:layer" + groupSep + `screen "A"`
+	src := a.projectScreen()
+	if !strings.Contains(src, `Row name="A"`) || !strings.Contains(src, "fold="+strconv.Quote(fold)) {
+		t.Fatalf("the screen's row has no fold:\n%s", src)
+	}
+	if root := src[strings.Index(src, `LayerRow name="Overlay"`):]; !strings.Contains(root[:strings.Index(root, "\n")], `fold=""`) {
+		t.Error("the root layer has a chevron of its own")
+	}
+	a.act(fold)
+	if src := a.projectScreen(); strings.Contains(src, "LayerRow") {
+		t.Errorf("the screen folded still shows layers:\n%s", src)
 	}
 }
