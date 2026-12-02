@@ -19,4 +19,4 @@ The first release.
 - **Presenting.** One screen at a time, live, walking its links.
 - **Import and export.** A project as one `.gockup` file, a screen or a page as PNGs.
 - **Files without a project.** `gockup preview`, `render`, `overview` and `check` work on a `.gockup` file.
-- **Binaries for Linux, macOS and Windows**, on amd64 and arm64, and an install script for Linux and macOS.
+- **Linux, macOS and Windows**, on amd64 and arm64, with a launcher on each: an entry in the applications menu, `gockup.app`, or an installer with a Start Menu entry. One command installs it on Linux and macOS.

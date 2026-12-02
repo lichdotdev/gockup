@@ -212,6 +212,18 @@ func version() string {
 	return "(devel)"
 }
 
+// goCommand finds go. A process started from the desktop's launcher has the
+// session's PATH, often without go: the one the user's shell sets up is taken then.
+func goCommand() (string, error) {
+	if p, err := exec.LookPath("go"); err == nil {
+		return p, nil
+	}
+	if path := shellPath(); path != "" {
+		os.Setenv("PATH", path)
+	}
+	return exec.LookPath("go")
+}
+
 // buildMu keeps a build from the tool and one from the watch apart.
 var buildMu sync.Mutex
 
@@ -301,7 +313,7 @@ func (b *dsBuild) build() (string, error) {
 		return b.bin(), nil
 	}
 	fp := b.fingerprint()
-	goBin, err := exec.LookPath("go")
+	goBin, err := goCommand()
 	if err != nil {
 		return "", errors.New("design systems are compiled into gockup, and the go command is not on PATH")
 	}
@@ -323,6 +335,7 @@ func (b *dsBuild) build() (string, error) {
 		cmd := exec.Command(goBin, args...)
 		cmd.Dir = b.dir
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
+		quiet(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("go %s failed:\n%s", args[0], strings.TrimSpace(string(out)))
 		}
@@ -422,6 +435,7 @@ package main
 import (
 	"github.com/lichdotdev/gockup"
 	"github.com/lichdotdev/gockup/material"
+	_ "github.com/lichdotdev/gockup/winicon"
 %s)
 
 func main() { gockup.Main(material.System()%s) }

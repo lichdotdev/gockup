@@ -36,7 +36,7 @@ jobs:
           unformatted="$(gofmt -l .)"
           [ -z "$unformatted" ] || { echo "::error::gofmt: $unformatted"; exit 1; }
 
-      - run: shellcheck install.sh scripts/*.sh
+      - run: shellcheck install.sh scripts/*.sh packaging/*.sh
 
       - run: go vet ./...
 

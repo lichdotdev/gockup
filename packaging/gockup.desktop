@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=gockup
+Comment=Mockups drawn with your real components
+Exec=gockup
+Icon=gockup
+StartupWMClass=gockup
+Categories=Development;Graphics;
+Terminal=false

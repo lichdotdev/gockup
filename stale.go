@@ -107,7 +107,7 @@ func (w *sourceWatch) build() (string, error) {
 }
 
 func (w *sourceWatch) goBuild() (string, error) {
-	goBin, err := exec.LookPath("go")
+	goBin, err := goCommand()
 	if err != nil {
 		return "", errors.New("Go source changed but the go command is not on PATH: restart gockup by hand.")
 	}

@@ -34,6 +34,17 @@ tasks:
     # still tells the build of the installed design systems which gockup to compile
     cmds:
       - go build -trimpath -ldflags "-X github.com/lichdotdev/gockup.sourceDir={{.ROOT_DIR}}" -o {{.HOME}}/.local/bin/gockup {{.CMD}}
+      - cmd: GOCKUP_BIN={{.HOME}}/.local/bin packaging/desktop.sh packaging
+        platforms: [linux]
+
+  icons:
+    desc: Make the Windows and macOS icons from packaging/gockup.svg
+    cmds:
+      - magick -background none -density 300 packaging/gockup.svg -resize 256x256 -define icon:auto-resize=256,64,48,32,16 packaging/gockup.ico
+      # Apple's grid: the tile takes 824 of 1024
+      - magick -background none -density 300 packaging/gockup.svg -resize 824x824 -gravity center -extent 1024x1024 packaging/gockup-mac.png
+      - for: [amd64, arm64]
+        cmd: go run github.com/akavel/rsrc@v0.10.2 -arch {{.ITEM}} -ico packaging/gockup.ico -o winicon/icon_windows_{{.ITEM}}.syso
 
   release:
     desc: "Cut a release, changelog and tag, to push after: task release -- 0.2.0"

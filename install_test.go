@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,5 +253,28 @@ func Register(r *gockup.Registry) {
 	}
 	if b.gockup.version = "v0.0.1"; b.sameGockup(gockup) {
 		t.Error("a build of another release is opened")
+	}
+}
+
+// TestGoIsFoundWithoutTheShellsPath: started from the desktop's launcher, gockup
+// has no go on its PATH and takes the one the user's shell sets up.
+func TestGoIsFoundWithoutTheShellsPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the PATH does not depend on the shell")
+	}
+	bin := t.TempDir()
+	shell := filepath.Join(bin, "shell")
+	for p, text := range map[string]string{
+		filepath.Join(bin, "go"): "#!/bin/sh\n",
+		shell:                    "#!/bin/sh\necho a greeting\nPATH=" + bin + "\neval \"$2\"\n",
+	} {
+		if err := os.WriteFile(p, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("SHELL", shell)
+	if got, err := goCommand(); err != nil || got != filepath.Join(bin, "go") {
+		t.Errorf("goCommand = %q, %v; want the shell's", got, err)
 	}
 }

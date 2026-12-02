@@ -56,13 +56,16 @@ func Main(systems ...System) {
 			src = w
 		}
 	}
-	sys := newSystems(systems, src)
-	sys.useInstalled(src)
 	prog := filepath.Base(os.Args[0])
 	cmd, args := "app", os.Args[1:]
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
+	if cmd == "app" {
+		leaveConsole()
+	}
+	sys := newSystems(systems, src)
+	sys.useInstalled(src)
 	args, ds := cutFlag(args, "-ds")
 	r, err := sys.get(ds)
 	if err != nil {

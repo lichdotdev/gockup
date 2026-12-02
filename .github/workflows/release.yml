@@ -1,16 +1,19 @@
 name: release
 
 # scripts/release.sh cuts the tag. A pre-release (v0.2.0-rc.1) is published as
-# one, which install.sh does not pick.
+# one, which install.sh does not pick. Run by hand, it builds and tries every
+# package and publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   notes:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,13 +28,14 @@ jobs:
 
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           # the oldest runner: its glibc is the floor the binary asks of a machine
           - { runner: ubuntu-22.04, goos: linux, goarch: amd64 }
           - { runner: ubuntu-22.04-arm, goos: linux, goarch: arm64 }
           - { runner: macos-latest, goos: darwin, goarch: arm64 }
-          - { runner: macos-latest, goos: darwin, goarch: amd64 }
+          - { runner: macos-15-intel, goos: darwin, goarch: amd64 }
           - { runner: windows-latest, goos: windows, goarch: amd64 }
           - { runner: windows-latest, goos: windows, goarch: arm64 }
     runs-on: ${{ matrix.runner }}
@@ -43,6 +47,9 @@ jobs:
       GOARCH: ${{ matrix.goarch }}
       # Gio needs cgo everywhere but on Windows
       CGO_ENABLED: ${{ matrix.goos == 'windows' && '0' || '1' }}
+      # what Info.plist promises
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      NAME: gockup_${{ matrix.goos }}_${{ matrix.goarch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,39 +65,90 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc pkg-config libwayland-dev libx11-dev libx11-xcb-dev libxkbcommon-x11-dev \
-            libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
+            libgles2-mesa-dev libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev \
+            libgl1-mesa-dri xvfb xauth
 
       # Out of the checkout: a file in it would stamp the build +dirty. The
       # version Go stamps is the gockup a build of design systems fetches.
       - name: Build
         run: |
-          out="$RUNNER_TEMP/out"
-          bin="gockup${{ matrix.goos == 'windows' && '.exe' || '' }}"
-          mkdir -p "$out"
-          go build -trimpath -ldflags "-s -w" -o "$out/$bin" ./cmd/gockup
-          stamped="$(go version -m "$out/$bin" | awk '$1 == "mod" { print $3 }')"
-          [ "$stamped" = "$GITHUB_REF_NAME" ] || { echo "::error::stamped $stamped, not $GITHUB_REF_NAME"; exit 1; }
-
-      - name: Package
-        run: |
-          cp LICENSE README.md "$RUNNER_TEMP/out/"
-          cd "$RUNNER_TEMP/out"
-          name="gockup_${GOOS}_${GOARCH}"
-          if [ "$GOOS" = windows ]; then
-            7z a "../$name.zip" ./*
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/dist"
+          bin="$RUNNER_TEMP/out/gockup${{ matrix.goos == 'windows' && '.exe' || '' }}"
+          go build -trimpath -ldflags "-s -w" -o "$bin" ./cmd/gockup
+          stamped="$(go version -m "$bin" | awk '$1 == "mod" { print $3 }')"
+          echo "stamped $stamped"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$stamped" = "$GITHUB_REF_NAME" ] || { echo "::error::stamped $stamped, not $GITHUB_REF_NAME"; exit 1; }
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           else
-            tar czf "../$name.tar.gz" ./*
+            echo "VERSION=0.0.0" >> "$GITHUB_ENV"
           fi
+
+      - name: Package for Linux
+        if: matrix.goos == 'linux'
+        run: |
+          cp LICENSE README.md packaging/gockup.desktop packaging/gockup.svg packaging/desktop.sh "$RUNNER_TEMP/out/"
+          tar czf "$RUNNER_TEMP/dist/$NAME.tar.gz" -C "$RUNNER_TEMP/out" .
+
+      - name: Package for macOS
+        if: matrix.goos == 'darwin'
+        run: |
+          packaging/bundle.sh "$RUNNER_TEMP/out/gockup" "${VERSION%%-*}" "$RUNNER_TEMP/out"
+          rm "$RUNNER_TEMP/out/gockup"
+          cp LICENSE README.md "$RUNNER_TEMP/out/"
+          COPYFILE_DISABLE=1 tar czf "$RUNNER_TEMP/dist/$NAME.tar.gz" -C "$RUNNER_TEMP/out" .
+
+      - name: Package for Windows
+        if: matrix.goos == 'windows'
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          choco install innosetup -y --no-progress
+          out="$(cygpath -w "$RUNNER_TEMP/out")" dist="$(cygpath -w "$RUNNER_TEMP/dist")"
+          "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DVersion=$VERSION" "/DArch=$GOARCH" "/DBin=$out\\gockup.exe" "/DOut=$dist" packaging/gockup.iss
+          cp LICENSE README.md "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out" && 7z a "$dist\\$NAME.zip" "./*"
+
+      # Installed as a user would and opened, before anything is published. The
+      # runners of Windows are amd64: its arm64 is only built.
+      - name: Open it on Linux
+        if: matrix.goos == 'linux'
+        run: |
+          mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && tar xzf "$RUNNER_TEMP/dist/$NAME.tar.gz"
+          GOCKUP_BIN="$PWD" ./desktop.sh .
+          test -f ~/.local/share/applications/gockup.desktop
+          ./gockup version
+          cd "$GITHUB_WORKSPACE" && xvfb-run -a scripts/smoke.sh "$RUNNER_TEMP/try/gockup"
+
+      - name: Open it on macOS
+        if: matrix.goos == 'darwin'
+        run: |
+          mkdir -p ~/Applications "$RUNNER_TEMP/try" && tar xzf "$RUNNER_TEMP/dist/$NAME.tar.gz" -C "$RUNNER_TEMP/try"
+          cp -R "$RUNNER_TEMP/try/gockup.app" ~/Applications/
+          codesign --verify --deep --strict ~/Applications/gockup.app
+          ~/Applications/gockup.app/Contents/MacOS/gockup version
+          scripts/smoke.sh open ~/Applications/gockup.app
+
+      - name: Open it on Windows
+        if: matrix.goos == 'windows' && matrix.goarch == 'amd64'
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          "$RUNNER_TEMP/dist/${NAME}_setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          app="$LOCALAPPDATA/Programs/gockup"
+          test -f "$app/gockup.exe"
+          test -f "$APPDATA/Microsoft/Windows/Start Menu/Programs/gockup.lnk"
+          "$app/gockup.exe" version
+          scripts/smoke.sh "$app/gockup.exe"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: gockup_${{ matrix.goos }}_${{ matrix.goarch }}
-          path: |
-            ${{ runner.temp }}/gockup_*.tar.gz
-            ${{ runner.temp }}/gockup_*.zip
+          name: ${{ env.NAME }}
+          path: ${{ runner.temp }}/dist/*
 
   publish:
     needs: [notes, ci, build]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

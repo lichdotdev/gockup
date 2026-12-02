@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/lichdotdev/gockup"
 	"github.com/lichdotdev/gockup/material"
+	_ "github.com/lichdotdev/gockup/winicon"
 )
 
 func main() { gockup.Main(material.System()) }

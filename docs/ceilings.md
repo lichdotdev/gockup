@@ -39,7 +39,7 @@ file is the trap alone.
   light theme on turns it off in `t.Cleanup`, or every test after it runs light.
 - **The light theme is a text replacement** over the generated UI (`lightSource`): a color that must keep
   its own theme (a theme preview) is written in capitals, which the replacer leaves. A color with no letter
-  (`#141416`) cannot escape that way.
+  (`#1a1614`) cannot escape that way.
 - **The system theme is read once**, when the window opens; a change of the system's with the window open
   shows at the next start.
 
@@ -62,6 +62,10 @@ file is the trap alone.
 
 ## Design systems
 
+- **On macOS a build of design systems runs from the cache, out of `gockup.app`**: once one is added, the Dock
+  may show the window without the icon.
+- **The packages are not signed by a known developer**: one downloaded with a browser is stopped by Gatekeeper
+  or SmartScreen; `install.sh` takes it with curl, which leaves no quarantine mark.
 - **`go install …@version` does not install gockup**: its `go.mod` replaces `gioui.org` with the lichdotdev
   fork, and Go refuses that for a module with replaces. It comes as a release binary, or from a checkout,
   which must stay: a build of the installed design systems compiles gockup from it.
