@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#141416"/><rect x="5" y="7" width="9" height="18" rx="2" fill="none" stroke="#9b8cff" stroke-width="2"/><rect x="20" y="7" width="7" height="18" rx="2" fill="#9b8cff"/><path d="M14 16h5" stroke="#9b8cff" stroke-width="2"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-110 -110 1056 1056">
+<style>
+.tile { fill: #fbf7f3 } .back { fill: #b9a294 } .front { fill: #302824 } .bar { fill: #5e4c43 }
+@media (prefers-color-scheme: dark) { .tile { fill: #13100e } .back { fill: #fbf3ee } .front { fill: #8f7f75 } .bar { fill: #dccfc7 } }
+</style>
+<rect class="tile" x="-110" y="-110" width="1056" height="1056" rx="236"/>
+<path d="M322 0h419a95 95 0 0 1 95 95v420a95 95 0 0 1 -95 95h-419a95 95 0 0 1 -95 -95v-420a95 95 0 0 1 95 -95zM322 32a63 63 0 0 0 -63 63v420a63 63 0 0 0 63 63h419a63 63 0 0 0 63 -63v-420a63 63 0 0 0 -63 -63z" class="back"/>
+<path d="M483 258h31a63 63 0 0 1 63 63v257h-94v-320z" fill="#ff5f3d"/>
+<path d="M95 226h420a95 95 0 0 1 95 95v420a95 95 0 0 1 -95 95h-420a95 95 0 0 1 -95 -95v-420a95 95 0 0 1 95 -95zM95 258a63 63 0 0 0 -63 63v420a63 63 0 0 0 63 63h420a63 63 0 0 0 63 -63v-420a63 63 0 0 0 -63 -63z" class="front"/>
+<path d="M111 651h387a26 26 0 0 1 26 26v61a26 26 0 0 1 -26 26h-387a26 26 0 0 1 -26 -26v-61a26 26 0 0 1 26 -26z" class="bar"/>
+</svg>

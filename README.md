@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="site/favicon.svg" width="64" alt="">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="site/icon-light.svg">
+  <img src="site/icon-dark.svg" width="88" alt="">
+</picture>
 
 # gockup
 
@@ -9,9 +12,9 @@
 Ask your model for a screen. gockup draws it with the widgets your [Gio](https://gioui.org) app ships,
 on a board you watch fill up.
 
-[![release](https://img.shields.io/github/v/release/lichdotdev/gockup?color=9b8cff&label=release)](https://github.com/lichdotdev/gockup/releases/latest)
+[![release](https://img.shields.io/github/v/release/lichdotdev/gockup?color=ff5f3d&label=release)](https://github.com/lichdotdev/gockup/releases/latest)
 [![ci](https://github.com/lichdotdev/gockup/actions/workflows/ci.yml/badge.svg)](https://github.com/lichdotdev/gockup/actions/workflows/ci.yml)
-[![license](https://img.shields.io/badge/license-MIT-9b8cff)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-ff5f3d)](LICENSE)
 
 [Website](https://lichdotdev.github.io/gockup/) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
@@ -38,11 +41,13 @@ Linux and macOS:
 curl -fsSL https://raw.githubusercontent.com/lichdotdev/gockup/main/install.sh | sh
 ```
 
-It puts `gockup` in `~/.local/bin` and adds its MCP server to Claude Code. Any other MCP client takes
-`gockup mcp` over stdio. On Windows, download it from the
-[releases](https://github.com/lichdotdev/gockup/releases/latest).
+It installs the app, with its entry in the applications menu or in `~/Applications`, puts the `gockup` command in
+`~/.local/bin`, and adds its MCP server to Claude Code. Any other MCP client takes
+`gockup mcp` over stdio. On Windows, run the
+[installer](https://github.com/lichdotdev/gockup/releases/latest/download/gockup_windows_amd64_setup.exe) and then
+`claude mcp add --scope user gockup -- gockup mcp`.
 
-Then run `gockup` to open the window, and talk to your model:
+Open gockup, and talk to your model:
 
 > Add my design system at ~/code/my-app/ui to gockup
 
@@ -67,7 +72,7 @@ one to check its own work. You watch it happen.
 
 ## A screen is this much text
 
-<img src="site/img/declined.png" width="240" align="right" alt="The payment screen it draws, with the card declined">
+<img src="site/img/screen-declined.png" width="240" align="right" alt="The payment screen it draws, with the card declined">
 
 ```
 screen "Payment – declined" width=360 height=720 {
