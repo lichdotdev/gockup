@@ -42,8 +42,10 @@ curl -fsSL https://raw.githubusercontent.com/lichdotdev/gockup/main/install.sh |
 ```
 
 It installs the app, with its entry in the applications menu or in `~/Applications`, puts the `gockup` command in
-`~/.local/bin`, and adds its MCP server to Claude Code. Any other MCP client takes
-`gockup mcp` over stdio. Or from a package manager, which leaves the MCP server to you (`claude mcp add --scope user gockup -- gockup mcp`):
+`~/.local/bin`, and adds its MCP server to Claude Code. On Arch with `yay` or `paru` it installs `gockup-bin` from
+the AUR instead. Any other MCP client takes `gockup mcp` over stdio.
+
+Or from a package manager, which leaves the MCP server to you (`claude mcp add --scope user gockup -- gockup mcp`):
 
 ```sh
 brew install --cask lichdotdev/tap/gockup   # macOS
