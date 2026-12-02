@@ -246,6 +246,8 @@ type studio struct {
 	// picked are the screens selected together on the board, two or more,
 	// selName the last of them; nil when one is
 	picked []string
+	// presenting is the screen shown alone, live, for its flow to be tried
+	presenting string
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
@@ -312,7 +314,13 @@ func newStudio(r *Registry, db *store.DB, invalidate func()) *studio {
 	a.uiSess.SetAssets(appIcons())
 	// both are called while a frame is laid out, with a.mu already held
 	a.uiSess.Goto = a.act
-	a.sess.Goto = func(screen string) { a.act("sel:screen:" + screen) }
+	a.sess.Goto = func(screen string) {
+		if a.presenting != "" {
+			a.act("present-go:" + screen)
+			return
+		}
+		a.act("sel:screen:" + screen)
+	}
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
@@ -413,6 +421,10 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Doc:    "the dialogs' backdrop: it dims the window and a click on it closes the dialog",
 		Props:  []Prop{{Name: "color", Type: Color, Default: textColor}},
 		Layout: a.layoutVeil,
+	})
+	ui.Register("Presented", Component{
+		Doc:    "the screen being presented, live, in the middle of the window; the arrow keys go through the page",
+		Layout: func(c *Ctx) layout.Dimensions { return a.layoutPresented(c.Gtx) },
 	})
 	ui.Register("SearchInput", Component{
 		Doc: "the quick search's field: typing filters the results, the arrows pick, Enter goes, Esc closes",
@@ -694,7 +706,7 @@ func (a *studio) act(action string) {
 	var err error
 	switch verb {
 	case "home":
-		a.project = ""
+		a.project, a.presenting = "", ""
 	case "toast-undo":
 		err = a.undoToast()
 	case "page":
@@ -706,7 +718,7 @@ func (a *studio) act(action string) {
 	case "open":
 		a.marked, a.outlined = nil, nil
 		a.paged = false
-		a.project, a.selKind, a.selName = arg, "", ""
+		a.project, a.selKind, a.selName, a.presenting = arg, "", "", ""
 		a.opened = time.Now()
 		a.board = board{fit: true}
 	case "tab":
@@ -856,6 +868,18 @@ func (a *studio) act(action string) {
 		a.exportProjectTo(arg)
 	case "import":
 		a.importPicked()
+	case "present":
+		if a.selKind == dsl.ScreenDecl {
+			a.present(a.selName)
+		}
+	case "present-go":
+		a.present(arg)
+	case "present-prev":
+		a.presentStep(-1)
+	case "present-next":
+		a.presentStep(1)
+	case "present-exit":
+		a.presentExit()
 	case "align":
 		err = a.align(arg)
 	case "dup":
@@ -1190,6 +1214,8 @@ func (a *studio) regen() {
 	switch {
 	case a.settings:
 		src = a.settingsScreen()
+	case a.presenting != "":
+		src = a.presentScreen()
 	case a.project != "":
 		src = a.projectScreen()
 	}
@@ -1400,6 +1426,9 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("} }\n}\n")
 	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill top=6 bottom=6 left=6 right=8 { Flex axis=horizontal align=center spacing=8 {\n")
+	if a.selKind == dsl.ScreenDecl {
+		b.WriteString("PresentButton\n")
+	}
 	errs := len(Errors(a.probs))
 	switch {
 	case a.loadErr != nil || errs > 0:
@@ -1781,6 +1810,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			key.Filter{Name: "D", Required: key.ModShortcut},
 			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
 			key.Filter{Name: "A", Required: key.ModShortcut},
+			key.Filter{Name: "P", Optional: key.ModShift},
 		)
 		if !ok {
 			break
@@ -1790,6 +1820,8 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
 			a.act("tidy")
+		case e.Name == "P":
+			a.act("present")
 		case e.Name == "A":
 			if a.selKind == dsl.ScreenDecl {
 				a.pickAll()

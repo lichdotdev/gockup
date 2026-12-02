@@ -31,7 +31,7 @@ var shortcuts = []struct {
 		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}}, {"Export PNG", []string{"Ctrl Shift E"}},
 		{"Delete note", []string{"Del"}}, {"Rename", []string{"Double click"}},
 	}},
-	{"GO", []shortcut{{"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
+	{"GO", []shortcut{{"Present", []string{"P"}}, {"Present: next, previous", []string{"→", "←"}}, {"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
 }
 
 // shortcutsDialog writes the shortcuts list, its groups in two columns.
@@ -89,6 +89,8 @@ func (a *studio) escape() {
 	switch {
 	case a.dialog != "":
 		a.act("dialog-close")
+	case a.presenting != "":
+		a.act("present-exit")
 	case a.board.cancelNote():
 		a.regen()
 		a.invalidate()

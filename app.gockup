@@ -358,6 +358,13 @@ fragment ThemeSegment name="" bg="#00000000" color="#8a8a93" open="" {
   }
 }
 
+// starts presenting the selected screen
+fragment PresentButton {
+  Tip text="Present" key="P" {
+    Box radius=999 goto="present" { Inset all=6 { Image src="play.svg" width=16 color="#8a8a93" } }
+  }
+}
+
 fragment InspectorToggle color="#8a8a93" bg="#00000000" {
   Box color=$bg radius=999 goto="inspector" {
     Inset all=6 { Image src="code.svg" width=18 color=$color }

@@ -91,6 +91,13 @@ nothing; what was done, or why not, shows in the status.
 - **Import**, beside New project: a `.gockup` file picked, with the assets beside it, becomes the project
   named for the file, which opens; one changed since its last import or export is left as it is and the status says so.
 
+## Present
+
+The ▶ button in the top bar, or P, with a screen selected: that screen alone on the dark ground, live,
+centered, scaled down to fit and never up. Its gotos navigate; ← and → and the chevrons of the bottom pill
+(name, "i / n") go through its page in the board's order and stop at the ends. Esc, or the "Back to the
+board" pill, comes back with the last screen presented selected.
+
 ## Settings
 
 - Settings is a row at the foot of a project's sidebar, under a rule, there whatever the list's length (the
