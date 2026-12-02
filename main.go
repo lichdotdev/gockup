@@ -36,6 +36,7 @@ const usage = `usage:
   %[1]s overview <file.gockup> [-o file.png] [-scale n] every screen on one PNG
   %[1]s check <file.gockup>                    report problems
   %[1]s components                             list registered components
+  %[1]s version                                print the version
 
 -ds name picks the design system of preview, render, overview, check, components
 and import; the default otherwise (import: the first that draws the file).
@@ -45,6 +46,10 @@ and import; the default otherwise (import: the first that draws the file).
 // the default. The design systems installed on the machine (add_design_system)
 // come along: a binary without them hands over to the build that has them.
 func Main(systems ...System) {
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		fmt.Println(version())
+		return
+	}
 	src := &sourceWatch{since: time.Now()}
 	if _, file, _, ok := runtime.Caller(1); ok {
 		if w := newSourceWatch(file, src.since); w != nil {

@@ -242,4 +242,15 @@ func Register(r *gockup.Registry) {
 	if err == nil || !strings.Contains(string(out), "did not build") {
 		t.Errorf("a newer gockup = %v, want it to say tiny did not build:\n%s", err, out)
 	}
+
+	// a release is told by its version: its file may be older than the build
+	list, _ := readInstalled()
+	b, _ := newDSBuild(list)
+	b.gockup.version = "v0.0.0" // what the build has gockup as
+	if !b.sameGockup(gockup) {
+		t.Error("a build of the same release is not opened")
+	}
+	if b.gockup.version = "v0.0.1"; b.sameGockup(gockup) {
+		t.Error("a build of another release is opened")
+	}
 }

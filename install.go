@@ -2,6 +2,7 @@ package gockup
 
 import (
 	"crypto/sha256"
+	"debug/buildinfo"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -175,15 +176,7 @@ func gockupSource() (dir, version string, err error) {
 		return filepath.Dir(file), "", nil
 	}
 	if bi, ok := debug.ReadBuildInfo(); ok {
-		m := &bi.Main
-		if m.Path != modulePath {
-			m = nil
-			for _, d := range bi.Deps {
-				if d.Path == modulePath {
-					m = d
-				}
-			}
-		}
+		m := gockupModule(bi)
 		switch {
 		case m == nil:
 		case m.Replace != nil && filepath.IsAbs(m.Replace.Path):
@@ -194,6 +187,29 @@ func gockupSource() (dir, version string, err error) {
 		}
 	}
 	return "", "", errors.New("cannot tell which gockup this is: install it from a checkout, go install ./cmd/gockup")
+}
+
+// gockupModule is gockup in a binary, its main module or a dependency; nil for none.
+func gockupModule(bi *debug.BuildInfo) *debug.Module {
+	if bi.Main.Path == modulePath {
+		return &bi.Main
+	}
+	for _, d := range bi.Deps {
+		if d.Path == modulePath {
+			return d
+		}
+	}
+	return nil
+}
+
+// version is the release this binary is, or what Go stamped a build from a checkout with.
+func version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		if m := gockupModule(bi); m != nil && m.Version != "" {
+			return m.Version
+		}
+	}
+	return "(devel)"
 }
 
 // buildMu keeps a build from the tool and one from the watch apart.
@@ -511,7 +527,7 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 			err = handOver(bin)
 		}
 	}
-	if b != nil && !inBuild && b.madeAfter(self) {
+	if b != nil && !inBuild && b.sameGockup(self) {
 		os.Setenv(buildErrorEnv, firstProblem(err.Error()))
 		handOver(b.bin())
 		os.Unsetenv(buildErrorEnv)
@@ -529,9 +545,18 @@ const buildErrorEnv = "GOCKUP_BUILD_ERROR"
 
 var errLastGoodBuild = errors.New("The design systems did not build: gockup is running their last good build. See Design systems.")
 
-// madeAfter reports whether there is a build and it is newer than the gockup
-// at self: an older one is of a gockup updated since, which it would undo.
-func (b *dsBuild) madeAfter(self string) bool {
+// sameGockup reports whether there is a build and it is of the gockup at self,
+// not of one updated since, which opening it would undo: the same release or,
+// from a checkout, a build newer than self.
+func (b *dsBuild) sameGockup(self string) bool {
+	if b.gockup.version != "" {
+		bi, err := buildinfo.ReadFile(b.bin())
+		if err != nil {
+			return false
+		}
+		m := gockupModule(bi)
+		return m != nil && m.Version == b.gockup.version
+	}
 	built, err := os.Stat(b.bin())
 	if err != nil {
 		return false

@@ -210,7 +210,7 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 		return map[string]any{
 			"protocolVersion": mcpProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "gockup", "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": "gockup", "version": version()},
 			"instructions": "Build UI mockups with the user's real Gio design system, organized in projects of screens and fragments " +
 				"(reusable components). Every project is drawn with one design system, chosen when it is created. Start with list_design_systems: " +
 				"when the user's own is not installed, import it first (it tells how: write an adapter, then add_design_system), and tell the user you are doing so. " +
