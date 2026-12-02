@@ -167,3 +167,12 @@ jobs:
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md $pre gockup_* checksums.txt
+
+  # A pre-release goes to neither.
+  packages:
+    needs: [publish]
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/packages.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

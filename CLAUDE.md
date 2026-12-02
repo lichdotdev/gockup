@@ -49,6 +49,8 @@ mockups. One binary, `cmd/gockup`: material is built in, and every design system
   their side of the screen.
 - `task release -- 0.2.0` turns that section into the version's, commits and tags; pushing the tag builds the
   binaries and publishes them with that section as the notes. Cut and push one only when the user asks.
+- The release then goes to the AUR (`gockup-bin`) and to `lichdotdev/homebrew-tap`, rendered from
+  `packaging/PKGBUILD` and `packaging/gockup.rb`. One that failed there: `gh workflow run packages.yml -f tag=v0.2.0`.
 
 ## Local gate (before every commit)
 

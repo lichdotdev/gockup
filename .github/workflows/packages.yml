@@ -1,0 +1,90 @@
+name: packages
+
+# Publishes a release to the AUR (gockup-bin) and to lichdotdev/homebrew-tap.
+# release.yml calls it; by hand, it publishes a release already out. Each
+# package is installed and run before it is pushed.
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+    secrets:
+      AUR_SSH_PRIVATE_KEY: { required: true }
+      HOMEBREW_TAP_SSH_KEY: { required: true }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "the release, v0.1.0", type: string, required: true }
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  aur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render
+        run: |
+          gh release download "$TAG" --pattern checksums.txt
+          scripts/packages.sh "$TAG" checksums.txt out
+          cat out/PKGBUILD
+      - name: Build and run it on Arch
+        run: |
+          docker run --rm -v "$PWD/out:/in:ro" archlinux:base-devel sh -euc '
+            pacman -Syu --noconfirm >/dev/null
+            useradd -m builder && echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            install -o builder -d /build && install -o builder /in/PKGBUILD /build/
+            cd /build && su builder -c "makepkg -si --noconfirm"
+            test -f /usr/share/applications/gockup.desktop
+            gockup version'
+      - name: Publish
+        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        with:
+          pkgname: gockup-bin
+          pkgbuild: out/PKGBUILD
+          commit_username: omartelo
+          commit_email: meopedevts@proton.me
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: Update to ${{ inputs.tag }}
+
+  homebrew:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render
+        run: |
+          gh release download "$TAG" --pattern checksums.txt
+          scripts/packages.sh "$TAG" checksums.txt out
+          cat out/gockup.rb
+      - name: Install and run it
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap-new --no-git local/try
+          mkdir -p "$(brew --repository local/try)/Casks"
+          cp out/gockup.rb "$(brew --repository local/try)/Casks/"
+          brew install --cask local/try/gockup
+          gockup version
+          scripts/smoke.sh open /Applications/gockup.app
+      # A deploy key with write access on the tap, which GITHUB_TOKEN cannot push to.
+      - name: Publish
+        env:
+          SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+        run: |
+          [ -n "$SSH_KEY" ] || { echo "::error::no HOMEBREW_TAP_SSH_KEY secret"; exit 1; }
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known"
+          git clone --depth 1 git@github.com:lichdotdev/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cp out/gockup.rb "$RUNNER_TEMP/tap/Casks/"
+          cd "$RUNNER_TEMP/tap"
+          git config user.name omartelo
+          git config user.email meopedevts@proton.me
+          git add Casks/gockup.rb
+          git diff --cached --quiet && { echo "already up to date"; exit 0; }
+          git commit -m "gockup: update to $TAG"
+          git push
