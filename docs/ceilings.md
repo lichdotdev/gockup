@@ -1,0 +1,58 @@
+# Known Ceilings
+
+Deliberate limits and shortcuts, and the traps they set. A bullet earns its place by naming something that
+breaks work when nobody knows it and that the call site never shows. The mechanism stays in the code; this
+file is the trap alone.
+
+## Rendering
+
+- **Off-screen renders take turns** (`render.go`, `renderMu`): two EGL contexts made at once crashed in
+  `eglInitialize`. Every headless render, the board's snapshots and MCP's `render_screen` alike, holds the
+  lock; a render at scale 0 is refused, the GPU panics on an empty framebuffer.
+- **The headless renderer can be software** (`gpu/headless`): where Mesa finds no driver for the GPU it
+  falls back to the CPU, a few hundred ms for a large frame. That is why the board draws frames live from
+  100% up (`liveZoom`) and renders snapshots only of the visible frames below it.
+- **The off-screen window only grows** (`offscreenOf`): a new one recompiles the GPU's shaders. A smaller
+  render takes its top left corner, read back at the window's full height so OpenGL's bottom-left origin
+  still lands it at the top.
+- **A snapshot is laid out at the window's px per dp and only drawn smaller** (`renderLaidOutAt`): laying
+  it out at the zoom's scale rounded every dp and wrapped text otherwise, and the frame changed its look
+  when its sharper snapshot came.
+
+## Input (Gio)
+
+- **One tag, one area**: a tag registered in two places keeps only the last area. A live frame that is not
+  selected is covered by its own tag (`board.cover`) so its widgets take no clicks; the board, the area
+  around, still gets them.
+- **A tag takes the focus only if it asks for focus events** (`key.FocusFilter`); a `FocusCmd` to any other
+  tag does nothing.
+- **Events queued between two frames are in the last frame's places**: a handle that moves with what it
+  drags (the sidebar's edge) measures from where it was laid out (`sideLaid`), or it overshoots and flickers.
+- **Esc is read in the board's layout** (`layoutCanvas`): a page without the board, such as the settings,
+  never sees it.
+
+## Theme
+
+- **The theme is package state** (`applyTheme`): it rewrites the colors in `themed`. A test that turns the
+  light theme on turns it off in `t.Cleanup`, or every test after it runs light.
+- **The light theme is a text replacement** over the generated UI (`lightSource`): a color that must keep
+  its own theme (a theme preview) is written in capitals, which the replacer leaves. A color with no letter
+  (`#141416`) cannot escape that way.
+- **The system theme is read once**, when the window opens; a change of the system's with the window open
+  shows at the next start.
+
+## Store and MCP
+
+- **A note's place lives in its source**: moving or editing a note in the window rewrites its declaration
+  and drops the comments above it.
+- **`edit_item` refuses a rename that leaves a goto behind**; `rename_item` is the one that carries the
+  gotos, calls and notes along.
+- **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
+  client's tool list does not refresh.
+- **The sidebar's width is not kept**: it is back to 270dp at every start.
+
+## Mockups
+
+- **The mockup project lives in `.dev/gockup.db`**, outside git.
+- **The light mockups are copies** (`Light…` fragments, "… – light" screens), made with the same color map as
+  the window's theme: a change to a dark fragment does not reach its light twin; change both.
