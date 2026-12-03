@@ -8,7 +8,8 @@ file is the trap alone.
 
 - **Off-screen renders take turns** (`render.go`, `renderMu`): two EGL contexts made at once crashed in
   `eglInitialize`. Every headless render, the board's snapshots and MCP's `render_screen` alike, holds the
-  lock; a render at scale 0 is refused, the GPU panics on an empty framebuffer.
+  lock while it draws, never while it waits for `Settle`: that made a board of thirty screens take thirty
+  times the wait. Their layouts take turns on another (`layoutTurn`), then the window's; a render at scale 0 is refused, the GPU panics on an empty framebuffer.
 - **The headless renderer can be software** (`gpu/headless`): where Mesa finds no driver for the GPU it
   falls back to the CPU, a few hundred ms for a large frame. That is why the board draws frames live from
   100% up (`liveZoom`) and renders snapshots only of the visible frames below it.
@@ -18,9 +19,18 @@ file is the trap alone.
 - **A snapshot is laid out at the window's px per dp and only drawn smaller** (`renderLaidOutAt`): laying
   it out at the zoom's scale rounded every dp and wrapped text otherwise, and the frame changed its look
   when its sharper snapshot came.
-
 - **One snapshot a screen, at one scale** (`snapshotOf`): two things on the window asking for different scales
   of the same screen render it in turn forever. A new preview takes its scale from `thumbKey`.
+- **Never draw dozens of frames live**: one takes the GPU side 20ms or so, against nothing for a snapshot;
+  71 were a frame a second. What makes many snapshots stale at once must leave the old ones on the board.
+- **A widget is made with the window waiting** (`State`'s init, under `studio.mu`): a design system's slow one
+  stalls it. lich's code and diff views run `fc-match`, 50 to 100ms each, so the snapshots' session is kept
+  between loads (`studio.snaps`); opening a project still pays it once a screen.
+- **A screen is rendered again when its `contentPrint` changes**: whatever else a screen comes to draw from
+  has to go in it, or the board keeps the old snapshot.
+- **The full size snapshots take memory** (`bigsLimit`, 512 MB): some 70 screens of 1440x900 at 1 px per dp,
+  a quarter of that at 2. Past it the farthest from the middle of the window go without, and a fast zoom
+  into one shows its bare ground for a moment.
 
 ## Input (Gio)
 

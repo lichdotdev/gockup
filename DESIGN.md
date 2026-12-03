@@ -219,9 +219,11 @@ light); a click on the veil or Esc closes it and does nothing else.
   The selected frame's arrows, both ways, are coral; the others gray (`#6f625b`, `#ab988d` light).
   A screen that four or more on the board lead to is navigation: the arrows to it show only from the
   selected frame, or a bar every screen repeats would bury the flow.
-- A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale, laid out live
-  till that one comes; from 100% up, where few fit the window, it is always live. A frame that is live
-  but not selected takes no clicks itself: a click selects it.
+- A frame is never drawn blurred: zoomed out it draws from a snapshot at the zoom's scale. Till that one
+  comes it draws from its full size snapshot, shrunk, never from a smaller one stretched; a frame or two are
+  laid out live instead. With neither ready, as a project opens, a frame is its bare ground. Frames up to
+  half a window away are ready before a drag brings them in. From 100% up, where few fit the window, it is
+  always live. A frame that is live but not selected takes no clicks itself: a click selects it.
 - Tools as in Figma: Move (V) drags frames and, on the bare board, draws a box to pick them; Hand (H, or
   Space or Ctrl held, or the middle button, or scrolling) pans; Note (N) places a note. Each tool shows its
   name and shortcuts in a tooltip.

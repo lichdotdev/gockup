@@ -136,6 +136,10 @@ func encodePNG(img image.Image) ([]byte, error) {
 // GPU contexts at once (a board snapshot and render_screen, say).
 var renderMu sync.Mutex
 
+// layoutTurn keeps their layouts one at a time, so that a window drawing
+// waits for one of them at most.
+var layoutTurn sync.Mutex
+
 // offscreen is kept between renders: making its GPU context costs ~50ms, a
 // frame on it ~3ms. Guarded by renderMu.
 var offscreen *headless.Window
@@ -169,16 +173,10 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 // renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
 // at scale: a board snapshot keeps the window's layout at every zoom.
 func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
-	renderMu.Lock()
-	defer renderMu.Unlock()
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
 	if size.X <= 0 || size.Y <= 0 {
 		// the GPU panics on an empty framebuffer
 		return nil, fmt.Errorf("screen %q at scale %g has no pixels to render", sc.Name, scale)
-	}
-	w, err := offscreenOf(size)
-	if err != nil {
-		return nil, err
 	}
 	ops := new(op.Ops)
 	// a non-zero Source keeps widgets from drawing themselves as disabled
@@ -187,6 +185,8 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	// the first frame starts enter animations (a dialog growing in); the one
 	// shot is laid out once they have settled
 	frame := func(at time.Duration) {
+		layoutTurn.Lock()
+		defer layoutTurn.Unlock()
 		if s.layoutMu != nil {
 			s.layoutMu.Lock()
 			defer s.layoutMu.Unlock()
@@ -207,6 +207,12 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 		time.Sleep(s.reg.Settle)
 	}
 	frame(settleTime)
+	renderMu.Lock()
+	defer renderMu.Unlock()
+	w, err := offscreenOf(size)
+	if err != nil {
+		return nil, err
+	}
 	if err := w.Frame(ops); err != nil {
 		return nil, err
 	}

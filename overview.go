@@ -65,9 +65,11 @@ func (a *studio) leavePage() {
 // one of a screen: two scales asked for in turn would render forever.
 func (a *studio) thumbKey(sc *dsl.Screen, px float32) snapKey {
 	if !a.overview() {
-		return a.board.snapKey(px)
+		return a.board.snapKey(sc, px)
 	}
-	return snapKey{a.board.version, px, snapScale(min(coverSnapWidth/float32(sc.Width), liveZoom), px)}
+	want := a.board.snapKey(sc, px)
+	want.scale = snapScale(min(coverSnapWidth/float32(sc.Width), liveZoom), px)
+	return want
 }
 
 // overviewCards writes a card a page: its first screens, its name, how many
