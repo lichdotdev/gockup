@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **gockup is on Homebrew and on the AUR**: `brew install --cask lichdotdev/tap/gockup`, `yay -S gockup-bin`. The install script takes it from the AUR on Arch when there is `yay` or `paru`.
 
+### Changed
+
+- **A project opens on its pages.** Overview takes the place of All screens: a card for each page, with its first screens, how many it has and when it was last edited. A project with no groups still opens on the board.
+- **Notes on the bare board show on every page**, not only with every screen on the board.
+
 ## [0.1.0] - 2026-12-02
 
 The first release.

@@ -138,13 +138,13 @@ board" pill, comes back with the last screen presented selected.
 
 - Two tabs, **Pages** and **Assets**, plain text with a coral line under the open one. Pages holds the
   screens; Assets holds the components and the images, each a section.
-- In Pages, the groups are pages, as in Figma: All screens on top, then each group with its count. A click
+- In Pages, the groups are pages, as in Figma: Overview on top, then each group with its count. A click
   on a group's name enters it and the board shows only its screens, framed; the chevron only folds its
-  rows. Selecting a screen in the sidebar opens its group's page, and one in no group opens All screens; a
+  rows. Selecting a screen in the sidebar opens its group's page, and one in no group opens Ungrouped; a
   click on a frame on the board leaves the page as it is. The crumbs show the group entered. The open
   page is a coral pill, and the selected row under it a lighter one.
-- Folders, the screens' and the components' groups, start closed; selecting an item, from the sidebar, the
-  board or the project's opening, opens its folder once, and the user can close it again.
+- Folders, the screens' and the components' groups, start closed; selecting an item, from the sidebar or the
+  board, opens its folder once, and the user can close it again.
 - In Assets, the components' groups are sections with a small caps title that fold. Items in no group go
   under Ungrouped, shown only when there are groups.
 - A row: kind icon in the kind's color, name. The selected row is a coral pill and shows its menu's
@@ -173,6 +173,19 @@ board" pill, comes back with the last screen presented selected.
   in coral, 2dp, where it is drawn on its frame; a second click lets it go.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 - Under the project's name, a search field with its `Ctrl K` keycap opens the quick search.
+
+## Overview
+
+What a project with groups opens on, and what its name in the crumbs goes back to: its pages as cards, not a
+board of every screen, which a large project never fit at a size that reads. A project with no groups has no
+overview: it opens on the board, with every screen.
+
+- Three cards a row, scrolling under the top bar, on the board's ground without the dots. A card is the
+  page's first four screens, 16:10 (a phone's shows its top), its name, how many screens it has and when one
+  was last edited. The pointer over it outlines it in coral; a click opens the page.
+- A page the model changed says "Edited by the model" with the green dot, until its changed screens are
+  selected.
+- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present.
 
 ## Dialogs
 
@@ -243,7 +256,7 @@ Context on the board, for the user and for the model: why a screen is the way it
 - A note is a card (`#231d1a`, border `#3a302b`, 12dp corners, 220dp wide) with its text always in sight:
   its status on top, the text, then where and whose it is ("On Login · you, Dec 1"). It scales with the
   zoom, as the frames do.
-- Pinned to a frame it goes where the frame goes; free, it stays where it was put on the ground. Dropped on
+- Pinned to a frame it goes where the frame goes; free, it stays where it was put on the ground, on every page. Dropped on
   a frame it pins to it, on the ground it comes loose. Deleting a screen deletes its notes with it.
 - Three statuses: To do (`#bbaca3`), In progress (`#ffcf4a`), Decided (`#34e08f`), a dot and the name in
   the status color. A frame's title shows the most open status of its notes (In progress, then To do,

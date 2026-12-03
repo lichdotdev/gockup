@@ -141,8 +141,8 @@ func TestSelectingAScreenEntersItsFolder(t *testing.T) {
 		t.Errorf("after selecting B: paged %v page %q, %d screens on the board", a.paged, a.page, len(a.boardScreens()))
 	}
 	a.act("sel:screen:C")
-	if a.paged || len(a.boardScreens()) != 3 {
-		t.Errorf("a screen in no folder shows them all: paged %v, %d screens", a.paged, len(a.boardScreens()))
+	if !a.paged || a.page != "" || len(a.boardScreens()) != 1 {
+		t.Errorf("a screen in no folder opens Ungrouped: paged %v page %q, %d screens", a.paged, a.page, len(a.boardScreens()))
 	}
 }
 
@@ -158,8 +158,13 @@ func TestFoldersStartClosedButTheSelectedOnes(t *testing.T) {
 	a := newStudio(single(NewRegistry()), db, func() {})
 	a.act("open:P")
 	src := a.projectScreen()
+	if strings.Contains(src, `Row name="A"`) || strings.Contains(src, `Row name="B"`) {
+		t.Error("at open, with nothing selected, a folder is open")
+	}
+	a.act("page:One")
+	src = a.projectScreen()
 	if !strings.Contains(src, `Row name="A"`) || strings.Contains(src, `Row name="B"`) {
-		t.Errorf("at open: A's folder open (selected), B's closed; A shown %v, B shown %v", strings.Contains(src, `Row name="A"`), strings.Contains(src, `Row name="B"`))
+		t.Errorf("in One: A's folder open (selected), B's closed; A shown %v, B shown %v", strings.Contains(src, `Row name="A"`), strings.Contains(src, `Row name="B"`))
 	}
 	a.act("folder:" + string(dsl.ScreenDecl) + groupSep + "Two")
 	if !strings.Contains(a.projectScreen(), `Row name="B"`) {

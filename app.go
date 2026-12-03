@@ -211,7 +211,8 @@ type studio struct {
 	// toastShown counts the toasts, so an old one's timer leaves a newer be.
 	toastShown int
 	// paged is the board showing only the screens of the group page, as a
-	// Figma page does; "" is the screens in no group.
+	// Figma page does; "" is the screens in no group. Not paged, a project
+	// with groups shows the overview or the component selected.
 	paged bool
 	page  string
 	// renaming is the row whose name is a field, kind:name; lastSel and
@@ -282,6 +283,7 @@ type studio struct {
 	decls   []dsl.Decl
 	assets  map[string][]byte
 	places  map[string][2]float32
+	edited  map[string]time.Time // when each screen last changed
 	file    *dsl.File
 	probs   []Problem
 	loadErr error
@@ -497,10 +499,13 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Layout:   layoutHoverBox,
 	})
 	ui.Register("Thumb", Component{
-		Doc:   "a screen's preview, the board's snapshot of it, as wide as there is room",
-		Props: []Prop{{Name: "name", Type: String}},
+		Doc: "a screen's preview, the board's snapshot of it, as wide as there is room",
+		Props: []Prop{
+			{Name: "name", Type: String},
+			{Name: "cover", Type: Bool, Default: false, Doc: "the screen's top in the covers' shape, whatever its own; with no name, the room one takes"},
+		},
 		Layout: func(c *Ctx) layout.Dimensions {
-			return a.layoutThumb(c.Gtx, c.String("name"))
+			return a.layoutThumb(c.Gtx, c.String("name"), c.Bool("cover"))
 		},
 	})
 	ui.Register("Canvas", Component{Layout: func(c *Ctx) layout.Dimensions { return a.layoutCanvas(c.Gtx) }})
@@ -508,9 +513,12 @@ func (a *studio) registry(th *material.Theme) *Registry {
 }
 
 // layoutThumb draws the screen's snapshot at the width given, a blank page
-// while there is none yet. It asks for the scale the board draws at, so the
-// two never ask for different ones of the same screen.
-func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions {
+// while there is none yet.
+func (a *studio) layoutThumb(gtx layout.Context, name string, cover bool) layout.Dimensions {
+	w := gtx.Constraints.Max.X
+	if cover && name == "" {
+		return layout.Dimensions{Size: image.Pt(w, coverHeight(w))}
+	}
 	var sc *dsl.Screen
 	if a.file != nil {
 		for _, s := range a.file.Screens {
@@ -522,14 +530,17 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 	if sc == nil || sc.Width <= 0 {
 		return layout.Dimensions{}
 	}
-	w := gtx.Constraints.Max.X
 	size := image.Pt(w, w*sc.Height/sc.Width)
-	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	radius := 0
+	if cover {
+		size.Y, radius = coverHeight(w), gtx.Dp(coverRadius)
+	}
+	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
 	if a.board.render == nil {
 		return layout.Dimensions{Size: size}
 	}
-	snap, ok := a.board.snapshotOf(sc, a.board.snapKey(pxPerDp(gtx)))
+	snap, ok := a.board.snapshotOf(sc, a.thumbKey(sc, pxPerDp(gtx)))
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
@@ -735,7 +746,7 @@ func (a *studio) act(action string) {
 	case "tidy":
 		err = a.tidy()
 	case "page-all":
-		a.paged, a.board.fit = false, true
+		a.leavePage()
 	case "open":
 		a.marked, a.outlined = nil, nil
 		a.paged = false
@@ -879,14 +890,10 @@ func (a *studio) act(action string) {
 			a.menu = ""
 		}
 		a.selKind, a.selName, a.tab = dsl.DeclKind(kind), name, dsl.DeclKind(kind)
-		// a screen's folder is its page: picking the screen opens it, and one
-		// in no folder shows every screen
-		if i := findDecl(a.decls, a.selKind, name); a.selKind == dsl.ScreenDecl && i >= 0 {
-			switch g := a.decls[i].Group; {
-			case g != "" && (!a.paged || g != a.page):
+		// a screen's folder is its page: picking the screen opens it
+		if i := findDecl(a.decls, a.selKind, name); a.selKind == dsl.ScreenDecl && i >= 0 && a.pages() != nil {
+			if g := a.decls[i].Group; !a.paged || g != a.page {
 				a.enterPage(g)
-			case g == "" && a.paged:
-				a.paged, a.board.fit = false, true
 			}
 		}
 		a.board.focus = name
@@ -1232,14 +1239,14 @@ func (a *studio) boardScreens() []*dsl.Screen {
 }
 
 // boardNotes are the notes on the board: the ones pinned to its screens, and
-// the free ones but inside a page.
+// the free ones, which are on no page and so show on all of them.
 func (a *studio) boardNotes(screens []*dsl.Screen) []*dsl.Note {
 	if a.file == nil {
 		return nil
 	}
 	var out []*dsl.Note
 	for _, n := range a.file.Notes {
-		if n.On == "" && !a.paged || slices.ContainsFunc(screens, func(sc *dsl.Screen) bool { return sc.Name == n.On }) {
+		if n.On == "" || slices.ContainsFunc(screens, func(sc *dsl.Screen) bool { return sc.Name == n.On }) {
 			out = append(out, n)
 		}
 	}
@@ -1392,6 +1399,9 @@ func (a *studio) loadProject() {
 	if a.loadErr == nil {
 		a.places, a.loadErr = a.db.Places(a.project)
 	}
+	if a.loadErr == nil {
+		a.edited, a.loadErr = a.db.ScreensEdited(a.project)
+	}
 	a.board.version++
 	a.board.invalidate = a.invalidate
 	reg, assets := a.reg, a.assets
@@ -1409,7 +1419,12 @@ func (a *studio) loadProject() {
 	}
 	if _, isAsset := a.assets[a.selName]; !(a.selKind == assetKind && isAsset) && findDecl(decls, a.selKind, a.selName) < 0 {
 		a.selKind, a.selName = "", ""
-		if len(decls) > 0 {
+		if a.pages() != nil {
+			// a page selects its first screen; the overview, none
+			if i := slices.IndexFunc(decls, func(d dsl.Decl) bool { return d.Kind == dsl.ScreenDecl && d.Group == a.page }); a.paged && i >= 0 {
+				a.selKind, a.selName = dsl.ScreenDecl, decls[i].Name
+			}
+		} else if len(decls) > 0 {
 			// screens come last: prefer the first of them
 			first := decls[0]
 			for _, d := range decls {
@@ -1424,8 +1439,17 @@ func (a *studio) loadProject() {
 		}
 	}
 	if a.paged && !slices.ContainsFunc(decls, func(d dsl.Decl) bool { return d.Kind == dsl.ScreenDecl && d.Group == a.page }) {
-		// the page's last screen went to another group or away
-		a.paged, a.board.fit = false, true
+		// the page's last screen went to another group or away; a component
+		// being looked at stays
+		if a.selKind == dsl.ScreenDecl {
+			a.leavePage()
+		} else {
+			a.paged, a.board.fit = false, true
+		}
+	}
+	if i := findDecl(decls, a.selKind, a.selName); i >= 0 && a.selKind == dsl.ScreenDecl && !a.paged && a.pages() != nil {
+		// a copy made from the overview, or the project's first group
+		a.enterPage(decls[i].Group)
 	}
 	a.canvas = a.canvasScreen()
 }
@@ -1505,6 +1529,9 @@ func (a *studio) projectScreen() string {
 	// the inspector and the board's tools float over it
 	var b strings.Builder
 	b.WriteString(`screen "project" { Overlay align=sw {` + "\nOverlay align=se {\nOverlay align=ne {\nOverlay align=nw {\nCanvas\n")
+	if a.overview() {
+		a.overviewCards(&b, time.Now())
+	}
 	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nBackLink\n", a.sideWidth)
 	if ref := "project:" + a.project; a.renaming == ref {
 		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
@@ -1518,6 +1545,9 @@ func (a *studio) projectScreen() string {
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
 	if a.paged {
 		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#dccfc7\"\n", mutedColor, groupTitle(a.page))
+	}
+	if a.overview() {
+		fmt.Fprintf(&b, "Crumb text=\"/\" color=%q\nCrumb text=%q color=\"#fbf3ee\" bold=true\n", mutedColor, overviewTitle)
 	}
 	if a.selName != "" {
 		last := a.selName
@@ -1711,7 +1741,7 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 		return
 	}
 	if kind == dsl.ScreenDecl {
-		a.pageHeads(b, items, groups, rows)
+		a.pageHeads(b, items, rows)
 		return
 	}
 	section := func(group, title string) {
@@ -1730,9 +1760,9 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 	section("", "Ungrouped")
 }
 
-// pageHeads writes the Pages tab's groups as pages: All screens, then each
+// pageHeads writes the Pages tab's groups as pages: the overview, then each
 // group, whose name enters it and whose chevron folds its rows.
-func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string, rows func(group string, indent int)) {
+func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, rows func(group string, indent int)) {
 	head := func(name, count, icon, chevron, chevronColor, fold, open string, on, menuOpen bool) {
 		bg, col := "#00000000", "#9c8d84"
 		switch {
@@ -1745,16 +1775,13 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, groups []string
 		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q\n",
 			name, count, bg, col, icon, chevron, chevronColor, fold, open)
 	}
-	head("All screens", strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", !a.paged, false)
-	for _, g := range append(slices.Clone(groups), "") {
+	head(overviewTitle, strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", a.overview(), false)
+	for _, g := range a.pages() {
 		n := 0
 		for _, it := range items {
 			if it.Group == g {
 				n++
 			}
-		}
-		if n == 0 {
-			continue
 		}
 		key := string(dsl.ScreenDecl) + groupSep + g
 		menu := "pagemenu:" + g
@@ -1923,7 +1950,9 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		switch {
 		case !ok || e.State != key.Press:
 		case e.Name == "T":
-			a.act("tidy")
+			if a.selKind == dsl.ScreenDecl {
+				a.act("tidy")
+			}
 		case e.Name == "P":
 			a.act("present")
 		case e.Name == "A":

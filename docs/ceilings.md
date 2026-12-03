@@ -19,6 +19,9 @@ file is the trap alone.
   it out at the zoom's scale rounded every dp and wrapped text otherwise, and the frame changed its look
   when its sharper snapshot came.
 
+- **One snapshot a screen, at one scale** (`snapshotOf`): two things on the window asking for different scales
+  of the same screen render it in turn forever. A new preview takes its scale from `thumbKey`.
+
 ## Input (Gio)
 
 - **One tag, one area**: a tag registered in two places keeps only the last area. A live frame that is not
@@ -45,6 +48,8 @@ file is the trap alone.
 
 ## Store and MCP
 
+- **Every page shares the board's coordinates**: a free note is on all of them at the same place, which on a
+  page far from it is out of sight; Fit frames the screens, not the notes.
 - **A note's place lives in its source**: moving or editing a note in the window rewrites its declaration
   and drops the comments above it.
 - **`edit_item` refuses a rename that leaves a goto behind**; `rename_item` is the one that carries the
