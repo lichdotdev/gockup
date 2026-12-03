@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -201,7 +202,41 @@ func naturalSize(name string, data []byte) ([2]float32, error) {
 	return [2]float32{float32(cfg.Width), float32(cfg.Height)}, nil
 }
 
+const (
+	svgNumber = `[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`
+	svgSep    = `[\s,]*`
+	svgQuoted = `\s*=\s*(?:"[^"]*"|'[^']*')`
+)
+
+var (
+	svgPathData = regexp.MustCompile(`\sd` + svgQuoted)
+	// a path's arcs: the letter and all the numbers up to the next one
+	svgArcs = regexp.MustCompile(`[aA][^a-df-zA-DF-Z"']*`)
+	// an arc's radii and rotation, its two flags, and the point it goes to
+	svgArc = regexp.MustCompile(`(` + svgNumber + svgSep + svgNumber + svgSep + svgNumber + `)` + svgSep +
+		`([01])` + svgSep + `([01])` + svgSep + `(` + svgNumber + svgSep + svgNumber + `)`)
+	svgRoot     = regexp.MustCompile(`<svg\s[^>]*>`)
+	svgRootSize = regexp.MustCompile(`\s(?:width|height)` + svgQuoted)
+)
+
+// plainSVG is data without what oksvg cannot read and then drops, with the
+// path or the viewBox it is in: arc flags with no space between them (0 01.5)
+// and a size in a unit it does not know (1em), which a viewBox overrides.
+func plainSVG(data []byte) []byte {
+	data = svgPathData.ReplaceAllFunc(data, func(d []byte) []byte {
+		return svgArcs.ReplaceAllFunc(d, func(arcs []byte) []byte {
+			return svgArc.ReplaceAll(arcs, []byte("$1 $2 $3 $4 "))
+		})
+	})
+	root := svgRoot.FindIndex(data)
+	if root == nil || !bytes.Contains(data[root[0]:root[1]], []byte("viewBox")) {
+		return data
+	}
+	return slices.Concat(data[:root[0]], svgRootSize.ReplaceAll(data[root[0]:root[1]], nil), data[root[1]:])
+}
+
 func parseSVG(data []byte) (*oksvg.SvgIcon, error) {
+	data = plainSVG(data)
 	// oksvg does not know currentColor, the color of most icon sets; black is
 	// what a color= tint then repaints
 	data = bytes.ReplaceAll(data, []byte("currentColor"), []byte("#000000"))

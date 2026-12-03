@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,52 @@ func TestImageSize(t *testing.T) {
 		dims := s.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Constraints{Max: image.Pt(500, 500)}}, f.Screens[0])
 		if dims.Size != want {
 			t.Errorf("%s: size %v, want %v", src, dims.Size, want)
+		}
+	}
+}
+
+// The minifiers write an arc's flags together, and the number after them too.
+func TestSVGArcsWithTheirFlagsTogether(t *testing.T) {
+	svg := func(d string) []byte {
+		return []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="` + d + `"/></svg>`)
+	}
+	for _, c := range []struct{ compact, spaced string }{
+		{"M2 12a10 10 0 0120 0z", "M2 12 a 10 10 0 0 1 20 0 z"},
+		{"M2 12a10 10 0 1020 0 10 10 0 00-20 0z", "M2 12 a 10 10 0 1 0 20 0 a 10 10 0 0 0 -20 0 z"},
+		{"M12 12A.5.5 0 0012.5 12.5L20 20H4z", "M12 12 A .5 .5 0 0 0 12.5 12.5 L 20 20 H 4 z"},
+		{"M2 12a1e1 10 0 0,1 20,0z", "M2 12 a 10 10 0 0 1 20 0 z"},
+	} {
+		got, err := raster("a.svg", svg(c.compact), image.Pt(48, 48))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := raster("a.svg", svg(c.spaced), image.Pt(48, 48))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(want.Pix, func(b uint8) bool { return b != 0 }) {
+			t.Fatalf("%s draws nothing", c.spaced)
+		}
+		if !bytes.Equal(got.Pix, want.Pix) {
+			t.Errorf("%s is not drawn as %s", c.compact, c.spaced)
+		}
+	}
+}
+
+func TestSVGSizeIsItsViewBoxWhateverItsWidthIsIn(t *testing.T) {
+	for _, size := range []string{`height="1em" width="1em"`, `width='100%' height='100%'`, `width="48" height="24"`} {
+		svg := strings.Replace(halfSVG, "<svg ", "<svg "+size+" ", 1)
+		got, err := naturalSize("a.svg", []byte(svg))
+		if err != nil || got != [2]float32{24, 12} {
+			t.Errorf("%s: %v, %v", size, got, err)
+		}
+		img, err := raster("a.svg", []byte(svg), image.Pt(48, 24))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// its rect has a width of its own, which stays
+		if img.RGBAAt(6, 12).A != 0xff || img.RGBAAt(40, 12).A != 0 {
+			t.Errorf("%s: not the left half drawn", size)
 		}
 	}
 }

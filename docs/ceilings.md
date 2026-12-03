@@ -75,8 +75,8 @@ file is the trap alone.
   in `/Applications`, for Cursor): a Cursor run from an AppImage is not found.
 - **A settings directory moved by a variable** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) is followed
   only when the window was started with it: from the desktop's launcher it often is not.
-- **The SVG reader drops a path whose arc flags are written together** (`0 00-.9`), and an SVG sized in `em`: the
-  agents' marks, from Lobe Icons, were rewritten without either.
+- **An SVG that uses a gradient before its `<defs>` is refused** ("cannot read color string url(#…)"): oksvg reads
+  in one pass. Some colored variants of icon sets are written so; moving the `<defs>` first is enough.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
   client's tool list does not refresh.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.
