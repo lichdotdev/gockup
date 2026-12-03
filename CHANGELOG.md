@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Your agent knows how to version a project.** Ask it to keep the mockups in your repository and it runs
   `gockup export`, which writes the `.gockup` file and its assets.
+- **Try a journey** (J, or the route button beside Present): use the mockup as if it were the app, from the screen the
+  journey starts at to the one it is meant to get to. The path shows each screen and what you clicked, and at the end,
+  the clicks that did nothing and the screens no click opens.
+- `goto=back`, for a back arrow or a Cancel: while a journey is tried, it opens the screen the user came from.
 
 ## [0.3.0] - 2026-12-03
 

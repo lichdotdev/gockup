@@ -33,7 +33,7 @@ var shortcuts = []struct {
 		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}}, {"Export PNG", []string{"Ctrl Shift E"}},
 		{"Delete note", []string{"Del"}}, {"Rename", []string{"Double click"}},
 	}},
-	{"GO", []shortcut{{"Present", []string{"P"}}, {"Present: next, previous", []string{"→", "←"}}, {"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
+	{"GO", []shortcut{{"Try a journey", []string{"J"}}, {"Present", []string{"P"}}, {"Present: next, previous", []string{"→", "←"}}, {"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
 }
 
 // shortcutsDialog writes the shortcuts list, its groups in two columns.
@@ -95,6 +95,8 @@ func (a *studio) escape() {
 	switch {
 	case a.dialog != "":
 		a.act("dialog-close")
+	case a.trial.on():
+		a.act("try-exit")
 	case a.presenting != "":
 		a.act("present-exit")
 	case a.board.cancelNote():
@@ -122,7 +124,12 @@ func (a *studio) overPage(src string) string {
 	}
 	var b strings.Builder
 	b.WriteString(src[:open+1] + " Overlay align=n {\n" + src[open+1:end] + "\nWindowKeys\n")
-	if a.dialog != "" {
+	switch a.dialog {
+	case "":
+	case "journeys":
+		// a menu: what is behind it stays as it is
+		b.WriteString("Veil color=\"#00000000\"\n")
+	default:
 		b.WriteString("Veil color=\"#00000066\"\n")
 	}
 	switch a.dialog {
@@ -134,6 +141,8 @@ func (a *studio) overPage(src string) string {
 		a.newProjectDialog(&b)
 	case "agents":
 		a.agentsDialog(&b)
+	case "journeys":
+		a.journeysMenu(&b)
 	}
 	b.WriteString("} }\n")
 	return b.String()

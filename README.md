@@ -73,6 +73,8 @@ one to check its own work. You watch it happen.
 - **The model at work, in the open.** What it changes lights up on the board, and one click takes it back.
 - **Notes that stay.** Pin the why to a screen. The model reads it before touching that screen again.
 - **A flow you can click.** Present a screen and walk the app through its links, with live widgets.
+- **A journey you can try.** Use the mockup as if it were the app, and see the clicks that did nothing and the
+  screens nobody can reach.
 - **An app you already have.** The `from_app` prompt reads your UI code and rebuilds its screens as a project.
 - **Plain text underneath.** A project exports to one `.gockup` file you can review and version; screens
   export to PNG.

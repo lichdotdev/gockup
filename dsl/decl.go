@@ -13,6 +13,7 @@ const (
 	FragmentDecl DeclKind = "fragment"
 	ScreenDecl   DeclKind = "screen"
 	NoteDecl     DeclKind = "note"
+	JourneyDecl  DeclKind = "journey"
 )
 
 // Decl is one top-level declaration kept on its own, as a project stores it.
@@ -26,7 +27,7 @@ type Decl struct {
 
 // Label names the declaration in error messages.
 func (d Decl) Label() string {
-	if d.Kind == ScreenDecl || d.Kind == NoteDecl {
+	if d.Kind != FragmentDecl {
 		return string(d.Kind) + " " + strconv.Quote(d.Name)
 	}
 	return string(d.Kind) + " " + d.Name
@@ -43,6 +44,9 @@ func ParseDecl(text string) (Decl, error) {
 	}
 	if len(f.Notes) == 1 {
 		return Decl{Kind: NoteDecl, Name: f.Notes[0].Name, Text: f.Notes[0].Source}, nil
+	}
+	if len(f.Journeys) == 1 {
+		return Decl{Kind: JourneyDecl, Name: f.Journeys[0].Name, Text: f.Journeys[0].Source}, nil
 	}
 	return Decl{Kind: ScreenDecl, Name: f.Screens[0].Name, Text: f.Screens[0].Source}, nil
 }
@@ -68,8 +72,8 @@ func parseOne(text string) (*File, error) {
 	if len(imports) > 0 {
 		return nil, &Error{imports[0].line, "a stored declaration cannot import; its project's fragments are already in scope"}
 	}
-	if n := len(f.Fragments) + len(f.Screens) + len(f.Notes); n != 1 {
-		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment, screen or note, got %d", n)}
+	if n := len(f.Fragments) + len(f.Screens) + len(f.Notes) + len(f.Journeys); n != 1 {
+		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment, screen, note or journey, got %d", n)}
 	}
 	return f, nil
 }
@@ -102,9 +106,15 @@ func ParseDecls(decls []Decl) (*File, error) {
 				return nil, fmt.Errorf("%s: duplicate note", label)
 			}
 		}
+		for _, j := range sub.Journeys {
+			if f.Journey(j.Name) != nil {
+				return nil, fmt.Errorf("%s: duplicate journey", label)
+			}
+		}
 		f.Fragments = append(f.Fragments, sub.Fragments...)
 		f.Screens = append(f.Screens, sub.Screens...)
 		f.Notes = append(f.Notes, sub.Notes...)
+		f.Journeys = append(f.Journeys, sub.Journeys...)
 	}
 	if err := expandFile(f); err != nil {
 		return nil, err
@@ -128,6 +138,9 @@ func SplitFile(path string) ([]Decl, error) {
 	}
 	for _, n := range f.Notes {
 		decls = append(decls, Decl{NoteDecl, n.Name, n.Source, ""})
+	}
+	for _, j := range f.Journeys {
+		decls = append(decls, Decl{JourneyDecl, j.Name, j.Source, ""})
 	}
 	return decls, nil
 }

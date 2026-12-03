@@ -101,6 +101,16 @@ var migrations = []string{
 	// the items as the user last saw them, JSON of prints by label; NULL
 	// before anything was kept
 	`ALTER TABLE projects ADD COLUMN seen TEXT`,
+	`CREATE TABLE journeys (
+		id         INTEGER PRIMARY KEY,
+		project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+		name       TEXT NOT NULL,
+		position   INTEGER NOT NULL,
+		source     TEXT NOT NULL,
+		grp        TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE (project_id, name)
+	)`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -116,7 +126,7 @@ const (
 
 // tables maps a declaration kind to the table holding it; it is also the
 // whitelist that keeps a kind from a client out of the SQL text.
-var tables = map[dsl.DeclKind]string{dsl.FragmentDecl: "components", dsl.ScreenDecl: "screens", dsl.NoteDecl: "notes"}
+var tables = map[dsl.DeclKind]string{dsl.FragmentDecl: "components", dsl.ScreenDecl: "screens", dsl.NoteDecl: "notes", dsl.JourneyDecl: "journeys"}
 
 // ErrNotFound is returned for a project or item that does not exist.
 var ErrNotFound = errors.New("not found")
@@ -307,7 +317,8 @@ func (d *DB) DeleteProject(name string) error {
 	return affected(res, err, "project "+name)
 }
 
-// Decls returns the project's components, its screens, then its notes, each in order.
+// Decls returns the project's components, its screens, its notes, then its
+// journeys, each in order.
 func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 	id, err := projectID(d.db, project)
 	if err != nil {
@@ -318,7 +329,7 @@ func (d *DB) Decls(project string) ([]dsl.Decl, error) {
 
 func decls(q querier, id int64) ([]dsl.Decl, error) {
 	var decls []dsl.Decl
-	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl, dsl.NoteDecl} {
+	for _, kind := range []dsl.DeclKind{dsl.FragmentDecl, dsl.ScreenDecl, dsl.NoteDecl, dsl.JourneyDecl} {
 		rows, err := q.Query("SELECT name, source, grp FROM "+tables[kind]+" WHERE project_id = ? ORDER BY position", id)
 		if err != nil {
 			return nil, err
@@ -1056,7 +1067,7 @@ func projectID(q querier, name string) (int64, error) {
 func table(kind dsl.DeclKind) (string, error) {
 	t, ok := tables[kind]
 	if !ok {
-		return "", fmt.Errorf("kind must be %q, %q or %q, got %q", dsl.ScreenDecl, dsl.FragmentDecl, dsl.NoteDecl, kind)
+		return "", fmt.Errorf("kind must be %q, %q, %q or %q, got %q", dsl.ScreenDecl, dsl.FragmentDecl, dsl.NoteDecl, dsl.JourneyDecl, kind)
 	}
 	return t, nil
 }

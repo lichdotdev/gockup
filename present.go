@@ -86,8 +86,7 @@ func (a *studio) presentScreen() string {
 	return b.String()
 }
 
-// layoutPresented lays the presented screen out live, in the middle of the
-// window at its own size, smaller when it does not fit; the arrow keys go
+// layoutPresented lays the presented screen out alone; the arrow keys go
 // through the page.
 func (a *studio) layoutPresented(gtx layout.Context) layout.Dimensions {
 	for {
@@ -103,19 +102,25 @@ func (a *studio) layoutPresented(gtx layout.Context) layout.Dimensions {
 			}
 		}
 	}
-	room := gtx.Constraints.Max
 	sc := a.file.Screen(a.presenting)
 	if sc == nil {
-		return layout.Dimensions{Size: room}
+		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
+	return layoutAlone(gtx, a.sess, sc, 0)
+}
+
+// layoutAlone lays sc out live in the middle of the window right of left, in
+// pixels, at its own size, smaller when it does not fit.
+func layoutAlone(gtx layout.Context, sess *Session, sc *dsl.Screen, left int) layout.Dimensions {
+	room := gtx.Constraints.Max
 	size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
-	free := room.Sub(image.Pt(0, 2*gtx.Dp(presentRoom)))
+	free := room.Sub(image.Pt(left, 2*gtx.Dp(presentRoom)))
 	k := min(1, float32(free.X)/float32(size.X), float32(free.Y)/float32(size.Y))
-	at := layout.FPt(room).Sub(layout.FPt(size).Mul(k)).Mul(0.5)
+	at := f32.Pt(float32(left), 0).Add(layout.FPt(room.Sub(image.Pt(left, 0))).Sub(layout.FPt(size).Mul(k)).Mul(0.5))
 	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops).Pop()
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(presentRadius)).Push(gtx.Ops).Pop()
 	fgtx := gtx
 	fgtx.Constraints = layout.Exact(size)
-	a.sess.Layout(fgtx, sc)
+	sess.Layout(fgtx, sc)
 	return layout.Dimensions{Size: room}
 }

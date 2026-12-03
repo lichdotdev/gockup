@@ -264,7 +264,7 @@ type studio struct {
 	// newName and newSystem are the New project dialog's field and pick.
 	newName, newSystem string
 	// dialog is the one over the window: "search", "shortcuts", "new-project",
-	// "agents" or none; searchQuery and searchPick the quick search's field and picked
+	// "agents", "journeys" or none; searchQuery and searchPick the quick search's field and picked
 	// result, dialogOpened counts the openings, for a field to start empty.
 	dialog string
 	// picked are the screens selected together on the board, two or more,
@@ -272,6 +272,10 @@ type studio struct {
 	picked []string
 	// presenting is the screen shown alone, live, for its flow to be tried
 	presenting string
+	// trial is the journey being tried; pathHidden, whether its path is out
+	// of the way, kept from one to the next.
+	trial      trial
+	pathHidden bool
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
@@ -449,6 +453,11 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Doc:    "the dialogs' backdrop: it dims the window and a click on it closes the dialog",
 		Props:  []Prop{{Name: "color", Type: Color, Default: textColor}},
 		Layout: a.layoutVeil,
+	})
+	ui.Register("Tried", Component{
+		Doc:    "the journey's screen, live",
+		Props:  []Prop{{Name: "left", Type: Number, Doc: "what the path takes of the window, dp"}},
+		Layout: a.layoutTried,
 	})
 	ui.Register("Presented", Component{
 		Doc:    "the screen being presented, live, in the middle of the window; the arrow keys go through the page",
@@ -753,7 +762,7 @@ func (a *studio) act(action string) {
 	var err error
 	switch verb {
 	case "home":
-		a.project, a.presenting = "", ""
+		a.project, a.presenting, a.trial = "", "", trial{}
 	case "toast-undo":
 		err = a.undoToast()
 	case "toast-go":
@@ -770,7 +779,7 @@ func (a *studio) act(action string) {
 		a.leavePage()
 	case "open":
 		a.paged = false
-		a.project, a.selKind, a.selName, a.presenting = arg, "", "", ""
+		a.project, a.selKind, a.selName, a.presenting, a.trial = arg, "", "", "", trial{}
 		a.opened = time.Now()
 		a.board, a.snaps = board{fit: true}, nil
 	case "tab":
@@ -794,6 +803,9 @@ func (a *studio) act(action string) {
 	case "dialog-close":
 		if a.dialog == "agents" {
 			a.closeAgents()
+		}
+		if a.dialog == "journeys" {
+			a.renaming = ""
 		}
 		a.dialog = ""
 	case "search-go":
@@ -957,6 +969,22 @@ func (a *studio) act(action string) {
 		a.exportProjectTo(arg)
 	case "import":
 		a.importPicked()
+	case "journeys":
+		a.dialog, a.menu = "journeys", ""
+	case "journey-new":
+		err = a.newJourney()
+	case "journey-rename":
+		a.renaming = arg
+	case "try":
+		a.try(arg)
+	case "try-back":
+		a.trialBack()
+	case "try-restart":
+		a.restartTrial()
+	case "try-path":
+		a.pathHidden = !a.pathHidden
+	case "try-exit":
+		a.trialExit()
 	case "present":
 		if a.selKind == dsl.ScreenDecl {
 			a.present(a.selName)
@@ -1128,6 +1156,8 @@ func (a *studio) renameItem(kind dsl.DeclKind, old, name string) error {
 		next, err = dsl.RenameScreen(a.decls, old, name)
 	case dsl.FragmentDecl:
 		next, err = dsl.RenameFragment(a.decls, old, name)
+	case dsl.JourneyDecl:
+		next, err = dsl.RenameJourney(a.decls, old, name)
 	case assetKind:
 		next, err = dsl.RenameAsset(a.decls, old, name)
 		assets = maps.Clone(a.assets)
@@ -1322,6 +1352,8 @@ func (a *studio) regen() {
 	switch {
 	case a.settings:
 		src = a.settingsScreen()
+	case a.trial.on():
+		src = a.trialScreen()
 	case a.presenting != "":
 		src = a.presentScreen()
 	case a.project != "":
@@ -1422,7 +1454,7 @@ func (a *studio) useDesignSystem() error {
 func (a *studio) loadProject() {
 	decls, err := a.db.Decls(a.project)
 	if errors.Is(err, store.ErrNotFound) {
-		a.project = ""
+		a.project, a.trial = "", trial{}
 		return
 	}
 	a.decls, a.loadErr = decls, err
@@ -1475,7 +1507,7 @@ func (a *studio) loadProject() {
 					break
 				}
 			}
-			if first.Kind != dsl.NoteDecl {
+			if first.Kind != dsl.NoteDecl && first.Kind != dsl.JourneyDecl {
 				a.selKind, a.selName = first.Kind, first.Name
 			}
 		}
@@ -1494,6 +1526,7 @@ func (a *studio) loadProject() {
 		a.enterPage(decls[i].Group)
 	}
 	a.canvas = a.canvasScreen()
+	a.keepTrying()
 }
 
 // canvasScreen is the selected screen, or the selected component laid out
@@ -1602,6 +1635,11 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("} }\n}\n")
 	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill top=6 bottom=6 left=6 right=8 { Flex axis=horizontal align=center spacing=8 {\n")
+	if a.dialog == "journeys" {
+		fmt.Fprintf(&b, "JourneysButton color=%q bg=%q\n", pickedText, pickedFill)
+	} else {
+		b.WriteString("JourneysButton\n")
+	}
 	if a.selKind == dsl.ScreenDecl {
 		b.WriteString("PresentButton\n")
 	}
@@ -1988,6 +2026,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
 			key.Filter{Name: "A", Required: key.ModShortcut},
 			key.Filter{Name: "P", Optional: key.ModShift},
+			key.Filter{Name: "J", Optional: key.ModShift},
 		)
 		if !ok {
 			break
@@ -2001,6 +2040,8 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			}
 		case e.Name == "P":
 			a.act("present")
+		case e.Name == "J":
+			a.act("journeys")
 		case e.Name == "A":
 			if a.selKind == dsl.ScreenDecl {
 				a.pickAll()

@@ -123,6 +123,24 @@ centered, scaled down to fit and never up. Its gotos navigate; ← and → and t
 (name, "i / n") go through its page in the board's order and stop at the ends. Esc, or the "Back to the
 board" pill, comes back with the last screen presented selected.
 
+## Trying a journey
+
+Present shows screens; trying a journey is using the app, to find where it fails. They stay two modes.
+
+- The route button beside ▶, or J, opens the journeys under the top bar: name, "Starts at Login", a click to try it,
+  a pencil and a bin. "New journey from Login" makes one from the selected screen, its name ready to be written. It is
+  a menu, so nothing behind it dims.
+- The window is the app, live and alone, as Present draws it, and the path in the sidebar's place: each screen gone
+  through, numbered, with what was clicked on it, the one it is on in coral. The last 8 are listed.
+- The bottom pill has a step back, the screen's name, start over, and the route button, which hides the path and
+  stays as it was left. There is no next: only the app's own links lead on.
+- What is typed stays on the way back; starting over clears it. A step back undoes the step, the app's own back
+  (`goto=back`) is one more.
+- At the end, the journey's `to` or a screen nothing leads out of, the path says "Got to Welcome in 4 steps" and
+  **what it showed**: the clicks that did nothing, in yellow, and the screens of its pages no click opens, in blue.
+  Three names at most, then "and 2 more"; with neither, one green line says so.
+- Esc goes back to the board with the screen it was on selected.
+
 ## Settings
 
 - Settings is a row at the foot of a project's sidebar, under a rule, there whatever the list's length (the
@@ -206,7 +224,7 @@ overview: it opens on the board, with every screen.
   changed screens are selected.
 - Over the cards, while there are any, a strip names the pages the model changed, four at most, each with how many
   screens and a click to open it: their cards can be far down. "Mark all as seen" at its right takes every mark off.
-- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present.
+- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present; the journeys are the project's, so their button stays.
 
 ## Dialogs
 

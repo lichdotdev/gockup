@@ -14,6 +14,12 @@ const WeightProp = "weight"
 // screen it names, to walk through a flow.
 const GotoProp = "goto"
 
+// Back is goto's value, an identifier, for where the user came from.
+const Back = "back"
+
+// IsBack reports whether a goto's value is Back, and not a screen so named.
+func IsBack(v Value) bool { return v.Kind == Ident && v.Str == Back }
+
 // IsUniversal reports whether every node takes the prop, whatever its type.
 func IsUniversal(name string) bool { return name == WeightProp || name == GotoProp }
 

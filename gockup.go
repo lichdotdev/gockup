@@ -19,6 +19,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -228,7 +229,7 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 			}
 			if p.Name == GotoProp {
 				// "" is no link: the default of a fragment's optional one
-				if p.Value.Kind != dsl.String || p.Value.Str != "" && f.Screen(p.Value.Str) == nil {
+				if !dsl.IsBack(p.Value) && (p.Value.Kind != dsl.String || p.Value.Str != "" && f.Screen(p.Value.Str) == nil) {
 					probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("goto must name a screen of this file, got %s", p.Value), File: p.File})
 				}
 				continue
@@ -274,6 +275,14 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		if n.On != "" && f.Screen(n.On) == nil {
 			label := dsl.Decl{Kind: dsl.NoteDecl, Name: n.Name}.Label()
 			probs = append(probs, Problem{Line: n.Line, Msg: fmt.Sprintf("on must name a screen of this project, got %q", n.On), File: label})
+		}
+	}
+	for _, j := range f.Journeys {
+		for _, end := range [][2]string{{"from", j.From}, {"to", j.To}} {
+			if end[1] != "" && f.Screen(end[1]) == nil {
+				label := dsl.Decl{Kind: dsl.JourneyDecl, Name: j.Name}.Label()
+				probs = append(probs, Problem{Line: j.Line, Msg: fmt.Sprintf("%s must name a screen of this project, got %q", end[0], end[1]), File: label})
+			}
 		}
 	}
 	return probs
@@ -338,6 +347,16 @@ type Session struct {
 	// Goto, when set, makes nodes with goto="Screen" clickable and is called
 	// with the screen to open; the preview sets it, offscreen renders do not.
 	Goto func(screen string)
+	// back does the same for goto=back; without it one does nothing.
+	back func()
+	// idle, when set, is called with what a click landed on and did nothing.
+	idle func(n *dsl.Node)
+	// clicked is the node whose goto runs; went tells one already ran this frame, and
+	// hit is the leaf a click landed on, with its path.
+	clicked *dsl.Node
+	went    bool
+	hit     *dsl.Node
+	hitPath string
 
 	reg   *Registry
 	state map[string]map[string]*stateEntry // by screen, then by node path and state type
@@ -384,7 +403,11 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 		bg, env = th.Background, &envEntry{key: ThemeKey{}, val: th.Value}
 	}
 	paint.FillShape(gtx.Ops, bg, clip.Rect{Max: gtx.Constraints.Max}.Op())
+	s.went, s.hit = false, nil
 	dims := s.layoutNode(gtx, sc.Root, sc.Root.Type, env)
+	if s.hit != nil && !s.went && !s.answers(s.hitPath) {
+		s.idle(s.hit)
+	}
 	// shortcut: state not requested this frame is dropped, so an adapter that
 	// skips laying out a child loses its state; track liveness per subtree if
 	// conditional or virtualized layouts appear.
@@ -402,11 +425,15 @@ func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
 	}
 	ctx := &Ctx{Gtx: gtx, node: n, comp: c, path: path, sess: s, env: env}
-	var dims layout.Dimensions
+	lay := c.Layout
 	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
-		dims = s.layoutGoto(ctx, v.Str)
-	} else {
-		dims = c.Layout(ctx)
+		lay = func(c *Ctx) layout.Dimensions { return s.layoutGoto(c, func() { s.Goto(v.Str) }) }
+	} else if dsl.IsBack(v) && s.back != nil {
+		lay = func(c *Ctx) layout.Dimensions { return s.layoutGoto(c, s.back) }
+	}
+	dims := lay(ctx)
+	if s.idle != nil && len(n.Children) == 0 && n.Type != "Spacer" && n.Type != "Box" {
+		s.watchClicks(ctx, dims.Size)
 	}
 	if h := s.highlight; h.off > 0 && n.WrittenAt(h.file, h.off) {
 		w := gtx.Dp(2)
@@ -428,9 +455,56 @@ var highlightColor = color.NRGBA{R: 0xff, G: 0x5f, B: 0x3d, A: 0xff}
 
 type gotoClick struct{ pressed bool }
 
+// watchClick tells the clicks on a leaf, which its own handlers get too.
+type watchClick struct{ pressed bool }
+
+// watchClicks notes a click on the node just laid out, size big: the last one
+// noted is the one on top.
+func (s *Session) watchClicks(c *Ctx, size image.Point) {
+	click := State[watchClick](c, nil)
+	for {
+		ev, ok := c.Gtx.Event(pointer.Filter{Target: click, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		switch e, _ := ev.(pointer.Event); e.Kind {
+		case pointer.Press:
+			click.pressed = e.Source != pointer.Mouse || e.Buttons.Contain(pointer.ButtonPrimary)
+		case pointer.Release:
+			if click.pressed {
+				s.hit, s.hitPath = c.node, c.path
+			}
+			click.pressed = false
+		case pointer.Cancel:
+			click.pressed = false
+		}
+	}
+	defer clip.Rect{Max: size}.Push(c.Gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(c.Gtx.Ops).Pop()
+	event.Op(c.Gtx.Ops, click)
+}
+
+// answers reports whether the node at path, or one it is in, does something
+// with a click of its own: it keeps a state other than a click's or a
+// scroll's, as a field or a switch does.
+func (s *Session) answers(path string) bool {
+	for key, e := range s.cur {
+		at, _, _ := strings.Cut(key, "|")
+		if at != path && !strings.HasPrefix(path, at+"/") {
+			continue
+		}
+		switch e.v.(type) {
+		case *widget.Clickable, *gotoClick, *watchClick, *layout.List, *widget.List:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // layoutGoto lays the node out and lays a click area over it that lets the
 // node's own pointer handlers see the same events.
-func (s *Session) layoutGoto(c *Ctx, screen string) layout.Dimensions {
+func (s *Session) layoutGoto(c *Ctx, open func()) layout.Dimensions {
 	click := State[gotoClick](c, nil)
 	for {
 		ev, ok := c.Gtx.Event(pointer.Filter{Target: click, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
@@ -443,7 +517,9 @@ func (s *Session) layoutGoto(c *Ctx, screen string) layout.Dimensions {
 			click.pressed = e.Source != pointer.Mouse || e.Buttons.Contain(pointer.ButtonPrimary)
 		case pointer.Release:
 			if click.pressed {
-				s.Goto(screen)
+				s.clicked = c.node
+				open()
+				s.went = true
 			}
 			click.pressed = false
 		case pointer.Cancel:

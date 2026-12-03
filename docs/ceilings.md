@@ -42,7 +42,11 @@ file is the trap alone.
 - **Events queued between two frames are in the last frame's places**: a handle that moves with what it
   drags (the sidebar's edge) measures from where it was laid out (`sideLaid`), or it overshoots and flickers.
 - **A goto passes its click on** to what is under it, so nested gotos all fire. Something that must take a
-  click alone, as a dialog's veil, is a builtin with an area of its own (`Veil`), never a `Box goto`.
+  click alone, as a dialog's veil, is a builtin with an area of its own (`Veil`), never a `Box goto`. Trying a
+  journey takes the innermost one only, as one step.
+- **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
+  `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
+  one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.
 - **The window's keys are read on every page** by the `WindowKeys` builtin `overPage` adds; a key for the
   whole window goes in `windowKeys` and in the `shortcuts` table, which Ctrl+/ shows.
 
@@ -63,7 +67,8 @@ file is the trap alone.
 - **A note's place lives in its source**: moving or editing a note in the window rewrites its declaration
   and drops the comments above it.
 - **`edit_item` refuses a rename that leaves a goto behind**; `rename_item` is the one that carries the
-  gotos, calls and notes along.
+  gotos, calls, notes and journeys along.
+- **A screen a journey starts at or goes to cannot be deleted** before the journey is, as one a goto leads to.
 - **The window serves MCP from its own connection** (`serveMCPHTTP`): the window learns of a write by
   SQLite's `data_version`, which only moves for another connection's writes.
 - **What the user has seen is a print of each item** (`seen.go`), kept in `projects.seen`: whatever differs is told as

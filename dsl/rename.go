@@ -7,15 +7,22 @@ import (
 )
 
 // RenameScreen renames a screen, every goto leading to it, the ones written
-// as a fragment's argument that reaches a goto inside it too, and the notes
-// pinned to it.
+// as a fragment's argument that reaches a goto inside it too, the notes
+// pinned to it and the journeys from it and to it.
 func RenameScreen(decls []Decl, old, name string) ([]Decl, error) {
 	if name == "" {
 		return nil, fmt.Errorf("a screen needs a name")
 	}
 	return renameStrings(decls, ScreenDecl, old, name, func(comp, prop string) bool {
-		return prop == GotoProp || comp == "note" && prop == "on"
+		return prop == GotoProp || comp == "note" && prop == "on" || comp == "journey" && (prop == "from" || prop == "to")
 	})
+}
+
+func RenameJourney(decls []Decl, old, name string) ([]Decl, error) {
+	if name == "" {
+		return nil, fmt.Errorf("a journey needs a name")
+	}
+	return renameStrings(decls, JourneyDecl, old, name, func(string, string) bool { return false })
 }
 
 // RenameAsset renames an asset in every Image src drawing it, the ones written
@@ -123,10 +130,10 @@ func renameStrings(decls []Decl, kind DeclKind, old, name string, target func(co
 				at = append(at, v)
 			}
 		}
-		if kind == ScreenDecl && d.Kind == ScreenDecl && d.Name == old {
+		if kind != "" && d.Kind == kind && d.Name == old {
 			// the header: screen "old"
 			for j, tk := range toks {
-				if tk.kind == tIdent && tk.text == "screen" && toks[j+1].kind == tString {
+				if tk.kind == tIdent && tk.text == string(kind) && toks[j+1].kind == tString {
 					at = append(at, toks[j+1])
 					break
 				}
