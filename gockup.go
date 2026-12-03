@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -214,8 +215,16 @@ func Errors(probs []Problem) []Problem {
 
 func (r *Registry) Validate(f *dsl.File) []Problem {
 	var probs []Problem
+	var on *dsl.Screen
 	var walk func(n *dsl.Node)
 	walk = func(n *dsl.Node) {
+		if n.Type == dsl.WhenNode {
+			probs = append(probs, checkWhen(on, n)...)
+			for _, ch := range n.Children {
+				walk(ch)
+			}
+			return
+		}
 		c, ok := r.comps[n.Type]
 		if !ok {
 			probs = append(probs, Problem{Line: n.Line, Msg: fmt.Sprintf("unknown component %q", n.Type), File: n.File})
@@ -231,6 +240,12 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				// "" is no link: the default of a fragment's optional one
 				if !dsl.IsBack(p.Value) && (p.Value.Kind != dsl.String || p.Value.Str != "" && f.Screen(p.Value.Str) == nil) {
 					probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("goto must name a screen of this file, got %s", p.Value), File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.SetProp {
+				if msg := checkSet(on, p.Value); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
 				continue
 			}
@@ -269,6 +284,10 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		}
 	}
 	for _, s := range f.Screens {
+		on = s
+		if s.Root.Type == dsl.WhenNode {
+			probs = append(probs, Problem{Line: s.Root.Line, Msg: fmt.Sprintf("screen %q cannot be a When: put it inside a layout", s.Name), File: s.Root.File})
+		}
 		walk(s.Root)
 	}
 	for _, n := range f.Notes {
@@ -286,6 +305,39 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		}
 	}
 	return probs
+}
+
+func checkWhen(on *dsl.Screen, n *dsl.Node) []Problem {
+	var probs []Problem
+	if len(n.Props) == 0 {
+		probs = append(probs, Problem{Line: n.Line, Msg: "When needs a state and its value: When error=yes", File: n.File})
+	}
+	for _, p := range n.Props {
+		if dsl.IsUniversal(p.Name) {
+			probs = append(probs, Problem{Line: p.Line, Msg: p.Name + " goes on what is inside a When, not on it", File: p.File})
+		} else if _, ok := on.StateOf(p.Name); !ok {
+			probs = append(probs, Problem{Line: p.Line, Msg: noState(on, p.Name), File: p.File})
+		}
+	}
+	return probs
+}
+
+func checkSet(on *dsl.Screen, v dsl.Value) string {
+	if v.Kind == dsl.String && v.Str == "" {
+		return "" // the default of a fragment's optional one
+	}
+	name, _, ok := dsl.ParseSet(v.Str)
+	if v.Kind != dsl.String || !ok {
+		return fmt.Sprintf("set must be a state and its value, \"error=yes\", got %s", v)
+	}
+	if _, ok := on.StateOf(name); !ok {
+		return noState(on, name)
+	}
+	return ""
+}
+
+func noState(on *dsl.Screen, name string) string {
+	return fmt.Sprintf("screen %q has no state %q: declare it first in its body, state %s=no", on.Name, name, name)
 }
 
 func checkValue(spec *Prop, v dsl.Value) string {
@@ -351,11 +403,22 @@ type Session struct {
 	back func()
 	// idle, when set, is called with what a click landed on and did nothing.
 	idle func(n *dsl.Node)
-	// clicked is the node whose goto runs; went tells one already ran this frame, and
+	// changed, when set, makes the nodes with a set change the screen's states,
+	// and is called after a click that did and opened no screen.
+	changed func()
+	// vars are the states changed, by screen; the others are as declared.
+	vars map[string]map[string]string
+	// screen is the one being laid out, and hidden the paths of its Whens not shown.
+	screen *dsl.Screen
+	hidden []string
+	// clicked is the node whose goto or set runs. This frame, acted tells one
+	// did, wrote that a set changed a state, went that a goto already ran, and
 	// hit is the leaf a click landed on, with its path.
 	clicked *dsl.Node
 	// measured are the gotos gotoAreas is after, by node.
 	measured map[*dsl.Node]int
+	acted    bool
+	wrote    bool
 	went     bool
 	hit      *dsl.Node
 	hitPath  string
@@ -405,16 +468,20 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 		bg, env = th.Background, &envEntry{key: ThemeKey{}, val: th.Value}
 	}
 	paint.FillShape(gtx.Ops, bg, clip.Rect{Max: gtx.Constraints.Max}.Op())
-	s.went, s.hit = false, nil
+	s.screen, s.hidden = sc, s.hidden[:0]
+	s.acted, s.wrote, s.went, s.hit = false, false, false, nil
 	dims := s.layoutNode(gtx, sc.Root, sc.Root.Type, env)
-	if s.hit != nil && !s.went && !s.answers(s.hitPath) {
+	if s.hit != nil && !s.acted && !s.answers(s.hitPath) {
 		s.idle(s.hit)
+	}
+	if s.wrote && !s.went {
+		s.changed()
 	}
 	// shortcut: state not requested this frame is dropped, so an adapter that
 	// skips laying out a child loses its state; track liveness per subtree if
-	// conditional or virtualized layouts appear.
+	// virtualized layouts appear. A When's comes back with what was typed in it.
 	for k, e := range s.cur {
-		if e.frame != s.frame {
+		if e.frame != s.frame && !slices.ContainsFunc(s.hidden, func(p string) bool { return strings.HasPrefix(k, p) }) {
 			delete(s.cur, k)
 		}
 	}
@@ -427,13 +494,12 @@ func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
 	}
 	ctx := &Ctx{Gtx: gtx, node: n, comp: c, path: path, sess: s, env: env}
-	lay := c.Layout
-	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
-		lay = func(c *Ctx) layout.Dimensions { return s.layoutGoto(c, func() { s.Goto(v.Str) }) }
-	} else if dsl.IsBack(v) && s.back != nil {
-		lay = func(c *Ctx) layout.Dimensions { return s.layoutGoto(c, s.back) }
+	var dims layout.Dimensions
+	if click := s.clickOf(n); click != nil {
+		dims = s.layoutClick(ctx, click)
+	} else {
+		dims = c.Layout(ctx)
 	}
-	dims := lay(ctx)
 	if i, ok := s.measured[n]; ok {
 		markArea(gtx.Ops, i, dims.Size)
 	}
@@ -459,6 +525,58 @@ type layerRef struct {
 var highlightColor = color.NRGBA{R: 0xff, G: 0x5f, B: 0x3d, A: 0xff}
 
 type gotoClick struct{ pressed bool }
+
+// clickOf is what a click on n does, its set before its goto; nil for nothing.
+func (s *Session) clickOf(n *dsl.Node) func() {
+	var open func()
+	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
+		open = func() { s.Goto(v.Str) }
+	} else if dsl.IsBack(v) && s.back != nil {
+		open = s.back
+	}
+	set, _ := n.Prop(dsl.SetProp)
+	name, value, ok := dsl.ParseSet(set.Str)
+	if !ok || s.changed == nil {
+		if open == nil {
+			return nil
+		}
+		return func() { open(); s.went = true }
+	}
+	return func() {
+		s.setState(name, value)
+		if open != nil {
+			open()
+			s.went = true
+		}
+	}
+}
+
+func (s *Session) setState(name, value string) {
+	if s.stateNow(s.screen, name) == value {
+		return
+	}
+	if s.vars == nil {
+		s.vars = map[string]map[string]string{}
+	}
+	if s.vars[s.screen.Name] == nil {
+		s.vars[s.screen.Name] = map[string]string{}
+	}
+	s.vars[s.screen.Name][name] = value
+	s.wrote = true
+}
+
+func (s *Session) stateNow(sc *dsl.Screen, name string) string {
+	if v, ok := s.vars[sc.Name][name]; ok {
+		return v
+	}
+	v, _ := sc.StateOf(name)
+	return v
+}
+
+// shows reports whether a When's states have its values.
+func (s *Session) shows(when *dsl.Node) bool {
+	return !slices.ContainsFunc(when.Props, func(p dsl.Prop) bool { return s.stateNow(s.screen, p.Name) != p.Value.Plain() })
+}
 
 // watchClick tells the clicks on a leaf, which its own handlers get too.
 type watchClick struct{ pressed bool }
@@ -507,9 +625,9 @@ func (s *Session) answers(path string) bool {
 	return false
 }
 
-// layoutGoto lays the node out and lays a click area over it that lets the
+// layoutClick lays the node out and lays a click area over it that lets the
 // node's own pointer handlers see the same events.
-func (s *Session) layoutGoto(c *Ctx, open func()) layout.Dimensions {
+func (s *Session) layoutClick(c *Ctx, do func()) layout.Dimensions {
 	click := State[gotoClick](c, nil)
 	for {
 		ev, ok := c.Gtx.Event(pointer.Filter{Target: click, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
@@ -522,9 +640,8 @@ func (s *Session) layoutGoto(c *Ctx, open func()) layout.Dimensions {
 			click.pressed = e.Source != pointer.Mouse || e.Buttons.Contain(pointer.ButtonPrimary)
 		case pointer.Release:
 			if click.pressed {
-				s.clicked = c.node
-				open()
-				s.went = true
+				s.clicked, s.acted = c.node, true
+				do()
 			}
 			click.pressed = false
 		case pointer.Cancel:
@@ -659,18 +776,30 @@ type Child struct {
 }
 
 func (c *Ctx) Children() []Child {
-	kids := make([]Child, len(c.node.Children))
+	return c.childrenOf(make([]Child, 0, len(c.node.Children)), c.node, c.path)
+}
+
+// childrenOf appends n's children, those of a When shown in its place.
+func (c *Ctx) childrenOf(kids []Child, parent *dsl.Node, at string) []Child {
 	env := c.env
-	for i, n := range c.node.Children {
-		path := fmt.Sprintf("%s/%d:%s", c.path, i, n.Type)
+	for i, n := range parent.Children {
+		path := fmt.Sprintf("%s/%d:%s", at, i, n.Type)
+		if n.Type == dsl.WhenNode {
+			if c.sess.shows(n) {
+				kids = c.childrenOf(kids, n, path)
+			} else {
+				c.sess.hidden = append(c.sess.hidden, path+"/")
+			}
+			continue
+		}
 		var w float32
 		if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
 			w = float32(v.Num)
 		}
-		kids[i] = Child{
+		kids = append(kids, Child{
 			Widget: func(gtx layout.Context) layout.Dimensions { return c.sess.layoutNode(gtx, n, path, env) },
 			Weight: w,
-		}
+		})
 	}
 	return kids
 }

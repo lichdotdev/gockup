@@ -144,6 +144,10 @@ Present shows screens; trying a journey is using the app, to find where it fails
   stays as it was left. There is no next: only the app's own links lead on.
 - What is typed stays on the way back; starting over clears it. A step back undoes the step, the app's own back
   (`goto=back`) is one more.
+- A click that changes the screen's state (`set`) is a step too, on the same screen: "With error=yes: you are here", and
+  the state beside the screen's name in the bottom pill. Only what is not as the screen starts is told. The state lasts
+  from a screen to the next; a step back undoes it and starting over clears it. The board and Present show every screen
+  as it starts.
 - At the end, the journey's `to` or a screen nothing leads out of, once through its `via`, the path says "Got to Welcome in 4 steps" and
   **what it showed**: the clicks that did nothing, in yellow, and the screens of its pages no click opens, in blue.
   Three names at most, then "and 2 more"; with neither, one green line says so.

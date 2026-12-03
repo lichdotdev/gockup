@@ -21,7 +21,9 @@ const Back = "back"
 func IsBack(v Value) bool { return v.Kind == Ident && v.Str == Back }
 
 // IsUniversal reports whether every node takes the prop, whatever its type.
-func IsUniversal(name string) bool { return name == WeightProp || name == GotoProp }
+func IsUniversal(name string) bool {
+	return name == WeightProp || name == GotoProp || name == SetProp
+}
 
 // SlotNode marks where a fragment places the children of the call.
 const SlotNode = "Slot"
@@ -42,7 +44,7 @@ type scope struct {
 func expandFile(f *File) error {
 	e := &expander{frags: map[string]*Fragment{}}
 	for _, fr := range f.Fragments {
-		if fr.Name == SlotNode || fr.Name == "screen" || fr.Name == "fragment" {
+		if fr.Name == SlotNode || fr.Name == WhenNode || fr.Name == "screen" || fr.Name == "fragment" {
 			return &Error{fr.Line, fmt.Sprintf("%q is reserved and cannot name a fragment", fr.Name)}
 		}
 		if prev, dup := e.frags[fr.Name]; dup {

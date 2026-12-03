@@ -36,6 +36,24 @@ were working (there, `goto=back` opens the screen the user came from), `note "Wh
 leaves context on the board for whoever reads the project next, the model included,
 `theme=` on a screen picks a look. [AUTHORING.md](AUTHORING.md) is the guide for mockups of many screens.
 
+A screen can also change in place while a journey is tried. `state` declares what can change and how it starts, `set`
+changes it on a click, and `When` has its children only while the states have the values it lists:
+
+```
+screen "Register" {
+  state error=no
+  Flex axis=vertical spacing=16 {
+    Editor hint="E-mail"
+    When error=yes { Caption text="That is not an e-mail yet" }
+    When error=no  { Button text="Create account" set="error=yes" }
+    When error=yes { Button text="Create account" goto="Welcome" }
+  }
+}
+```
+
+There are no expressions and nothing reads what is typed: a journey is played, not programmed. The board shows the screen
+as it starts; `render_screen` takes the state to draw it in.
+
 ## Projects
 
 A project holds screens and fragments (its reusable components) and draws with one design system, the one

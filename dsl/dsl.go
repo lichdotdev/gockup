@@ -99,6 +99,8 @@ type Screen struct {
 	Width, Height int
 	// Theme names one of the registry's themes; "" is its default look.
 	Theme string
+	// State are the names the screen's Whens look at, with what each starts as.
+	State []Prop
 	Root  *Node
 	Line  int
 	// Source is the declaration's text, the comments above it included.
@@ -474,7 +476,13 @@ func (p *parser) screen() (*Screen, error) {
 			return nil, &Error{pr.Line, fmt.Sprintf("unknown screen property %q", pr.Name)}
 		}
 	}
-	children, err := p.block()
+	if _, err := p.expect(tLBrace, "{"); err != nil {
+		return nil, err
+	}
+	if s.State, err = p.state(); err != nil {
+		return nil, err
+	}
+	children, err := p.nodes()
 	if err != nil {
 		return nil, err
 	}
@@ -489,6 +497,11 @@ func (p *parser) block() ([]*Node, error) {
 	if _, err := p.expect(tLBrace, "{"); err != nil {
 		return nil, err
 	}
+	return p.nodes()
+}
+
+// nodes reads the rest of a block, its closing brace included.
+func (p *parser) nodes() ([]*Node, error) {
 	var nodes []*Node
 	for p.peek().kind != tRBrace {
 		n, err := p.node()

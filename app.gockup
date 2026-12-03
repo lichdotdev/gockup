@@ -1025,11 +1025,11 @@ fragment TrialFinding text="" where="" color="#ffcf4a" {
 }
 
 // under the app being tried: a step back, where it is, start over, the path shown or not
-fragment TrialBar name="" back="#dccfc7" path="#ff9a80" pathBg="#3a2019" {
+fragment TrialBar name="" state="" back="#dccfc7" path="#ff9a80" pathBg="#3a2019" {
   Pill top=4 bottom=4 left=4 right=4 {
     Flex axis=horizontal align=center spacing=4 {
       Tip text="Step back" key="" { Box radius=999 goto="try-back" { Inset all=6 { Image src="back.svg" width=16 color=$back } } }
-      Inset left=4 right=4 { Text text=$name bold=true }
+      Inset left=4 right=4 { Flex axis=horizontal align=center spacing=6 { Text text=$name bold=true Text text=$state size=12 color="#9c8d84" } }
       Tip text="Start over" key="" { Box radius=999 goto="try-restart" { Inset all=6 { Image src="restart.svg" width=16 color="#dccfc7" } } }
       Tip text="Path" key="" { Box color=$pathBg radius=999 goto="try-path" { Inset all=6 { Image src="route.svg" width=16 color=$path } } }
     }

@@ -47,6 +47,9 @@ file is the trap alone.
 - **Where a goto is on its screen comes from Gio's semantic tree** (`Session.gotoAreas`): Gio tells no widget its
   place, so the screen is laid out once more, each goto labelled. It is as the screen opens, so on a live frame
   scrolled by hand the ring stays where the goto was.
+  A goto in a `When` not shown as the screen starts has no place: its arrow leaves from the frame's edge, with no ring.
+- **A `When` is never laid out**: `Ctx.Children` gives its parent what is in it, in its place, or nothing. So it takes no
+  `weight`, `goto` or `set`, cannot be a screen's root, and picking one in the layers outlines nothing.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
   `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
   one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.

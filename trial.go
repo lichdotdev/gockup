@@ -3,8 +3,8 @@ package gockup
 import (
 	"fmt"
 	"image"
+	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -41,6 +41,10 @@ type trialStep struct {
 	screen string
 	// did is what was clicked on the screen to leave it, "" on the last.
 	did string
+	// vars are the states as the step began, by screen, and state those of
+	// this one that are not as it starts, "error=yes".
+	vars  map[string]map[string]string
+	state string
 	// from are the screens goto=back goes back through, the last first left.
 	from []string
 }
@@ -84,6 +88,9 @@ func (a *studio) restartTrial() {
 			a.walk(from[n-1], from[:n-1])
 		}
 	}
+	t.sess.changed = func() {
+		a.walk(t.screen(), t.steps[len(t.steps)-1].from)
+	}
 	t.sess.idle = func(n *dsl.Node) {
 		if c := (idleClick{nodeText(n), t.screen()}); !slices.Contains(t.idle, c) {
 			t.idle = append(t.idle, c)
@@ -97,7 +104,7 @@ func (a *studio) restartTrial() {
 // click runs both, the outer first, and is one step.
 func (a *studio) innermost() {
 	if a.trial.sess.went {
-		a.trialBack()
+		a.trial.dropStep()
 	}
 }
 
@@ -105,7 +112,7 @@ func (a *studio) innermost() {
 func (a *studio) walk(screen string, from []string) {
 	t := &a.trial
 	t.steps[len(t.steps)-1].did = nodeText(t.sess.clicked)
-	t.steps = append(t.steps, trialStep{screen: screen, from: from})
+	t.steps = append(t.steps, trialStep{screen: screen, from: from, vars: cloneVars(t.sess.vars), state: a.stateText(screen)})
 	a.regen()
 	a.invalidate()
 }
@@ -113,10 +120,39 @@ func (a *studio) walk(screen string, from []string) {
 // trialBack takes the last step back, as if it was not walked.
 func (a *studio) trialBack() {
 	t := &a.trial
-	if n := len(t.steps); n > 1 {
-		t.steps = t.steps[:n-1]
-		t.steps[n-2].did = ""
+	if len(t.steps) > 1 {
+		t.dropStep()
+		t.sess.vars = cloneVars(t.steps[len(t.steps)-1].vars)
 	}
+}
+
+func (t *trial) dropStep() {
+	n := len(t.steps)
+	t.steps = t.steps[:n-1]
+	t.steps[n-2].did = ""
+}
+
+func cloneVars(vars map[string]map[string]string) map[string]map[string]string {
+	out := make(map[string]map[string]string, len(vars))
+	for screen, v := range vars {
+		out[screen] = maps.Clone(v)
+	}
+	return out
+}
+
+// stateText tells the states of screen that are not as it starts.
+func (a *studio) stateText(screen string) string {
+	sc := a.file.Screen(screen)
+	if sc == nil {
+		return ""
+	}
+	var out []string
+	for _, p := range sc.State {
+		if now := a.trial.sess.stateNow(sc, p.Name); now != p.Value.Plain() {
+			out = append(out, p.Name+"="+now)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func (a *studio) trialExit() {
@@ -235,8 +271,8 @@ func (a *studio) trialScreen() string {
 	} else {
 		a.trialPath(&b)
 	}
-	fmt.Fprintf(&b, "Inset left=%d bottom=16 { Flex axis=vertical { Spacer weight=1\nFlex axis=horizontal { Spacer weight=1\nTrialBar name=%q back=%q path=%q pathBg=%q\nSpacer weight=1 } } }\n",
-		left, t.screen(), back, path, pathBg)
+	fmt.Fprintf(&b, "Inset left=%d bottom=16 { Flex axis=vertical { Spacer weight=1\nFlex axis=horizontal { Spacer weight=1\nTrialBar name=%q state=%q back=%q path=%q pathBg=%q\nSpacer weight=1 } } }\n",
+		left, t.screen(), t.steps[len(t.steps)-1].state, back, path, pathBg)
 	b.WriteString("} }\n")
 	return b.String()
 }
@@ -256,15 +292,17 @@ func (a *studio) trialPath(b *strings.Builder) {
 	}
 	for i := first; i < len(t.steps); i++ {
 		s := t.steps[i]
-		n := strconv.Itoa(i + 1)
+		row, did := "TrialHere", "You are here"
 		switch {
 		case i < len(t.steps)-1:
-			fmt.Fprintf(b, "TrialStep n=%q name=%q did=%q\n", n, s.screen, "Clicked "+s.did)
+			row, did = "TrialStep", "Clicked "+s.did
 		case arrived:
-			fmt.Fprintf(b, "TrialHere n=%q name=%q did=\"The end\"\n", n, s.screen)
-		default:
-			fmt.Fprintf(b, "TrialHere n=%q name=%q did=\"You are here\"\n", n, s.screen)
+			did = "The end"
 		}
+		if s.state != "" {
+			did = "With " + s.state + ": " + strings.ToLower(did[:1]) + did[1:]
+		}
+		fmt.Fprintf(b, "%s n=\"%d\" name=%q did=%q\n", row, i+1, s.screen, did)
 	}
 	if arrived {
 		a.trialFindings(b)
