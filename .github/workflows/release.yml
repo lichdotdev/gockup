@@ -87,7 +87,7 @@ jobs:
       - name: Package for Linux
         if: matrix.goos == 'linux'
         run: |
-          cp LICENSE README.md packaging/gockup.desktop packaging/gockup.svg packaging/desktop.sh "$RUNNER_TEMP/out/"
+          cp LICENSE appicons/LICENSE-lobe-icons README.md packaging/gockup.desktop packaging/gockup.svg packaging/desktop.sh "$RUNNER_TEMP/out/"
           tar czf "$RUNNER_TEMP/dist/$NAME.tar.gz" -C "$RUNNER_TEMP/out" .
 
       - name: Package for macOS
@@ -95,7 +95,7 @@ jobs:
         run: |
           packaging/bundle.sh "$RUNNER_TEMP/out/gockup" "${VERSION%%-*}" "$RUNNER_TEMP/out"
           rm "$RUNNER_TEMP/out/gockup"
-          cp LICENSE README.md "$RUNNER_TEMP/out/"
+          cp LICENSE appicons/LICENSE-lobe-icons README.md "$RUNNER_TEMP/out/"
           COPYFILE_DISABLE=1 tar czf "$RUNNER_TEMP/dist/$NAME.tar.gz" -C "$RUNNER_TEMP/out" .
 
       - name: Package for Windows
@@ -106,7 +106,7 @@ jobs:
           choco install innosetup -y --no-progress
           out="$(cygpath -w "$RUNNER_TEMP/out")" dist="$(cygpath -w "$RUNNER_TEMP/dist")"
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DVersion=$VERSION" "/DArch=$GOARCH" "/DBin=$out\\gockup.exe" "/DOut=$dist" packaging/gockup.iss
-          cp LICENSE README.md "$RUNNER_TEMP/out/"
+          cp LICENSE appicons/LICENSE-lobe-icons README.md "$RUNNER_TEMP/out/"
           cd "$RUNNER_TEMP/out" && 7z a "$dist\\$NAME.zip" "./*"
 
       # Installed as a user would and opened, before anything is published. The

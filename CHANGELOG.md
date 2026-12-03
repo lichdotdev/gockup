@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `install.sh` no longer adds the MCP server to Claude Code: gockup does, when it opens.
+- The database is brought up to date when this version opens it, and an older gockup no longer does: after updating,
+  close the open window and restart the agents that run `gockup mcp`.
 
 ### Fixed
 

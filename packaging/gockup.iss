@@ -33,6 +33,7 @@ ChangesEnvironment=yes
 [Files]
 Source: "{#Bin}"; DestDir: "{app}"; DestName: "gockup.exe"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"
+Source: "..\appicons\LICENSE-lobe-icons"; DestDir: "{app}"
 
 [Icons]
 Name: "{autoprograms}\gockup"; Filename: "{app}\gockup.exe"
