@@ -493,7 +493,7 @@ fragment ThemeSegment name="" bg="#00000000" color="#9c8d84" open="" {
 
 // starts presenting the selected screen
 fragment PresentButton {
-  Tip text="Present" key="P" {
+  Tip text="Present" key="P" side=below {
     Box radius=999 goto="present" { Inset all=6 { Image src="play.svg" width=16 color="#9c8d84" } }
   }
 }
@@ -891,7 +891,7 @@ fragment AgentsMain text="" open="" {
 }
 
 fragment JourneysButton color="#9c8d84" bg="#00000000" {
-  Tip text="Try a journey" key="J" {
+  Tip text="Try a journey" key="J" side=below {
     Box color=$bg radius=999 goto="journeys" { Inset all=6 { Image src="route.svg" width=16 color=$color } }
   }
 }

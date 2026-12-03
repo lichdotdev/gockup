@@ -265,7 +265,7 @@ light); a click on the veil or Esc closes it and does nothing else.
   always live. A frame that is live but not selected takes no clicks itself: a click selects it.
 - Tools as in Figma: Move (V) drags frames and, on the bare board, draws a box to pick them; Hand (H, or
   Space or Ctrl held, or the middle button, or scrolling) pans; Note (N) places a note. Each tool shows its
-  name and shortcuts in a tooltip.
+  name and shortcuts in a tooltip, above it; the top bar's open below, where there is room.
 - Frames are picked together by Shift+click (on a picked one, it leaves), by the box (the frames it
   touches; with Shift, added) or Ctrl+A (the page's); Esc or a click on one frame goes back to one. Each
   picked frame is outlined, the whole of them in a coral hairline 4dp out, the crumbs say "3 screens",

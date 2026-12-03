@@ -160,8 +160,11 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 		},
 	)
 	call := m.Stop()
-	// above the child, centered, drawn after everything else so nothing covers it
+	// centered on the child, drawn after everything else so nothing covers it
 	at := image.Pt((dims.Size.X-tip.Size.X)/2, -tip.Size.Y-gtx.Dp(8))
+	if c.String("side") == "below" {
+		at.Y = dims.Size.Y + gtx.Dp(8)
+	}
 	m = op.Record(gtx.Ops)
 	st := op.Offset(at).Push(gtx.Ops)
 	call.Add(gtx.Ops)
@@ -483,9 +486,10 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		},
 	})
 	ui.Register("Tip", Component{
-		Doc:      "shows text and a shortcut in a tooltip above its child while the pointer is over it",
+		Doc:      "shows text and a shortcut in a tooltip beside its child while the pointer is over it",
 		Children: true,
-		Props:    []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}},
+		Props: []Prop{{Name: "text", Type: String}, {Name: "key", Type: String},
+			{Name: "side", Type: Enum, Enum: []string{"above", "below"}, Doc: "below for a child at the window's top, where there is no room above"}},
 		Layout: func(c *Ctx) layout.Dimensions {
 			return layoutTip(c, th)
 		},
