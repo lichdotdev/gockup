@@ -20,11 +20,11 @@ import (
 // way is the screens a journey goes through, the first it starts at.
 type way struct {
 	steps []wayStep
-	// ordered is a single way, the shortest to the journey's end; a journey
-	// with no end has every screen its start leads to.
+	// ordered is a single way; a journey with no end has every screen its
+	// start leads to.
 	ordered bool
-	// lost is a journey whose end no click leads to.
-	lost bool
+	// lost is the screen it is via or to that no click leads to, "" for none.
+	lost string
 }
 
 type wayStep struct {
@@ -38,9 +38,39 @@ func (w way) step(screen string) int {
 	return slices.IndexFunc(w.steps, func(s wayStep) bool { return s.screen == screen })
 }
 
-// wayThrough finds the screens from leads to, the nearest first, or the
-// shortest way to one of them.
-func wayThrough(f *dsl.File, from, to string) way {
+// wayOf finds the way of a journey: the shortest to its end, through the
+// screen it is via, or every screen its start leads to when it has neither.
+func wayOf(f *dsl.File, j *dsl.Journey) way {
+	if j.Via == "" && j.To == "" {
+		return way{steps: reachable(f, j.From)}
+	}
+	w := way{steps: []wayStep{{j.From, -1, -1}}, ordered: true}
+	for _, to := range []string{j.Via, j.To} {
+		if to == "" {
+			continue
+		}
+		last := len(w.steps) - 1
+		all := reachable(f, w.steps[last].screen)
+		i := slices.IndexFunc(all, func(s wayStep) bool { return s.screen == to })
+		if i < 0 {
+			w.lost = to
+			return w
+		}
+		var leg []wayStep
+		for ; i > 0; i = all[i].prev {
+			leg = append(leg, all[i])
+		}
+		slices.Reverse(leg)
+		for k := range leg {
+			leg[k].prev = last + k
+		}
+		w.steps = append(w.steps, leg...)
+	}
+	return w
+}
+
+// reachable are the screens from leads to, the nearest first, itself the first.
+func reachable(f *dsl.File, from string) []wayStep {
 	all := way{steps: []wayStep{{from, -1, -1}}}
 	for i := 0; i < len(all.steps); i++ {
 		sc := f.Screen(all.steps[i].screen)
@@ -53,22 +83,7 @@ func wayThrough(f *dsl.File, from, to string) way {
 			}
 		}
 	}
-	if to == "" {
-		return all
-	}
-	end := all.step(to)
-	if end < 0 {
-		return way{steps: all.steps[:1], ordered: true, lost: true}
-	}
-	var steps []wayStep
-	for i := end; i >= 0; i = all.steps[i].prev {
-		steps = append(steps, all.steps[i])
-	}
-	slices.Reverse(steps)
-	for i := range steps {
-		steps[i].prev = i - 1
-	}
-	return way{steps: steps, ordered: true}
+	return all.steps
 }
 
 // areaLabel starts the semantic labels gotoAreas finds the gotos by.
@@ -113,7 +128,7 @@ func (a *studio) loadJourneys() {
 	a.ways, a.board.flags, a.board.onWay = map[string]way{}, nil, map[string]bool{}
 	if a.file != nil {
 		for _, j := range a.file.Journeys {
-			w := wayThrough(a.file, j.From, j.To)
+			w := wayOf(a.file, j)
 			a.ways[j.Name] = w
 			a.board.flags = append(a.board.flags, journeyFlag{name: j.Name, from: j.From})
 			for _, s := range w.steps {
@@ -200,8 +215,8 @@ func (a *studio) journeysSection(b *strings.Builder) {
 			fmt.Fprintf(&rows, "JourneyStep n=%q name=%q did=%q open=%q\n", n, s.screen, did, "toast-go:sel:screen:"+s.screen)
 			room += journeyStepRoom
 		}
-		if w.lost {
-			fmt.Fprintf(&rows, "Inset left=30 top=4 bottom=4 { Text text=%q size=12 color=%q }\n", "No click leads to "+a.file.Journey(f.name).To, warnColor)
+		if w.lost != "" {
+			fmt.Fprintf(&rows, "Inset left=30 top=4 bottom=4 { Text text=%q size=12 color=%q }\n", "No click leads to "+w.lost, warnColor)
 			room += journeyStepRoom
 		}
 	}

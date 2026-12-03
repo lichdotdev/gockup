@@ -278,7 +278,7 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		}
 	}
 	for _, j := range f.Journeys {
-		for _, end := range [][2]string{{"from", j.From}, {"to", j.To}} {
+		for _, end := range [][2]string{{"from", j.From}, {"via", j.Via}, {"to", j.To}} {
 			if end[1] != "" && f.Screen(end[1]) == nil {
 				label := dsl.Decl{Kind: dsl.JourneyDecl, Name: j.Name}.Label()
 				probs = append(probs, Problem{Line: j.Line, Msg: fmt.Sprintf("%s must name a screen of this project, got %q", end[0], end[1]), File: label})

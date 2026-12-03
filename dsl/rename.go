@@ -8,13 +8,13 @@ import (
 
 // RenameScreen renames a screen, every goto leading to it, the ones written
 // as a fragment's argument that reaches a goto inside it too, the notes
-// pinned to it and the journeys from it and to it.
+// pinned to it and the journeys from it, through it and to it.
 func RenameScreen(decls []Decl, old, name string) ([]Decl, error) {
 	if name == "" {
 		return nil, fmt.Errorf("a screen needs a name")
 	}
 	return renameStrings(decls, ScreenDecl, old, name, func(comp, prop string) bool {
-		return prop == GotoProp || comp == "note" && prop == "on" || comp == "journey" && (prop == "from" || prop == "to")
+		return prop == GotoProp || comp == "note" && prop == "on" || comp == "journey" && (prop == "from" || prop == "via" || prop == "to")
 	})
 }
 

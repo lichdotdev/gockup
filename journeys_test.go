@@ -20,7 +20,7 @@ func screensOf(w way) string {
 	return strings.Join(out, " ")
 }
 
-func TestWayThrough(t *testing.T) {
+func TestWayOf(t *testing.T) {
 	f, err := dsl.Parse(`
 screen "A" { Flex { Box goto="Long" Box goto=back Box goto="B" } }
 screen "Long" { Box goto="Longer" }
@@ -31,17 +31,27 @@ screen "Alone" { Box }`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := wayThrough(f, "A", "End")
+	w := wayOf(f, &dsl.Journey{From: "A", To: "End"})
 	if screensOf(w) != "A B End" || !w.ordered || w.steps[1].link != 1 || w.steps[2].link != 1 || w.steps[2].prev != 1 {
 		t.Errorf("the shortest way: %+v", w)
 	}
-	if w := wayThrough(f, "A", ""); screensOf(w) != "A Long B Longer End" || w.ordered {
+	if w := wayOf(f, &dsl.Journey{From: "A", To: ""}); screensOf(w) != "A Long B Longer End" || w.ordered {
 		t.Errorf("no end: %+v", w)
 	}
-	if w := wayThrough(f, "A", "Alone"); screensOf(w) != "A" || !w.lost {
+	if w := wayOf(f, &dsl.Journey{From: "A", To: "Alone"}); screensOf(w) != "A" || w.lost != "Alone" {
 		t.Errorf("an end no click leads to: %+v", w)
 	}
-	if w := wayThrough(f, "A", "A"); screensOf(w) != "A" || w.lost {
+	w = wayOf(f, &dsl.Journey{From: "A", Via: "Longer", To: "End"})
+	if screensOf(w) != "A Long Longer End" || w.steps[3].prev != 2 || w.steps[1].link != 0 {
+		t.Errorf("via Longer: %+v", w)
+	}
+	if w := wayOf(f, &dsl.Journey{From: "A", Via: "B"}); screensOf(w) != "A B" || !w.ordered {
+		t.Errorf("via B with no end: %+v", w)
+	}
+	if w := wayOf(f, &dsl.Journey{From: "A", Via: "Alone", To: "End"}); w.lost != "Alone" {
+		t.Errorf("via a screen no click leads to: %+v", w)
+	}
+	if w := wayOf(f, &dsl.Journey{From: "A", To: "A"}); screensOf(w) != "A" || w.lost != "" {
 		t.Errorf("to where it starts: %+v", w)
 	}
 }

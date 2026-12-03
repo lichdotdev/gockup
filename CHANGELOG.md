@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gockup export`, which writes the `.gockup` file and its assets.
 - **Journeys**: name a way through your mockup, from the screen it starts at to the one it is meant to get to. The board
   flags where each starts and marks the screens it goes through; a click on the flag lights the way, numbered, with what
-  is clicked on each screen. J, or the route button beside Present, lists them in the sidebar.
+  is clicked on each screen: the shortest way, or the one through a screen you name with `via`. J, or the route button beside Present, lists them in the sidebar.
 - **Try a journey**: use the mockup as if it were the app. The path shows each screen and what you clicked, and at the
   end, the clicks that did nothing and the screens no click opens.
 - `goto=back`, for a back arrow or a Cancel: while a journey is tried, it opens the screen the user came from.

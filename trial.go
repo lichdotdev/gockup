@@ -28,6 +28,7 @@ const (
 type trial struct {
 	journey string // "" when none is
 	from    string
+	via     string
 	to      string
 	// sess is the trial's own: what is typed in it starts empty and lasts
 	// from a screen to the next.
@@ -61,7 +62,7 @@ func (a *studio) try(name string) {
 		return
 	}
 	a.dialog, a.menu, a.renaming, a.picked = "", "", "", nil
-	a.trial = trial{journey: j.Name, from: j.From, to: j.To}
+	a.trial = trial{journey: j.Name, from: j.From, via: j.Via, to: j.To}
 	a.restartTrial()
 }
 
@@ -172,9 +173,13 @@ func nodeText(n *dsl.Node) string {
 }
 
 // arrived reports whether the trial is where the journey ends: the screen it
-// is to, or without one, a screen nothing leads out of.
+// is to, or without one, a screen nothing leads out of, once through the
+// screen it is via.
 func (a *studio) arrived() bool {
 	t := &a.trial
+	if t.via != "" && !slices.ContainsFunc(t.steps, func(s trialStep) bool { return s.screen == t.via }) {
+		return false
+	}
 	if t.to != "" {
 		return t.screen() == t.to
 	}
@@ -185,7 +190,7 @@ func (a *studio) arrived() bool {
 // pages the trial walked.
 func (a *studio) unopened() []string {
 	t := &a.trial
-	reached := wayThrough(a.file, t.from, "")
+	reached := way{steps: reachable(a.file, t.from)}
 	pages := map[string]bool{}
 	for _, d := range a.decls {
 		if d.Kind == dsl.ScreenDecl && slices.ContainsFunc(t.steps, func(s trialStep) bool { return s.screen == d.Name }) {

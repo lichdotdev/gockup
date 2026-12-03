@@ -9,7 +9,8 @@ What a mockup of more than one screen needs, learned building lich's screens wit
 - A screen per **state** of a flow (Session → Menu → Confirm); `goto="Screen"` on the node you would click
   links them, so the app walks the flow; `goto=back` on a back arrow or a Cancel opens, while a journey is tried,
   wherever the user came from.
-- A **journey** per thing the user came to do (`journey "Create account" from="Login" to="Welcome"`). Trying it
+- A **journey** per thing the user came to do (`journey "Create account" from="Login" to="Welcome"`). The board
+  shows the shortest way there: `via="Register"` takes it through a screen that one skips. Trying it
   tells the clicks that did nothing and the screens no click opens: link every step, the ways out too.
 - `theme=light` on a screen draws it in another look of the registry; copy a screen to compare both.
 - Files are for versioning: `export` writes a project as one `.gockup`, `import` reads one back (its own

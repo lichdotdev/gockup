@@ -131,7 +131,7 @@ Present shows screens; trying a journey is using the app, to find where it fails
   title of every screen one goes through. Nothing has to be opened to know it is there.
 - A click on the flag **lights** it, the board staying where it is: its screens outlined in coral and numbered, a ring
   around what is clicked on each, the arrow leaving from it, and the rest dimmed, with no other arrows. The way is the
-  shortest to the journey's end; one with no end lights every screen its start leads to, with no numbers. The
+  shortest to the journey's end, through the screen it is `via` if it names one; one with no end lights every screen its start leads to, with no numbers. The
   selected frame, when not on the way, is outlined in gray. A second click or Esc turns it off.
 - The lit journey has a bar at the board's bottom left: name, how many screens, "Try it". The flag's ▶ tries it too.
 - The sidebar's **Journeys** are listed only when asked for, by the route button beside ▶, J, or a route mark, which
@@ -144,7 +144,7 @@ Present shows screens; trying a journey is using the app, to find where it fails
   stays as it was left. There is no next: only the app's own links lead on.
 - What is typed stays on the way back; starting over clears it. A step back undoes the step, the app's own back
   (`goto=back`) is one more.
-- At the end, the journey's `to` or a screen nothing leads out of, the path says "Got to Welcome in 4 steps" and
+- At the end, the journey's `to` or a screen nothing leads out of, once through its `via`, the path says "Got to Welcome in 4 steps" and
   **what it showed**: the clicks that did nothing, in yellow, and the screens of its pages no click opens, in blue.
   Three names at most, then "and 2 more"; with neither, one green line says so.
 - Esc goes back to the board with the screen it was on selected.

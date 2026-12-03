@@ -60,8 +60,9 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
 - goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
   goto=back, an identifier, opens the screen the user came from while a journey is tried.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
-    journey "Create account" from="Login" to="Welcome"
-  from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). Link every
+    journey "Create account" from="Login" via="Register" to="Welcome"
+  from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
+  the shortest way; via, optional, is a screen it must go through when a shorter one skips the point. Link every
   step with a goto: the journey tells the clicks that did nothing and the screens no click opens.
 - Notes give context on the board, for the user and for you: why a screen is the way it is, what is
   still to do. One line each, on its own item:
@@ -264,7 +265,7 @@ var (
 	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's, note's or journey's name"}
 	groupArg        = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
 	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
-	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … }, a note \"Name\" on=\"Screen\" status=todo text=\"…\" or a journey \"Name\" from=\"Screen\" to=\"Screen\""}
+	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … }, a note \"Name\" on=\"Screen\" status=todo text=\"…\" or a journey \"Name\" from=\"Screen\" via=\"Screen\" to=\"Screen\""}
 	tools           = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg})},

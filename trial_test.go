@@ -115,6 +115,20 @@ func TestTryingAJourney(t *testing.T) {
 	}
 }
 
+func TestTryingAJourneyViaAScreenDoesNotEndWithoutIt(t *testing.T) {
+	s := newJourneyStudio(t)
+	if err := s.a.db.Put("P", "", dsl.Decl{Kind: dsl.JourneyDecl, Name: "Create account", Text: `journey "Create account" from="Login" via="Locked" to="Welcome"`}); err != nil {
+		t.Fatal(err)
+	}
+	s.a.refresh()
+	s.act("try:Create account")
+	s.clickApp(20, 20)
+	s.clickApp(20, 20)
+	if s.a.trial.screen() != "Welcome" || s.a.arrived() {
+		t.Errorf("on %q, arrived %v; want Welcome, not arrived", s.a.trial.screen(), s.a.arrived())
+	}
+}
+
 func TestTryingTellsTheClicksThatDidNothing(t *testing.T) {
 	s := newTrial(t)
 	s.clickApp(20, 130)
