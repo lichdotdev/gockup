@@ -215,7 +215,8 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 				"(reusable components). Every project is drawn with one design system, chosen when it is created. Start with list_design_systems: " +
 				"when the user's own is not installed, import it first (it tells how: write an adapter, then add_design_system), and tell the user you are doing so. " +
 				"Then list_projects; create_project names the design system, and list_components shows its components. " +
-				"Add or replace one screen or fragment per write_item, change one with edit_item and always check them with render_screen.",
+				"Add or replace one screen or fragment per write_item, change one with edit_item and always check them with render_screen. " +
+				"To version a project in the user's repository, run `gockup export \"<project>\" -o <file>.gockup` in a shell: it writes the file and the project's assets beside it.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
