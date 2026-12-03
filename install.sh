@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs the latest gockup release, with its launcher, and registers its MCP
-# server with Claude Code. On Arch with yay or paru it comes from the AUR, unless
-# GOCKUP_BIN or GOCKUP_VERSION asks for another place or release.
+# Installs the latest gockup release, with its launcher. On Arch with yay or paru
+# it comes from the AUR, unless GOCKUP_BIN or GOCKUP_VERSION asks for another
+# place or release.
 set -eu
 
 repo="https://github.com/lichdotdev/gockup"
@@ -89,13 +89,4 @@ if [ -n "$first" ] && ! cmp -s "$first" "$bin/gockup"; then
 	echo "another gockup, $first, comes first on your PATH: remove it to use this one"
 fi
 
-if command -v claude >/dev/null; then
-	# from /: a server the current directory's project alone has does not count
-	if (cd / && claude mcp get gockup) >/dev/null 2>&1; then
-		echo "Claude Code already has a gockup MCP server"
-	else
-		claude mcp add --scope user gockup -- "$bin/gockup" mcp
-	fi
-else
-	echo "add it to your MCP client: $bin/gockup mcp (stdio)"
-fi
+echo "open gockup: it connects your coding agents to its MCP server"

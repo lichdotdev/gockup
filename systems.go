@@ -32,6 +32,8 @@ type systems struct {
 	// layoutMu, when set, is the window's: a render lays out only while it
 	// holds it, the design systems' text shapers being the window's too.
 	layoutMu sync.Locker
+	// mcpURL is where the window serves MCP, "" when it does not.
+	mcpURL string
 }
 
 func newSystems(list []System, src *sourceWatch) *systems {

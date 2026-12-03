@@ -170,9 +170,41 @@ const (
 	darkPreview  = `ground="#13100E" surface="#1A1614" line="#3A302B" accent="#FF5F3D"`
 )
 
+// mcpSettings is the settings section of the agents; the theme's is "".
+const mcpSettings = "mcp"
+
 // settingsScreen is the settings page, laid out as a project: its sections
 // in the floating sidebar, the open one beside it filling the window.
 func (a *studio) settingsScreen() string {
+	var b strings.Builder
+	b.WriteString("screen \"settings\" { Overlay align=nw {\nBox color=\"#0e0b0a\" fill=true { Spacer }\n")
+	fmt.Fprintf(&b, "Sidebar width=%d {\nSettingsHead\n", a.sideWidth)
+	title := "Appearance"
+	row := func(name, icon, section string) {
+		iconColor, bg, color := "#9c8d84", "#00000000", "#bbaca3"
+		if a.section == section {
+			title, iconColor, bg, color = name, "#ff5f3d", pickedFill, pickedText
+		}
+		fmt.Fprintf(&b, "Row name=%q icon=%q iconColor=%q bg=%q color=%q open=%q\n", name, icon, iconColor, bg, color, "settings-section:"+section)
+	}
+	row("Appearance", "sun.svg", "")
+	row("MCP", "code.svg", mcpSettings)
+	b.WriteString("}\n")
+	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#1a1614\" radius=16 border=1 borderColor=\"#302824\" fill=true {\n", a.sidebarSpan())
+	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
+	fmt.Fprintf(&b, "Flex axis=vertical spacing=14 align=stretch {\nText text=%q size=20 bold=true\nHLine\n}\n", title)
+	if a.section == mcpSettings {
+		b.WriteString("Scroll axis=vertical spacing=20 weight=1 {\n")
+		a.mcpSection(&b)
+		b.WriteString("}\n")
+	} else {
+		a.appearanceSection(&b)
+	}
+	b.WriteString("} } } } }\n} }\n")
+	return b.String()
+}
+
+func (a *studio) appearanceSection(b *strings.Builder) {
 	picked, _ := a.db.Setting(themeSetting)
 	if picked == "" {
 		picked = "system"
@@ -181,26 +213,18 @@ func (a *studio) settingsScreen() string {
 	if a.systemLight {
 		now = "light"
 	}
-	var b strings.Builder
-	b.WriteString("screen \"settings\" { Overlay align=nw {\nBox color=\"#0e0b0a\" fill=true { Spacer }\n")
-	fmt.Fprintf(&b, "Sidebar width=%d {\nSettingsHead\n", a.sideWidth)
-	fmt.Fprintf(&b, "Row name=\"Appearance\" icon=\"sun.svg\" iconColor=\"#ff5f3d\" bg=%q color=%q\n}\n", pickedFill, pickedText)
-	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#1a1614\" radius=16 border=1 borderColor=\"#302824\" fill=true {\n", a.sidebarSpan())
-	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
-	b.WriteString("Flex axis=vertical spacing=14 align=stretch {\nText text=\"Appearance\" size=20 bold=true\nHLine\n}\n")
-	b.WriteString("Flex axis=vertical spacing=10 {\nFlex axis=vertical spacing=2 {\nText text=\"Theme\" size=15\n")
-	fmt.Fprintf(&b, "Text text=%q size=12 color=\"#9c8d84\"\n}\n", "System follows your computer's, "+now+" now.")
+	b.WriteString("Flex axis=vertical spacing=10 {\n")
+	fmt.Fprintf(b, "SettingsTitle title=\"Theme\" text=%q\n", "System follows your computer's, "+now+" now.")
 	b.WriteString("Box color=\"#13100e\" radius=12 border=1 borderColor=\"#302824\" { Inset all=4 { Flex axis=horizontal spacing=4 {\n")
 	segment := func(name, choice, preview string) {
 		bg, color := "#00000000", "#9c8d84"
 		if picked == choice {
 			bg, color = "#302824", "#fbf3ee"
 		}
-		fmt.Fprintf(&b, "ThemeSegment name=%q bg=%q color=%q open=%q { %s }\n", name, bg, color, "theme:"+choice, preview)
+		fmt.Fprintf(b, "ThemeSegment name=%q bg=%q color=%q open=%q { %s }\n", name, bg, color, "theme:"+choice, preview)
 	}
 	segment("Light", "light", "ThemePreview "+lightPreview)
 	segment("Dark", "dark", "ThemePreview "+darkPreview)
 	segment("System", "system", "Overlay align=se { Inset right=12 bottom=10 { ThemePreview "+lightPreview+" } ThemePreview "+darkPreview+" }")
-	b.WriteString("} } }\n}\n} }\n} } }\n} }\n")
-	return b.String()
+	b.WriteString("} } }\n}\n")
 }

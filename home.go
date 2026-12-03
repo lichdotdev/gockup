@@ -72,7 +72,7 @@ func (a *studio) systemsScreen() string {
 		b.WriteString(strings.Repeat("Spacer weight=1\n", homeColumns-len(row)) + "}\n")
 	}
 	copyText := "Copy"
-	if a.copied {
+	if a.copied == askForDesignSystem {
 		copyText = "Copied"
 	}
 	fmt.Fprintf(&b, "AddSystemCard ask=%q copyText=%q copy=%q\n} }\n", askForDesignSystem, copyText, "copy:"+askForDesignSystem)

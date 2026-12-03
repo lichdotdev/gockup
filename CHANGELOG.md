@@ -9,7 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **gockup connects your coding agents itself.** The first time it opens, it finds Claude Code, Codex, Cursor, Gemini
+  CLI, opencode and Copilot CLI on your computer and adds its MCP server to the ones you pick; one you install later
+  is offered on the projects page.
+- **Settings › MCP**: what each agent has of gockup, to connect, disconnect or update, and what any other MCP client
+  takes.
 - **A click on the notice of what the model changed** goes to the screen or the component it names.
+
+### Changed
+
+- `install.sh` no longer adds the MCP server to Claude Code: gockup does, when it opens.
 
 ## [0.2.0] - 2026-12-03
 

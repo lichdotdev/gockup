@@ -88,6 +88,7 @@ func (sys *systems) serveMCPHTTP(path, addr string) error {
 		db.Close()
 		return err
 	}
+	sys.mcpURL = "http://" + l.Addr().String() + "/mcp"
 	go func() {
 		err := http.Serve(l, sys.mcpHandler(db))
 		if !errors.Is(err, net.ErrClosed) {

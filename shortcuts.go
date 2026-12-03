@@ -132,6 +132,8 @@ func (a *studio) overPage(src string) string {
 		a.shortcutsDialog(&b)
 	case "new-project":
 		a.newProjectDialog(&b)
+	case "agents":
+		a.agentsDialog(&b)
 	}
 	b.WriteString("} }\n")
 	return b.String()

@@ -68,6 +68,15 @@ file is the trap alone.
   SQLite's `data_version`, which only moves for another connection's writes.
 - **One window a port**: a second window on the same address cannot serve MCP and says so in its status;
   give it another `-mcp`.
+- **Claude Code and Codex are written by their own commands** (`agents.go`), Codex read by it too: Claude Code
+  rewrites `~/.claude.json` while it runs and would lose an edit, and Codex's settings are TOML. The others' JSON is
+  edited in place (`jsonc.go`), comments and order kept; one that does not parse is refused.
+- **An agent is on the computer when its command is on the PATH**, the window's or the user's shell's (or its app is
+  in `/Applications`, for Cursor): a Cursor run from an AppImage is not found.
+- **A settings directory moved by a variable** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) is followed
+  only when the window was started with it: from the desktop's launcher it often is not.
+- **The SVG reader drops a path whose arc flags are written together** (`0 00-.9`), and an SVG sized in `em`: the
+  agents' marks, from Lobe Icons, were rewritten without either.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
   client's tool list does not refresh.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.

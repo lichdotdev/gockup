@@ -41,11 +41,10 @@ Linux and macOS:
 curl -fsSL https://raw.githubusercontent.com/lichdotdev/gockup/main/install.sh | sh
 ```
 
-It installs the app, with its entry in the applications menu or in `~/Applications`, puts the `gockup` command in
-`~/.local/bin`, and adds its MCP server to Claude Code. On Arch with `yay` or `paru` it installs `gockup-bin` from
-the AUR instead. Any other MCP client takes `gockup mcp` over stdio.
+It installs the app, with its entry in the applications menu or in `~/Applications`, and puts the `gockup` command in
+`~/.local/bin`. On Arch with `yay` or `paru` it installs `gockup-bin` from the AUR instead.
 
-Or from a package manager, which leaves the MCP server to you (`claude mcp add --scope user gockup -- gockup mcp`):
+Or from a package manager:
 
 ```sh
 brew install --cask lichdotdev/tap/gockup   # macOS
@@ -53,10 +52,10 @@ yay -S gockup-bin                           # Arch, from the AUR
 ```
 
 On Windows, run the
-[installer](https://github.com/lichdotdev/gockup/releases/latest/download/gockup_windows_amd64_setup.exe) and then
-`claude mcp add --scope user gockup -- gockup mcp`.
+[installer](https://github.com/lichdotdev/gockup/releases/latest/download/gockup_windows_amd64_setup.exe).
 
-Open gockup, and talk to your model:
+Open gockup: it finds the coding agents on your computer (Claude Code, Codex, Cursor, Gemini CLI, opencode, Copilot
+CLI) and connects the ones you pick. Any other MCP client takes `gockup mcp` over stdio. Then talk to your model:
 
 > Add my design system at ~/code/my-app/ui to gockup
 

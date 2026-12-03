@@ -252,14 +252,16 @@ type studio struct {
 	settings bool
 	// systemsTab is the home showing the design systems, not the projects.
 	systemsTab bool
+	// section is the settings' open section: "" is Appearance, or mcpSettings.
+	section string
+	agents  agentsUI
 	// clip is text for the clipboard, written by the next frame; copied is
-	// whether the last action was a copy.
-	clip   string
-	copied bool
+	// what the last action copied, "" for one that did not.
+	clip, copied string
 	// newName and newSystem are the New project dialog's field and pick.
 	newName, newSystem string
-	// dialog is the one over the window: "search", "shortcuts", "new-project"
-	// or none; searchQuery and searchPick the quick search's field and picked
+	// dialog is the one over the window: "search", "shortcuts", "new-project",
+	// "agents" or none; searchQuery and searchPick the quick search's field and picked
 	// result, dialogOpened counts the openings, for a field to start empty.
 	dialog string
 	// picked are the screens selected together on the board, two or more,
@@ -307,6 +309,11 @@ func (sys *systems) app(db *store.DB, serve func() string) error {
 	a.status = serve()
 	a.loadTheme(systemLight())
 	go a.watch()
+	go func() {
+		useShellPath()
+		a.checkAgents()
+		a.askAboutAgents()
+	}()
 	if r.src != nil {
 		go r.src.run(func(bin string) {
 			a.mu.Lock()
@@ -732,7 +739,7 @@ func (a *studio) act(action string) {
 		return
 	}
 	verb, arg, _ := strings.Cut(action, ":")
-	a.status, a.copied = "", verb == "copy"
+	a.status, a.copied = "", ""
 	if slices.Contains([]string{"home", "open", "move", "drop", "dup", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
 		// the toast's Undo goes back past the model's changes only: once the
 		// user changes something too, it would take theirs as well
@@ -779,12 +786,21 @@ func (a *studio) act(action string) {
 	case "shortcuts":
 		a.dialog, a.menu = "shortcuts", ""
 	case "dialog-close":
+		if a.dialog == "agents" {
+			a.closeAgents()
+		}
 		a.dialog = ""
 	case "search-go":
 		i, _ := strconv.Atoi(arg)
 		a.searchGo(i)
 	case "settings":
-		a.settings, a.menu, a.dialog = true, "", ""
+		a.settings, a.section, a.menu, a.dialog = true, "", "", ""
+	case "settings-section":
+		a.section = arg
+		if arg == mcpSettings {
+			clear(a.agents.failed)
+			go a.checkAgents()
+		}
 	case "settings-close":
 		a.settings = false
 	case "folder":
@@ -879,7 +895,20 @@ func (a *studio) act(action string) {
 			}
 		}
 	case "copy":
-		a.clip = arg
+		a.clip, a.copied = arg, arg
+	case "agent-pick":
+		a.pickAgent(arg)
+	case "agents-connect":
+		a.connectPicked()
+	case "agent-connect":
+		a.connectAgent(arg)
+	case "agent-off":
+		a.disconnectAgent(arg)
+	case "agent-dismiss":
+		a.sawAgents(arg)
+	case "agent-copy":
+		err = a.copyAgentEntry(arg)
+		a.copied = action
 	case "del-project":
 		if a.confirmed(action) {
 			err = a.db.DeleteProject(arg)
@@ -1324,6 +1353,7 @@ func (a *studio) homeScreen() string {
 	var b strings.Builder
 	b.WriteString(`screen "home" { Page {` + "\n")
 	a.homeHead(&b)
+	a.agentNotices(&b)
 	ps, err := a.db.Projects()
 	if err != nil {
 		fmt.Fprintf(&b, "Notice text=%q color=%q textColor=%q\n", err.Error(), "#2e131b", errColor)

@@ -97,6 +97,9 @@ takes the first that draws the file unless `-ds` names one.
 
 ## MCP
 
+The projects window connects the coding agents it finds on the computer, at its first start or in Settings › MCP:
+each gets one entry, `gockup`, that runs `gockup mcp` for all the user's projects. The rest is for any other client.
+
 The projects window serves MCP over HTTP while it is open, on the database it shows (`-mcp addr` moves it,
 `-mcp ""` turns it off):
 

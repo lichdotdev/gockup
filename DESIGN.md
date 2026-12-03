@@ -131,8 +131,27 @@ board" pill, comes back with the last screen presented selected.
 - Laid out as a project: the sections are rows in the floating sidebar, under "← Settings"; the open one
   fills the rest of the window as a card titled level with the sidebar's title. The ground is the plain
   one of the pages: the dots are the board's alone.
+- The sections are Appearance and MCP. A part of a section is its name at 15 over a line at 12, then what it holds.
 - Theme is a selector of the app in miniature in each theme (ground, sidebar, top bar, a frame), System
   showing both, overlapped; each preview keeps its own theme's colors whatever theme shows it.
+
+## Agents
+
+gockup sets up its own MCP server: nothing else does, the install script included.
+
+- The first start that finds an agent without it opens **Connect your agents**, a 560dp dialog: a row each, its
+  mark in a 32dp tile tinted with its color, its name over the settings file, a coral checkbox, all picked. Nothing
+  is written before "Connect 4". Then each row tells its state, the title how many were connected, and the one thing
+  left to do is said: restart them, and what to ask.
+- gockup asks about an agent once. One installed later is a row over the projects, "opencode is on this computer
+  now", with Connect and Dismiss, not the dialog again.
+- Settings › MCP lists the agents on the computer: Connected (Disconnect beside it), Old entry in amber, when it
+  starts a gockup that is gone (Update), Not connected (Connect). The ones not there are a line under the list. Any
+  other agent has the command and the window's address to copy. With none found, the section says which it looks for.
+- One that fails keeps its row, why in pink under the name, with "Copy the entry" and "Try again"; its settings stay
+  as they were.
+- The marks are Lobe Icons' (`appicons/agent-*.svg`, MIT), in the brand's color, the same in both themes; a black or
+  white brand takes the text's.
 
 ## Sidebar
 

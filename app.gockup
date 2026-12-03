@@ -743,3 +743,118 @@ fragment UsageRow icon="screen.svg" iconColor="#4db5ff" name="" count="" open=""
     }
   }
 }
+
+// what a part of a settings section is, over it
+fragment SettingsTitle title="" text="" {
+  Flex axis=vertical spacing=2 {
+    Text text=$title size=15
+    Text text=$text size=12 color="#9c8d84"
+  }
+}
+
+// text to paste somewhere else, and the way to copy it
+fragment CopyBox text="" copyText="Copy" copy="" {
+  Box color="#13100e" radius=8 border=1 borderColor="#302824" {
+    Inset top=9 bottom=9 left=12 right=10 {
+      Flex axis=horizontal align=center spacing=10 {
+        Text text=$text color="#dccfc7" weight=1
+        Flex axis=horizontal align=center spacing=6 goto=$copy {
+          Image src="copy.svg" width=14 color="#9c8d84"
+          Text text=$copyText size=12 color="#9c8d84"
+        }
+      }
+    }
+  }
+}
+
+fragment AgentList {
+  Box color="#1a1614" radius=10 border=1 borderColor="#302824" { Flex axis=vertical align=stretch { Slot } }
+}
+
+// a coding agent: its mark, its name over a detail, and at the right (the Slot) what can be done with it
+fragment AgentRow name="" detail="" detailColor="#9c8d84" icon="" color="#fbf3ee" tint="#fbf3ee26" open="" {
+  Box goto=$open {
+    Inset top=10 bottom=10 left=14 right=14 {
+      Flex axis=horizontal align=center spacing=12 {
+        Sized width=32 height=32 { Overlay { Box color=$tint radius=8 fill=true { Spacer } Image src=$icon width=18 color=$color } }
+        Flex axis=vertical spacing=2 weight=1 {
+          Text text=$name size=15
+          Text text=$detail size=12 color=$detailColor
+        }
+        Slot
+      }
+    }
+  }
+}
+
+fragment AgentState text="" color="#34e08f" {
+  Flex axis=horizontal align=center spacing=6 {
+    Box color=$color radius=999 { Sized width=7 height=7 { Spacer } }
+    Text text=$text size=12 color=$color
+  }
+}
+
+fragment AgentButton text="" open="" {
+  Box color="#00000000" radius=999 border=1 borderColor="#3a302b" goto=$open {
+    Inset top=5 bottom=5 left=12 right=12 { Text text=$text size=13 color="#dccfc7" }
+  }
+}
+
+// whether the agent is one to connect
+fragment AgentPick bg="#ff5f3d" line="#ff5f3d" mark="#0e0b0a" {
+  Sized width=18 height=18 { Overlay { Box color=$bg radius=5 border=1 borderColor=$line fill=true { Spacer } Image src="check.svg" width=12 color=$mark } }
+}
+
+// no agent gockup knows is on this computer
+fragment AgentsNone text="" {
+  Box color="#00000000" radius=10 border=1 borderColor="#302824" {
+    Inset all=20 {
+      Flex axis=vertical spacing=4 {
+        Text text="None found on this computer" color="#dccfc7"
+        Text text=$text size=12 color="#9c8d84"
+      }
+    }
+  }
+}
+
+// the Connect dialog, over its rows and its foot (the Slot)
+fragment AgentsBox title="" text="" {
+  Sized width=560 {
+    Box color="#231d1a" radius=14 border=1 borderColor="#3a302b" {
+      Flex axis=vertical align=stretch {
+        Inset top=14 bottom=14 left=20 right=16 {
+          Flex axis=horizontal align=center {
+            Text text=$title size=16 bold=true weight=1
+            Keycap text="Esc"
+          }
+        }
+        HLine
+        Inset top=16 bottom=18 left=20 right=20 {
+          Flex axis=vertical spacing=16 align=stretch {
+            Text text=$text color="#bbaca3"
+            Slot
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment AgentsFoot text="" {
+  Flex axis=horizontal align=center spacing=10 {
+    Text text=$text size=12 color="#9c8d84" weight=1
+    Slot
+  }
+}
+
+fragment AgentsCancel {
+  Box color="#00000000" radius=999 border=1 borderColor="#3a302b" goto="dialog-close" {
+    Inset top=7 bottom=7 left=14 right=14 { Text text="Not now" bold=true color="#dccfc7" }
+  }
+}
+
+fragment AgentsMain text="" open="" {
+  Box color="#ff5f3d" radius=999 goto=$open {
+    Inset top=7 bottom=7 left=16 right=16 { Text text=$text bold=true color="#0e0b0a" }
+  }
+}
