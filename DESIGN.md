@@ -43,8 +43,8 @@ A status color tints its own background at `1f` alpha (the status pill).
 
 Every dark color has a light one that takes its role (`lightColors` in `theme.go`, the one place they are
 listed): ground `#f7f1eb` with `#dbccbf` dots, white surfaces with `#ebe0d7` borders, text `#241a15`,
-`#5e4c43`, `#948177`, the accent a deeper `#d93d1f` for contrast on white. Frames get a hairline
-`#ebe0d7` edge, white on the light ground. The theme follows the system's (read when the app opens) until
+`#5e4c43`, `#948177`, the accent a deeper `#d93d1f` for contrast on white. Frames, and the screen
+presented or tried, get a hairline `#ebe0d7` edge, or a white or cream one is lost in the light ground. The theme follows the system's (read when the app opens) until
 the user picks Light or Dark in the settings; System, the default, follows it again.
 
 ### Shape

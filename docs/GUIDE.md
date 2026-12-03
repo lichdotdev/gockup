@@ -133,7 +133,8 @@ Tools: `list_design_systems`, `add_design_system`, `remove_design_system`, `list
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment, note or journey; the whole project is validated, nothing invalid is written), `edit_item`
 (replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
-`render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
+`render_overview` (every screen on one PNG), `try_journey` (the model walks a journey click by click, with live widgets, and is told
+what each click did, the ones that did nothing and the screens no click opens). Keep the projects window open to watch the model work live.
 
 The `from_app` prompt (`/mcp__gockup__from_app` in Claude Code) mocks up an app you already have: the
 model reads its UI code and rebuilds every screen as a project, with your design system's components,

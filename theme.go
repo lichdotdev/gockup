@@ -77,8 +77,9 @@ var (
 	}()
 )
 
-// frameEdge outlines the frames that have no other outline: none in the dark,
-// where white frames stand out; a hairline in the light.
+// frameEdge outlines the board's frames that have no other outline and the
+// screen presented or tried: none in the dark, where white frames stand out; a
+// hairline in the light.
 var frameEdge color.NRGBA
 
 // applyTheme sets the Go code's colors for the light theme or the dark one.

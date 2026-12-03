@@ -76,7 +76,8 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
     journey "Create account" from="Login" via="Register" to="Welcome"
   from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
   the shortest way; via, optional, is a screen it must go through when a shorter one skips the point. Link every
-  step with a goto: the journey tells the clicks that did nothing and the screens no click opens.
+  step with a goto: the journey tells the clicks that did nothing and the screens no click opens. try_journey walks it
+  with your clicks: do it after linking a flow, and tell the user where you got stuck.
 - Notes give context on the board, for the user and for you: why a screen is the way it is, what is
   still to do. One line each, on its own item:
     note "Why the eye" on="Login" status=decided x=40 y=600 text="The user asked for it in the review."
@@ -235,6 +236,7 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 				"when the user's own is not installed, import it first (it tells how: write an adapter, then add_design_system), and tell the user you are doing so. " +
 				"Then list_projects; create_project names the design system, and list_components shows its components. " +
 				"Add or replace one screen or fragment per write_item, change one with edit_item and always check them with render_screen. " +
+				"Once a flow is linked, write its journey and walk it with try_journey before showing it. " +
 				"To version a project in the user's repository, run `gockup export \"<project>\" -o <file>.gockup` in a shell: it writes the file and the project's assets beside it.",
 		}, nil
 	case "ping":
@@ -362,6 +364,21 @@ var (
 				"project": projectArg,
 				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 1"},
 			}, "project")},
+		{"name": "try_journey", "description": "Use the mockup as its user would: walk a journey from its start, with live widgets, and see where it gets stuck. " +
+			"Every call starts over and does all the clicks, so add one to the list after looking at the picture of where the last got to. " +
+			"Click what someone who only sees the picture would, not what the source says is linked; then tell the user the clicks that did nothing, " +
+			"the screens no click opens and where it was not clear what to do. Nothing is written.",
+			"inputSchema": schema(map[string]any{
+				"project": projectArg,
+				"journey": map[string]any{"type": "string", "description": "the journey's name"},
+				"clicks": map[string]any{"type": "array", "description": "what is done, in order; none shows where the journey starts",
+					"items": map[string]any{"type": "object", "properties": map[string]any{
+						"text":   map[string]any{"type": "string", "description": "click what says exactly this: a button's text, a field's hint"},
+						"x":      map[string]any{"type": "number", "description": "with y, click this point instead, in dp: an icon, or one of two with the same text"},
+						"y":      map[string]any{"type": "number"},
+						"scroll": map[string]any{"type": "number", "description": "turn the wheel instead of clicking, in dp, down when positive; at x and y, or the screen's middle"},
+					}}},
+			}, "project", "journey")},
 	}
 )
 
@@ -382,6 +399,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		Group        *string           `json:"group"`
 		SVG          string            `json:"svg"`
 		DesignSystem string            `json:"design_system"`
+		Journey      string            `json:"journey"`
+		Clicks       []walkClick       `json:"clicks"`
 		Places       map[string]struct {
 			X float32 `json:"x"`
 			Y float32 `json:"y"`
@@ -516,6 +535,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
+	case "try_journey":
+		return s.tryJourney(args.Project, args.Journey, args.Clicks)
 	}
 	return toolResult{}, fmt.Errorf("unknown tool %q", name)
 }

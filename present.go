@@ -11,6 +11,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 
 	"github.com/lichdotdev/gockup/dsl"
@@ -117,6 +118,10 @@ func layoutAlone(gtx layout.Context, sess *Session, sc *dsl.Screen, left int) la
 	free := room.Sub(image.Pt(left, 2*gtx.Dp(presentRoom)))
 	k := min(1, float32(free.X)/float32(size.X), float32(free.Y)/float32(size.Y))
 	at := f32.Pt(float32(left), 0).Add(layout.FPt(room.Sub(image.Pt(left, 0))).Sub(layout.FPt(size).Mul(k)).Mul(0.5))
+	w := gtx.Dp(1)
+	edge := image.Rectangle{Min: at.Round(), Max: at.Add(layout.FPt(size).Mul(k)).Round()}.Inset(-w)
+	// under the screen, not stroked as the board's: a 1px stroke there falls on half pixels and fades
+	paint.FillShape(gtx.Ops, frameEdge, clip.UniformRRect(edge, int(float32(gtx.Dp(presentRadius))*k)+w).Op(gtx.Ops))
 	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops).Pop()
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(presentRadius)).Push(gtx.Ops).Pop()
 	fgtx := gtx

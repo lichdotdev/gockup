@@ -15,6 +15,7 @@ What a mockup of more than one screen needs, learned building lich's screens wit
 - A **journey** per thing the user came to do (`journey "Create account" from="Login" to="Welcome"`). The board
   shows the shortest way there: `via="Register"` takes it through a screen that one skips. Trying it
   tells the clicks that did nothing and the screens no click opens: link every step, the ways out too.
+  The model tries it with `try_journey`: ask it to book, sign up or give up halfway, and to tell where it got stuck.
 - `theme=light` on a screen draws it in another look of the registry; copy a screen to compare both.
 - Files are for versioning: `export` writes a project as one `.gockup`, `import` reads one back (its own
   `import "lib/…"` lines inlined). Outside a project, a library file shared with `import` still works.

@@ -71,50 +71,58 @@ func (a *studio) try(name string) {
 }
 
 func (a *studio) restartTrial() {
-	t := &a.trial
-	t.steps, t.idle = []trialStep{{screen: t.from}}, nil
-	t.sess = NewSession(a.reg)
-	t.sess.SetAssets(a.assets)
+	sess := NewSession(a.reg)
+	sess.SetAssets(a.assets)
 	// called while a frame is laid out, with a.mu already held
-	t.sess.Goto = func(screen string) {
-		a.innermost()
-		at := t.steps[len(t.steps)-1]
-		a.walk(screen, append(slices.Clone(at.from), at.screen))
+	a.trial.start(sess, func() *dsl.File { return a.file }, func() {
+		a.regen()
+		a.invalidate()
+	})
+}
+
+// start begins the trial at its first screen, on a new session. file is the
+// project as it is now, and moved is called after each click it notes.
+func (t *trial) start(sess *Session, file func() *dsl.File, moved func()) {
+	t.steps, t.idle, t.sess = []trialStep{{screen: t.from}}, nil, sess
+	walk := func(screen string, from []string) {
+		t.walk(file(), screen, from)
+		moved()
 	}
-	t.sess.back = func() {
-		a.innermost()
+	sess.Goto = func(screen string) {
+		t.innermost()
+		at := t.steps[len(t.steps)-1]
+		walk(screen, append(slices.Clone(at.from), at.screen))
+	}
+	sess.back = func() {
+		t.innermost()
 		from := t.steps[len(t.steps)-1].from
 		if n := len(from); n > 0 {
-			a.walk(from[n-1], from[:n-1])
+			walk(from[n-1], from[:n-1])
 		}
 	}
-	t.sess.changed = func() {
-		a.walk(t.screen(), t.steps[len(t.steps)-1].from)
+	sess.changed = func() {
+		walk(t.screen(), t.steps[len(t.steps)-1].from)
 	}
-	t.sess.idle = func(n *dsl.Node) {
+	sess.idle = func(n *dsl.Node) {
 		if c := (idleClick{nodeText(n), t.screen()}); !slices.Contains(t.idle, c) {
 			t.idle = append(t.idle, c)
-			a.regen()
-			a.invalidate()
+			moved()
 		}
 	}
 }
 
 // innermost takes back the step of a goto around the one running now: one
 // click runs both, the outer first, and is one step.
-func (a *studio) innermost() {
-	if a.trial.sess.went {
-		a.trial.dropStep()
+func (t *trial) innermost() {
+	if t.sess.went {
+		t.dropStep()
 	}
 }
 
 // walk takes the trial to screen by the click that just came.
-func (a *studio) walk(screen string, from []string) {
-	t := &a.trial
+func (t *trial) walk(f *dsl.File, screen string, from []string) {
 	t.steps[len(t.steps)-1].did = nodeText(t.sess.clicked)
-	t.steps = append(t.steps, trialStep{screen: screen, from: from, vars: cloneVars(t.sess.vars), state: a.stateText(screen)})
-	a.regen()
-	a.invalidate()
+	t.steps = append(t.steps, trialStep{screen: screen, from: from, vars: cloneVars(t.sess.vars), state: t.stateText(f, screen)})
 }
 
 // trialBack takes the last step back, as if it was not walked.
@@ -140,15 +148,17 @@ func cloneVars(vars map[string]map[string]string) map[string]map[string]string {
 	return out
 }
 
+func (a *studio) stateText(screen string) string { return a.trial.stateText(a.file, screen) }
+
 // stateText tells the states of screen that are not as it starts.
-func (a *studio) stateText(screen string) string {
-	sc := a.file.Screen(screen)
+func (t *trial) stateText(f *dsl.File, screen string) string {
+	sc := f.Screen(screen)
 	if sc == nil {
 		return ""
 	}
 	var out []string
 	for _, p := range sc.State {
-		if now := a.trial.sess.stateNow(sc, p.Name); now != p.Value.Plain() {
+		if now := t.sess.stateNow(sc, p.Name); now != p.Value.Plain() {
 			out = append(out, p.Name+"="+now)
 		}
 	}
@@ -208,33 +218,35 @@ func nodeText(n *dsl.Node) string {
 	return s
 }
 
+func (a *studio) arrived() bool { return a.trial.arrived(a.file) }
+
 // arrived reports whether the trial is where the journey ends: the screen it
 // is to, or without one, a screen nothing leads out of, once through the
 // screen it is via.
-func (a *studio) arrived() bool {
-	t := &a.trial
+func (t *trial) arrived(f *dsl.File) bool {
 	if t.via != "" && !slices.ContainsFunc(t.steps, func(s trialStep) bool { return s.screen == t.via }) {
 		return false
 	}
 	if t.to != "" {
 		return t.screen() == t.to
 	}
-	return len(gotos(a.file.Screen(t.screen()).Root)) == 0
+	return len(gotos(f.Screen(t.screen()).Root)) == 0
 }
+
+func (a *studio) unopened() []string { return a.trial.unopened(a.file, a.decls) }
 
 // unopened are the screens no click opens from the journey's first, of the
 // pages the trial walked.
-func (a *studio) unopened() []string {
-	t := &a.trial
-	reached := way{steps: reachable(a.file, t.from)}
+func (t *trial) unopened(f *dsl.File, decls []dsl.Decl) []string {
+	reached := way{steps: reachable(f, t.from)}
 	pages := map[string]bool{}
-	for _, d := range a.decls {
+	for _, d := range decls {
 		if d.Kind == dsl.ScreenDecl && slices.ContainsFunc(t.steps, func(s trialStep) bool { return s.screen == d.Name }) {
 			pages[d.Group] = true
 		}
 	}
 	var out []string
-	for _, d := range a.decls {
+	for _, d := range decls {
 		if d.Kind == dsl.ScreenDecl && pages[d.Group] && reached.step(d.Name) < 0 {
 			out = append(out, d.Name)
 		}
