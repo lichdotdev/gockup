@@ -161,9 +161,21 @@ Present shows screens; trying a journey is using the app, to find where it fails
 - Laid out as a project: the sections are rows in the floating sidebar, under "← Settings"; the open one
   fills the rest of the window as a card titled level with the sidebar's title. The ground is the plain
   one of the pages: the dots are the board's alone.
-- The sections are Appearance and MCP. A part of a section is its name at 15 over a line at 12, then what it holds.
+- The sections are Appearance, MCP and Updates. A part of a section is its name at 15 over a line at 12, then what it holds.
 - Theme is a selector of the app in miniature in each theme (ground, sidebar, top bar, a frame), System
   showing both, overlapped; each preview keeps its own theme's colors whatever theme shows it.
+
+## Updates
+
+- Settings › Updates is a card with the version in use, a green check and when gockup last looked, "Look now" at its
+  right. With a newer one out it is that one, in coral: what is new, six changes at most from the release's notes, and
+  "Update and restart". The section's row has a coral dot till then.
+- Updating shows the megabytes and a bar, and can be cancelled. gockup then restarts where the user was. One that fails
+  says why under the card and leaves gockup as it was.
+- **gockup replaces only what it installed.** From the AUR or Homebrew the card gives the command to copy, in the button's
+  place; where it cannot write, "Download" opens the release; built from source, it only says so.
+- The projects page tells of a new version once, over the projects: "Not now" closes it till the next one.
+- It looks once a day, when it opens. The switch at the foot of the page turns that off; "Look now" still works.
 
 ## Agents
 

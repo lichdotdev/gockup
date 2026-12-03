@@ -13,6 +13,17 @@ const canRestart = false
 
 func execSelf(string, []string) error { return errors.ErrUnsupported }
 
+// restartInto opens the gockup an update put at bin, and ends this one.
+func restartInto(bin string, env []string) error {
+	cmd := exec.Command(bin, os.Args[1:]...)
+	cmd.Env = env
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	os.Exit(0)
+	return nil
+}
+
 // handOver runs bin with the same arguments and stdio and exits with it.
 func handOver(bin string) error {
 	cmd := exec.Command(bin, os.Args[1:]...)

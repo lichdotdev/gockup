@@ -182,23 +182,32 @@ func (a *studio) settingsScreen() string {
 	fmt.Fprintf(&b, "Sidebar width=%d {\nSettingsHead\n", a.sideWidth)
 	title := "Appearance"
 	row := func(name, icon, section string) {
-		iconColor, bg, color := "#9c8d84", "#00000000", "#bbaca3"
+		iconColor, bg, color, dot := "#9c8d84", "#00000000", "#bbaca3", "#00000000"
+		if section == updateSettings && a.updateOut() {
+			dot = "#ff5f3d"
+		}
 		if a.section == section {
 			title, iconColor, bg, color = name, "#ff5f3d", pickedFill, pickedText
 		}
-		fmt.Fprintf(&b, "Row name=%q icon=%q iconColor=%q bg=%q color=%q open=%q\n", name, icon, iconColor, bg, color, "settings-section:"+section)
+		fmt.Fprintf(&b, "Row name=%q icon=%q iconColor=%q bg=%q color=%q dot=%q open=%q\n", name, icon, iconColor, bg, color, dot, "settings-section:"+section)
 	}
 	row("Appearance", "sun.svg", "")
 	row("MCP", "code.svg", mcpSettings)
+	row("Updates", "restart.svg", updateSettings)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#1a1614\" radius=16 border=1 borderColor=\"#302824\" fill=true {\n", a.sidebarSpan())
 	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
 	fmt.Fprintf(&b, "Flex axis=vertical spacing=14 align=stretch {\nText text=%q size=20 bold=true\nHLine\n}\n", title)
-	if a.section == mcpSettings {
+	switch a.section {
+	case mcpSettings:
 		b.WriteString("Scroll axis=vertical spacing=20 weight=1 {\n")
 		a.mcpSection(&b)
 		b.WriteString("}\n")
-	} else {
+	case updateSettings:
+		b.WriteString("Scroll axis=vertical spacing=20 weight=1 {\n")
+		a.updateSection(&b)
+		b.WriteString("}\n")
+	default:
 		a.appearanceSection(&b)
 	}
 	b.WriteString("} } } } }\n} }\n")
