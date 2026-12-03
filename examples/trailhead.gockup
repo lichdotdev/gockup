@@ -171,5 +171,7 @@ group "Booking" {
   }
 }
 
+journey "Book a hike" from="Trips" to="Booked"
+
 note "Held spot" on="Payment – declined" status=decided x=390 y=60 text="The spot stays held while they fix the card: losing it on a typo was the top complaint."
 note "One action" on="Trip" status=todo x=40 y=740 text="Show the next dates under the button?"
