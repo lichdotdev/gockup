@@ -166,6 +166,21 @@ func offscreenOf(size image.Point) (*headless.Window, error) {
 	return w, nil
 }
 
+// lockLayout waits for this session's turn to lay out off screen, and returns
+// what gives it back.
+func (s *Session) lockLayout() func() {
+	layoutTurn.Lock()
+	if s.layoutMu != nil {
+		s.layoutMu.Lock()
+	}
+	return func() {
+		if s.layoutMu != nil {
+			s.layoutMu.Unlock()
+		}
+		layoutTurn.Unlock()
+	}
+}
+
 func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 	return s.renderLaidOutAt(sc, scale, scale)
 }
@@ -185,12 +200,7 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	// the first frame starts enter animations (a dialog growing in); the one
 	// shot is laid out once they have settled
 	frame := func(at time.Duration) {
-		layoutTurn.Lock()
-		defer layoutTurn.Unlock()
-		if s.layoutMu != nil {
-			s.layoutMu.Lock()
-			defer s.layoutMu.Unlock()
-		}
+		defer s.lockLayout()()
 		ops.Reset()
 		k := scale / layoutPx
 		op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Add(ops)

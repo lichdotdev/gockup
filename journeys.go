@@ -106,7 +106,12 @@ func (s *Session) gotoAreas(sc *dsl.Screen, px float32) []image.Rectangle {
 		Constraints: layout.Exact(image.Pt(metric.Dp(unit.Dp(sc.Width)), metric.Dp(unit.Dp(sc.Height)))),
 	}, sc)
 	router.Frame(ops)
-	areas := make([]image.Rectangle, len(nodes))
+	return areasIn(&router, len(nodes))
+}
+
+// areasIn are where the n nodes measured in the router's last frame were laid out.
+func areasIn(router *input.Router, n int) []image.Rectangle {
+	areas := make([]image.Rectangle, n)
 	for _, n := range router.AppendSemantics(nil) {
 		if at, ok := strings.CutPrefix(n.Desc.Label, areaLabel); ok {
 			if i, err := strconv.Atoi(at); err == nil {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Your model tries the journeys too.** Ask it to book the hike, or to give up halfway: it clicks through the mockup
+  looking at each screen, as a user would, and tells you where it got stuck, the clicks that did nothing and the screens
+  no click opens.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

@@ -48,6 +48,9 @@ file is the trap alone.
   place, so the screen is laid out once more, each goto labelled. It is as the screen opens, so on a live frame
   scrolled by hand the ring stays where the goto was.
   A goto in a `When` not shown as the screen starts has no place: its arrow leaves from the frame's edge, with no ring.
+- **`try_journey` starts over at every call** and does all its clicks again: nothing is kept between calls, so a project
+  changed in between is walked as it is now. It clicks and scrolls and does not type, as nothing reads what is typed.
+  A click by text finds its place as a goto's is found, so what a list has not scrolled to is not there.
 - **A `When` is never laid out**: `Ctx.Children` gives its parent what is in it, in its place, or nothing. So it takes no
   `weight`, `goto` or `set`, cannot be a screen's root, and picking one in the layers outlines nothing.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
