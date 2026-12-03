@@ -45,6 +45,9 @@ func newStudioDrawing(t *testing.T, reg *Registry, decls ...dsl.Decl) *noteStudi
 }
 
 func (s *noteStudio) frame() {
+	// as the window: a snapshot's layout waits for it
+	s.a.mu.Lock()
+	defer s.a.mu.Unlock()
 	ops := new(op.Ops)
 	s.a.uiSess.Layout(layout.Context{Ops: ops, Source: s.router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1200, 800))}, s.a.view)
 	s.router.Frame(ops)

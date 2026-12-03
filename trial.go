@@ -185,19 +185,7 @@ func (a *studio) arrived() bool {
 // pages the trial walked.
 func (a *studio) unopened() []string {
 	t := &a.trial
-	reached := map[string]bool{t.from: true}
-	for next := []string{t.from}; len(next) > 0; next = next[1:] {
-		sc := a.file.Screen(next[0])
-		if sc == nil {
-			continue
-		}
-		for _, to := range gotos(sc.Root) {
-			if !reached[to] {
-				reached[to] = true
-				next = append(next, to)
-			}
-		}
-	}
+	reached := wayThrough(a.file, t.from, "")
 	pages := map[string]bool{}
 	for _, d := range a.decls {
 		if d.Kind == dsl.ScreenDecl && slices.ContainsFunc(t.steps, func(s trialStep) bool { return s.screen == d.Name }) {
@@ -206,7 +194,7 @@ func (a *studio) unopened() []string {
 	}
 	var out []string
 	for _, d := range a.decls {
-		if d.Kind == dsl.ScreenDecl && pages[d.Group] && !reached[d.Name] {
+		if d.Kind == dsl.ScreenDecl && pages[d.Group] && reached.step(d.Name) < 0 {
 			out = append(out, d.Name)
 		}
 	}
@@ -305,56 +293,4 @@ func (a *studio) layoutTried(c *Ctx) layout.Dimensions {
 		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.Y)}
 	}
 	return layoutAlone(gtx, a.trial.sess, sc, gtx.Dp(unit.Dp(c.Number("left"))))
-}
-
-// journeysMenu writes the project's journeys, to try one or make another.
-func (a *studio) journeysMenu(b *strings.Builder) {
-	b.WriteString("Flex axis=horizontal { Spacer weight=1 Inset top=56 right=10 { Surface { JourneysBox {\n")
-	for _, d := range a.decls {
-		if d.Kind != dsl.JourneyDecl {
-			continue
-		}
-		ref := string(dsl.JourneyDecl) + ":" + d.Name
-		if a.renaming == ref {
-			fmt.Fprintf(b, "RenameRow name=%q icon=\"route.svg\" iconColor=\"#ff5f3d\" key=%q submit=%q\n", d.Name, ref, "rename-to:"+ref+groupSep)
-			continue
-		}
-		text := ""
-		if a.file != nil {
-			if j := a.file.Journey(d.Name); j != nil {
-				text = "Starts at " + j.From
-			}
-		}
-		trash := mutedColor
-		if a.confirm == "del:"+ref {
-			text, trash = "Click again to delete", errColor
-		}
-		fmt.Fprintf(b, "JourneyRow name=%q text=%q open=%q rename=%q delete=%q trash=%q\n", d.Name, text, "try:"+d.Name, "journey-rename:"+ref, "del:"+ref, trash)
-	}
-	if a.selKind == dsl.ScreenDecl && a.selName != "" {
-		fmt.Fprintf(b, "JourneyNew text=%q\n", "New journey from "+a.selName)
-	} else {
-		b.WriteString("Inset all=10 { Text text=\"Select a screen to start a journey from it.\" size=12 color=\"#9c8d84\" }\n")
-	}
-	if a.status != "" {
-		fmt.Fprintf(b, "Notice text=%q color=%q textColor=%q\n", a.status, "#2e131b", errColor)
-	}
-	b.WriteString("} } } }\n")
-}
-
-// newJourney makes a journey from the selected screen, its name to be written.
-func (a *studio) newJourney() error {
-	if a.selKind != dsl.ScreenDecl || a.selName == "" {
-		return nil
-	}
-	name := ""
-	for i := 1; name == "" || findDecl(a.decls, dsl.JourneyDecl, name) >= 0; i++ {
-		name = fmt.Sprintf("Journey %d", i)
-	}
-	d := dsl.Decl{Kind: dsl.JourneyDecl, Name: name, Text: fmt.Sprintf("journey %s from=%s", strconv.Quote(name), strconv.Quote(a.selName))}
-	if err := a.db.Put(a.project, "", d); err != nil {
-		return err
-	}
-	a.renaming = string(dsl.JourneyDecl) + ":" + name
-	return nil
 }

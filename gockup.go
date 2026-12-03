@@ -354,9 +354,11 @@ type Session struct {
 	// clicked is the node whose goto runs; went tells one already ran this frame, and
 	// hit is the leaf a click landed on, with its path.
 	clicked *dsl.Node
-	went    bool
-	hit     *dsl.Node
-	hitPath string
+	// measured are the gotos gotoAreas is after, by node.
+	measured map[*dsl.Node]int
+	went     bool
+	hit      *dsl.Node
+	hitPath  string
 
 	reg   *Registry
 	state map[string]map[string]*stateEntry // by screen, then by node path and state type
@@ -432,6 +434,9 @@ func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *
 		lay = func(c *Ctx) layout.Dimensions { return s.layoutGoto(c, s.back) }
 	}
 	dims := lay(ctx)
+	if i, ok := s.measured[n]; ok {
+		markArea(gtx.Ops, i, dims.Size)
+	}
 	if s.idle != nil && len(n.Children) == 0 && n.Type != "Spacer" && n.Type != "Box" {
 		s.watchClicks(ctx, dims.Size)
 	}

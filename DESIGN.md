@@ -127,9 +127,17 @@ board" pill, comes back with the last screen presented selected.
 
 Present shows screens; trying a journey is using the app, to find where it fails. They stay two modes.
 
-- The route button beside ▶, or J, opens the journeys under the top bar: name, "Starts at Login", a click to try it,
-  a pencil and a bin. "New journey from Login" makes one from the selected screen, its name ready to be written. It is
-  a menu, so nothing behind it dims.
+- A journey is in sight on the board: a flag with its name over the screen it starts at, and the route mark in the
+  title of every screen one goes through. Nothing has to be opened to know it is there.
+- A click on the flag **lights** it, the board staying where it is: its screens outlined in coral and numbered, a ring
+  around what is clicked on each, the arrow leaving from it, and the rest dimmed, with no other arrows. The way is the
+  shortest to the journey's end; one with no end lights every screen its start leads to, with no numbers. The
+  selected frame, when not on the way, is outlined in gray. A second click or Esc turns it off.
+- The lit journey has a bar at the board's bottom left: name, how many screens, "Try it". The flag's ▶ tries it too.
+- The sidebar's **Journeys** are listed only when asked for, by the route button beside ▶, J, or a route mark, which
+  also lights the journey. They stay under the tree, over Settings, and scroll past 280dp. The lit one has its steps
+  ("1 Login · Create an account"), a click on one going to it, a pencil and a bin; one no click leads to the end of
+  says so in yellow. "New journey from Login" makes one from the selected screen, its name ready to be written.
 - The window is the app, live and alone, as Present draws it, and the path in the sidebar's place: each screen gone
   through, numbered, with what was clicked on it, the one it is on in coral. The last 8 are listed.
 - The bottom pill has a step back, the screen's name, start over, and the route button, which hides the path and
@@ -224,7 +232,8 @@ overview: it opens on the board, with every screen.
   changed screens are selected.
 - Over the cards, while there are any, a strip names the pages the model changed, four at most, each with how many
   screens and a click to open it: their cards can be far down. "Mark all as seen" at its right takes every mark off.
-- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present; the journeys are the project's, so their button stays.
+- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present; the
+  journeys are the project's, so their button stays, and lighting one opens its page.
 
 ## Dialogs
 

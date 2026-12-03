@@ -267,7 +267,7 @@ type studio struct {
 	// newName and newSystem are the New project dialog's field and pick.
 	newName, newSystem string
 	// dialog is the one over the window: "search", "shortcuts", "new-project",
-	// "agents", "journeys" or none; searchQuery and searchPick the quick search's field and picked
+	// "agents" or none; searchQuery and searchPick the quick search's field and picked
 	// result, dialogOpened counts the openings, for a field to start empty.
 	dialog string
 	// picked are the screens selected together on the board, two or more,
@@ -279,6 +279,11 @@ type studio struct {
 	// of the way, kept from one to the next.
 	trial      trial
 	pathHidden bool
+	// journeysOpen is whether the sidebar lists the journeys, whose ways are by
+	// name, and lit the one shown on the board, "" for none.
+	journeysOpen bool
+	ways         map[string]way
+	lit          string
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
@@ -766,7 +771,7 @@ func (a *studio) act(action string) {
 	var err error
 	switch verb {
 	case "home":
-		a.project, a.presenting, a.trial = "", "", trial{}
+		a.project, a.presenting, a.trial, a.lit, a.journeysOpen = "", "", trial{}, "", false
 	case "toast-undo":
 		err = a.undoToast()
 	case "toast-go":
@@ -783,7 +788,7 @@ func (a *studio) act(action string) {
 		a.leavePage()
 	case "open":
 		a.paged = false
-		a.project, a.selKind, a.selName, a.presenting, a.trial = arg, "", "", "", trial{}
+		a.project, a.selKind, a.selName, a.presenting, a.trial, a.lit, a.journeysOpen = arg, "", "", "", trial{}, "", false
 		a.opened = time.Now()
 		a.board, a.snaps = board{fit: true}, nil
 	case "tab":
@@ -807,9 +812,6 @@ func (a *studio) act(action string) {
 	case "dialog-close":
 		if a.dialog == "agents" {
 			a.closeAgents()
-		}
-		if a.dialog == "journeys" {
-			a.renaming = ""
 		}
 		a.dialog = ""
 	case "search-go":
@@ -974,7 +976,11 @@ func (a *studio) act(action string) {
 	case "import":
 		a.importPicked()
 	case "journeys":
-		a.dialog, a.menu = "journeys", ""
+		a.journeysOpen = !a.journeysOpen
+	case "journeys-on":
+		a.journeysOn(arg)
+	case "light":
+		a.lightJourney(arg)
 	case "journey-new":
 		err = a.newJourney()
 	case "journey-rename":
@@ -1181,6 +1187,9 @@ func (a *studio) renameItem(kind dsl.DeclKind, old, name string) error {
 	}
 	if a.selKind == kind && a.selName == old {
 		a.selName = name
+	}
+	if kind == dsl.JourneyDecl && a.lit == old {
+		a.lit = name
 	}
 	return nil
 }
@@ -1485,6 +1494,11 @@ func (a *studio) loadProject() {
 	}
 	snaps := a.snaps
 	snaps.SetAssets(assets)
+	a.board.measure = func(sc *dsl.Screen, px float32) []image.Rectangle {
+		sess := NewSession(reg)
+		sess.SetAssets(assets)
+		return sess.gotoAreas(sc, px)
+	}
 	a.board.render = func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error) {
 		return snaps.renderLaidOutAt(sc, px, scale)
 	}
@@ -1530,6 +1544,7 @@ func (a *studio) loadProject() {
 		a.enterPage(decls[i].Group)
 	}
 	a.canvas = a.canvasScreen()
+	a.loadJourneys()
 	a.keepTrying()
 }
 
@@ -1611,7 +1626,7 @@ func (a *studio) projectScreen() string {
 	if a.overview() {
 		a.overviewCards(&b, time.Now())
 	}
-	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nBackLink\n", a.sideWidth)
+	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nSidebarTree weight=1 {\nBackLink\n", a.sideWidth)
 	if ref := "project:" + a.project; a.renaming == ref {
 		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
 	} else {
@@ -1619,6 +1634,10 @@ func (a *studio) projectScreen() string {
 	}
 	b.WriteString("SearchField\n")
 	a.sidebarTree(&b, broken)
+	b.WriteString("}\n")
+	if a.journeysOpen {
+		a.journeysSection(&b)
+	}
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", a.sidebarSpan())
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
@@ -1639,7 +1658,7 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("} }\n}\n")
 	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill top=6 bottom=6 left=6 right=8 { Flex axis=horizontal align=center spacing=8 {\n")
-	if a.dialog == "journeys" {
+	if a.journeysOpen {
 		fmt.Fprintf(&b, "JourneysButton color=%q bg=%q\n", pickedText, pickedFill)
 	} else {
 		b.WriteString("JourneysButton\n")
@@ -1683,6 +1702,10 @@ func (a *studio) projectScreen() string {
 		fmt.Fprintf(&b, "ToolBar %s\nZoomBar zoom=%q\n} }\n", tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
 	b.WriteString("}\n")
+	if w, ok := a.ways[a.lit]; ok && a.selKind == dsl.ScreenDecl {
+		fmt.Fprintf(&b, "Inset left=%d bottom=10 { JourneyBar name=%q text=%q try=%q close=%q }\n",
+			a.sidebarSpan(), a.lit, plural(len(w.steps), "screen"), "try:"+a.lit, "light:"+a.lit)
+	}
 	if len(a.toast) > 0 {
 		first, more := a.toast[0], ""
 		if n := len(a.toast) - 1; n > 0 {
@@ -2076,7 +2099,15 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			}
 			a.board.picked[name] = true
 		}
+		a.board.lit, a.board.way = a.lit, nil
+		if w, ok := a.ways[a.lit]; ok {
+			a.board.way = &w
+		}
 		zoomed := a.board.layout(gtx, a.th, a.sess, screens, a.places, a.boardNotes(screens), a.selName)
+		if did := a.board.did; did != "" {
+			a.board.did = ""
+			a.act(did)
+		}
 		if a.boardPicks() {
 			zoomed = true
 		}

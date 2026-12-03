@@ -44,6 +44,9 @@ file is the trap alone.
 - **A goto passes its click on** to what is under it, so nested gotos all fire. Something that must take a
   click alone, as a dialog's veil, is a builtin with an area of its own (`Veil`), never a `Box goto`. Trying a
   journey takes the innermost one only, as one step.
+- **Where a goto is on its screen comes from Gio's semantic tree** (`Session.gotoAreas`): Gio tells no widget its
+  place, so the screen is laid out once more, each goto labelled. It is as the screen opens, so on a live frame
+  scrolled by hand the ring stays where the goto was.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
   `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
   one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.

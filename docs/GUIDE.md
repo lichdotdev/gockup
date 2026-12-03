@@ -31,7 +31,7 @@ Fragments can live in their own files: `import "lib/shared.gockup"` pulls in tha
 stay its own showcase). Layout primitives: `Flex`, `Inset`, `Box`, `Center`, `Spacer`, `Sized`, `Scroll` and
 `Overlay` (draw an open menu or a dialog over a base); `Box border=1 borderColor=` outlines a card, and
 `Image src="logo.svg"` draws an asset (.svg or .png, `color=` repaints a one-color icon). `goto="Screen"` on any node walks a flow in the preview,
-`journey "Create account" from="Login" to="Welcome"` names a way through the app to try from the top bar, as if it
+`journey "Create account" from="Login" to="Welcome"` names a way through the app, shown on the board and to try as if it
 were working (there, `goto=back` opens the screen the user came from), `note "Why" on="Login" status=decided text="…"`
 leaves context on the board for whoever reads the project next, the model included,
 `theme=` on a screen picks a look. [AUTHORING.md](AUTHORING.md) is the guide for mockups of many screens.

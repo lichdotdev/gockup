@@ -185,35 +185,6 @@ func TestTryingEndsWithItsScreens(t *testing.T) {
 	}
 }
 
-func TestJourneysMenu(t *testing.T) {
-	s := newJourneyStudio(t)
-	s.a.act("sel:screen:Register")
-	s.a.act("journeys")
-	s.frame()
-	s.a.act("journey-new")
-	s.frame()
-	if s.a.renaming != "journey:Journey 1" || s.a.file.Journey("Journey 1") == nil || s.a.file.Journey("Journey 1").From != "Register" {
-		t.Fatalf("new: renaming %q, status %q", s.a.renaming, s.a.status)
-	}
-	s.a.act("rename-to:journey:Journey 1" + groupSep + "Sign up")
-	if s.a.file.Journey("Sign up") == nil || s.a.dialog != "journeys" {
-		t.Fatalf("rename: status %q, dialog %q", s.a.status, s.a.dialog)
-	}
-	s.a.act("del:journey:Sign up")
-	if s.a.file.Journey("Sign up") == nil {
-		t.Fatal("deleted at the first click")
-	}
-	s.a.act("del:journey:Sign up")
-	if s.a.file.Journey("Sign up") != nil {
-		t.Errorf("not deleted: %q", s.a.status)
-	}
-	s.a.act("try:Create account")
-	if s.a.dialog != "" || !s.a.trial.on() {
-		t.Error("the menu stayed over the journey")
-	}
-	s.frame()
-}
-
 func TestJourneyValidation(t *testing.T) {
 	_, probs, err := NewRegistry().LoadSource(`screen "A" { Spacer goto=back }
 journey "J" from="Gone" to="Nowhere"`, "")

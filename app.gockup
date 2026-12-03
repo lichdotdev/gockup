@@ -163,22 +163,27 @@ fragment Sidebar width=270 {
   }
 }
 
-// a project's sidebar: its rows scrolling, and Settings in the footer under a rule
+// a project's sidebar: its tree scrolling (SidebarTree) and what is open under it, then Settings
+// in the footer under a rule
 fragment ProjectSidebar width=270 {
   SideCard width=$width {
     Flex axis=vertical align=stretch {
-      Inset top=8 weight=1 {
-        Scroll axis=vertical {
-          Inset top=6 bottom=6 left=14 right=14 {
-            Flex axis=vertical align=stretch { Slot }
-          }
-        }
-      }
+      Slot
       Inset left=14 right=14 bottom=10 {
         Flex axis=vertical align=stretch {
           HLine
           Inset top=8 { Row name="Settings" icon="gear.svg" iconColor="#9c8d84" open="settings" }
         }
+      }
+    }
+  }
+}
+
+fragment SidebarTree {
+  Inset top=8 {
+    Scroll axis=vertical {
+      Inset top=6 bottom=6 left=14 right=14 {
+        Flex axis=vertical align=stretch { Slot }
       }
     }
   }
@@ -891,56 +896,85 @@ fragment AgentsMain text="" open="" {
 }
 
 fragment JourneysButton color="#9c8d84" bg="#00000000" {
-  Tip text="Try a journey" key="J" side=below {
+  Tip text="Journeys" key="J" side=below {
     Box color=$bg radius=999 goto="journeys" { Inset all=6 { Image src="route.svg" width=16 color=$color } }
   }
 }
 
-// the project's journeys under the top bar, then the way to make one (the Slot)
-fragment JourneysBox {
-  Sized width=300 {
-    Box color="#231d1a" radius=14 border=1 borderColor="#3a302b" {
-      Inset all=8 {
-        Flex axis=vertical align=stretch spacing=2 {
-          Inset top=4 bottom=6 left=10 { Text text="TRY A JOURNEY" size=11 bold=true color="#80726a" }
-          Slot
-        }
+// the project's journeys in its sidebar, under the tree
+fragment JourneysSection count="" {
+  Inset left=14 right=14 bottom=6 {
+    Flex axis=vertical align=stretch {
+      HLine
+      GroupHead name="Journeys" count=$count icon="route.svg" fold="journeys" open="journeys"
+      Slot
+    }
+  }
+}
+
+fragment JourneyRow name="" open="" try="" {
+  HoverBox color="#231d1a" radius=8 {
+    Inset top=6 bottom=6 left=30 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Text text=$name size=13 color="#bbaca3" lines=1 weight=1 goto=$open
+        Image src="play.svg" width=13 color="#9c8d84" goto=$try
       }
     }
   }
 }
 
-fragment JourneyRow name="" text="" open="" rename="" delete="" trash="#6f625b" {
-  HoverBox color="#302824" radius=8 {
-    Inset top=8 bottom=8 left=10 right=10 {
-      Flex axis=horizontal align=center spacing=10 {
-        Flex axis=horizontal align=center spacing=10 weight=1 goto=$open {
-          Image src="route.svg" width=16 color="#ff5f3d"
-          Flex axis=vertical spacing=1 weight=1 {
-            Text text=$name lines=1
-            Text text=$text size=12 color="#9c8d84" lines=1
-          }
-        }
-        Image src="edit.svg" width=13 color="#6f625b" goto=$rename
+// the journey lit on the board; its screens follow
+fragment JourneyLitRow name="" open="" try="" rename="" delete="" trash="#9c8d84" {
+  Box color="#3a2019" radius=8 {
+    Inset top=6 bottom=6 left=30 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Text text=$name size=13 color="#fbf3ee" lines=1 weight=1 goto=$open
+        Image src="edit.svg" width=13 color="#9c8d84" goto=$rename
         Image src="trash.svg" width=13 color=$trash goto=$delete
-        Image src="play.svg" width=14 color="#9c8d84" goto=$open
+        Image src="play.svg" width=13 color="#ff9a80" goto=$try
       }
+    }
+  }
+}
+
+fragment JourneyStep n="" name="" did="" open="" {
+  Inset top=3 bottom=3 left=30 right=8 goto=$open {
+    Flex axis=horizontal align=center spacing=8 {
+      Sized width=16 height=16 { Overlay { Box color="#ff5f3d" radius=8 fill=true { Spacer } Text text=$n size=11 color="#ffffff" } }
+      Text text=$name size=12 color="#dccfc7" lines=1 weight=1
+      Text text=$did size=12 color="#9c8d84" lines=1
     }
   }
 }
 
 fragment JourneyNew text="" {
-  Flex axis=vertical align=stretch {
-    Inset top=6 bottom=6 { HLine }
-    HoverBox color="#302824" radius=8 goto="journey-new" {
-      Inset top=8 bottom=8 left=10 right=10 {
-        Flex axis=horizontal align=center spacing=10 {
-          Image src="plus.svg" width=16 color="#9c8d84"
-          Text text=$text color="#dccfc7" lines=1 weight=1
-        }
+  HoverBox color="#231d1a" radius=8 goto="journey-new" {
+    Inset top=6 bottom=6 left=10 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Image src="plus.svg" width=13 color="#9c8d84"
+        Text text=$text size=13 color="#9c8d84" lines=1 weight=1
       }
     }
   }
+}
+
+// the lit journey, at the board's bottom
+fragment JourneyBar name="" text="" try="" close="" {
+  Surface { Box color="#1a1614" radius=999 border=1 borderColor="#ff5f3d" {
+    Inset top=4 bottom=4 left=14 right=10 {
+      Flex axis=horizontal align=center spacing=10 {
+        Image src="route.svg" width=14 color="#ff5f3d"
+        Text text=$name size=13 bold=true
+        Text text=$text size=12 color="#9c8d84"
+        Box color="#ff5f3d" radius=999 goto=$try {
+          Inset top=5 bottom=5 left=10 right=12 {
+            Flex axis=horizontal align=center spacing=6 { Image src="play.svg" width=12 color="#0e0b0a" Text text="Try it" size=12 bold=true color="#0e0b0a" }
+          }
+        }
+        Keycap text="Esc" goto=$close
+      }
+    }
+  } }
 }
 
 fragment TrialExit {
