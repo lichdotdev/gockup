@@ -9,6 +9,9 @@ What a mockup of more than one screen needs, learned building lich's screens wit
 - A screen per **state** of a flow (Session → Menu → Confirm); `goto="Screen"` on the node you would click
   links them, so the app walks the flow; `goto=back` on a back arrow or a Cancel opens, while a journey is tried,
   wherever the user came from.
+- A state the user should see on the board, or that looks like another screen, is a screen of its own. One that keeps
+  what was typed (a field's error, an open menu, a step of a form) is a `state` with `When` and `set` in the same screen:
+  going to another screen starts its fields empty.
 - A **journey** per thing the user came to do (`journey "Create account" from="Login" to="Welcome"`). The board
   shows the shortest way there: `via="Register"` takes it through a screen that one skips. Trying it
   tells the clicks that did nothing and the screens no click opens: link every step, the ways out too.

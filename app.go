@@ -258,9 +258,11 @@ type studio struct {
 	settings bool
 	// systemsTab is the home showing the design systems, not the projects.
 	systemsTab bool
-	// section is the settings' open section: "" is Appearance, or mcpSettings.
+	// section is the settings' open section: "" is Appearance, or mcpSettings
+	// or updateSettings.
 	section string
 	agents  agentsUI
+	updates updatesUI
 	// clip is text for the clipboard, written by the next frame; copied is
 	// what the last action copied, "" for one that did not.
 	clip, copied string
@@ -329,10 +331,11 @@ func (sys *systems) app(db *store.DB, serve func() string) error {
 		a.checkAgents()
 		a.askAboutAgents()
 	}()
+	go a.lookByItself()
 	if r.src != nil {
 		go r.src.run(func(bin string) {
 			a.mu.Lock()
-			env := append(os.Environ(), appStateEnv+"="+a.savedState())
+			env := append(os.Environ(), appStateEnv+"="+a.savedState(), baseBinEnv+"="+baseBin)
 			a.mu.Unlock()
 			err := execSelf(bin, env)
 			r.src.setStatus("Restart into the new build failed: " + err.Error())
@@ -360,6 +363,8 @@ func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
 	a.uiSess.SetAssets(appIcons())
 	// both are called while a frame is laid out, with a.mu already held
 	a.uiSess.Goto = a.act
+	a.updates = updatesUI{from: gitHub, bin: baseBin, version: version(), install: installation{kind: installSource}, restart: restartInto}
+	a.loadUpdates()
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
@@ -825,6 +830,10 @@ func (a *studio) act(action string) {
 			clear(a.agents.failed)
 			go a.checkAgents()
 		}
+	case "update-look", "update-start", "update-cancel", "update-close", "update-page", "update-auto":
+		err = a.updateAct(strings.TrimPrefix(verb, "update-"))
+	case "update-open":
+		a.settings, a.section, a.menu, a.dialog = true, updateSettings, "", ""
 	case "settings-close":
 		a.settings = false
 	case "folder":
@@ -1393,6 +1402,7 @@ func (a *studio) homeScreen() string {
 	var b strings.Builder
 	b.WriteString(`screen "home" { Page {` + "\n")
 	a.homeHead(&b)
+	a.updateNotice(&b)
 	a.agentNotices(&b)
 	ps, err := a.db.Projects()
 	if err != nil {

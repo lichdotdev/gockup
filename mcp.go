@@ -59,6 +59,19 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   alone keeps its aspect, color="#rrggbb" repaints a one-color icon.
 - goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
   goto=back, an identifier, opens the screen the user came from while a journey is tried.
+- A screen can change by a click while a journey is tried, with no second screen for the state it goes to:
+    screen "Register" {
+      state error=no
+      Flex axis=vertical spacing=16 {
+        Editor hint="E-mail"
+        When error=yes { Caption text="That is not an e-mail yet" }
+        When error=no  { Button text="Create account" set="error=yes" }
+        When error=yes { Button text="Create account" goto="Welcome" }
+      }
+    }
+  state, first in the screen's body, declares the names and what each starts as. set="name=value" on any node gives one
+  a value; When has its children only while the names it lists have those values. Nothing else: no expressions, and
+  what is typed is not read. The board, and render_screen without state, show the screen as it starts.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
   from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
@@ -342,6 +355,7 @@ var (
 				"project": projectArg,
 				"screen":  map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
 				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 2"},
+				"state":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the screen's states to draw it in, {\"error\": \"yes\"}; the others are as it starts. Needs screen."},
 			}, "project")},
 		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
@@ -353,20 +367,21 @@ var (
 
 func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	var args struct {
-		Project      string       `json:"project"`
-		Kind         dsl.DeclKind `json:"kind"`
-		Name         string       `json:"name"`
-		Source       string       `json:"source"`
-		Screen       string       `json:"screen"`
-		Scale        float32      `json:"scale"`
-		Old          string       `json:"old"`
-		New          string       `json:"new"`
-		All          bool         `json:"all"`
-		Position     int          `json:"position"`
-		Path         string       `json:"path"`
-		Group        *string      `json:"group"`
-		SVG          string       `json:"svg"`
-		DesignSystem string       `json:"design_system"`
+		Project      string            `json:"project"`
+		Kind         dsl.DeclKind      `json:"kind"`
+		Name         string            `json:"name"`
+		Source       string            `json:"source"`
+		Screen       string            `json:"screen"`
+		Scale        float32           `json:"scale"`
+		State        map[string]string `json:"state"`
+		Old          string            `json:"old"`
+		New          string            `json:"new"`
+		All          bool              `json:"all"`
+		Position     int               `json:"position"`
+		Path         string            `json:"path"`
+		Group        *string           `json:"group"`
+		SVG          string            `json:"svg"`
+		DesignSystem string            `json:"design_system"`
 		Places       map[string]struct {
 			X float32 `json:"x"`
 			Y float32 `json:"y"`
@@ -498,7 +513,7 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
-		return s.renderScreen(args.Project, args.Screen, args.Scale)
+		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
 	}
@@ -793,7 +808,7 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 	return f, probs, sess, err
 }
 
-func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolResult, error) {
+func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string) (toolResult, error) {
 	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
@@ -807,7 +822,15 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32) (toolRes
 		if sc == nil {
 			return toolResult{}, fmt.Errorf("no screen %q in %s", screen, project)
 		}
+		for name := range state {
+			if _, ok := sc.StateOf(name); !ok {
+				return toolResult{}, errors.New(noState(sc, name))
+			}
+		}
+		sess.vars = map[string]map[string]string{sc.Name: state}
 		screens = []*dsl.Screen{sc}
+	} else if len(state) > 0 {
+		return toolResult{}, errors.New("state is a screen's: name the screen too")
 	}
 	if len(screens) == 0 {
 		return toolResult{}, fmt.Errorf("%s has no screens yet", project)

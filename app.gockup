@@ -1025,13 +1025,59 @@ fragment TrialFinding text="" where="" color="#ffcf4a" {
 }
 
 // under the app being tried: a step back, where it is, start over, the path shown or not
-fragment TrialBar name="" back="#dccfc7" path="#ff9a80" pathBg="#3a2019" {
+fragment TrialBar name="" state="" back="#dccfc7" path="#ff9a80" pathBg="#3a2019" {
   Pill top=4 bottom=4 left=4 right=4 {
     Flex axis=horizontal align=center spacing=4 {
       Tip text="Step back" key="" { Box radius=999 goto="try-back" { Inset all=6 { Image src="back.svg" width=16 color=$back } } }
-      Inset left=4 right=4 { Text text=$name bold=true }
+      Inset left=4 right=4 { Flex axis=horizontal align=center spacing=6 { Text text=$name bold=true Text text=$state size=12 color="#9c8d84" } }
       Tip text="Start over" key="" { Box radius=999 goto="try-restart" { Inset all=6 { Image src="restart.svg" width=16 color="#dccfc7" } } }
       Tip text="Path" key="" { Box color=$pathBg radius=999 goto="try-path" { Inset all=6 { Image src="route.svg" width=16 color=$path } } }
     }
+  }
+}
+
+// a version of gockup: the one in use, or the one out, and at the right (the Slot) what can be done
+fragment UpdateHead title="" text="" icon="check.svg" color="#34e08f" tint="#34e08f26" {
+  Inset all=14 {
+    Flex axis=horizontal align=center spacing=12 {
+      Sized width=36 height=36 { Overlay { Box color=$tint radius=10 fill=true { Spacer } Image src=$icon width=18 color=$color } }
+      Flex axis=vertical spacing=2 weight=1 {
+        Text text=$title size=15
+        Text text=$text size=12 color="#9c8d84"
+      }
+      Slot
+    }
+  }
+}
+
+fragment UpdateProgress done=0.5 left=0.5 {
+  Inset left=14 right=14 bottom=14 {
+    Box color="#302824" radius=2 {
+      Sized height=4 {
+        Flex axis=horizontal {
+          Box color="#ff5f3d" radius=2 fill=true weight=$done { Spacer }
+          Spacer weight=$left
+        }
+      }
+    }
+  }
+}
+
+fragment UpdateNews {
+  Flex axis=horizontal spacing=10 {
+    Inset top=7 { Box color="#ff5f3d" radius=3 { Sized width=5 height=5 { Spacer } } }
+    Flex axis=vertical spacing=1 weight=1 { Slot }
+  }
+}
+
+fragment SwitchOn open="" {
+  Box color="#ff5f3d" radius=11 goto=$open {
+    Sized width=38 height=22 { Inset all=3 { Flex axis=horizontal { Spacer weight=1 Box color="#ffffff" radius=8 { Sized width=16 height=16 { Spacer } } } } }
+  }
+}
+
+fragment SwitchOff open="" {
+  Box color="#3a302b" radius=11 goto=$open {
+    Sized width=38 height=22 { Inset all=3 { Flex axis=horizontal { Box color="#9c8d84" radius=8 { Sized width=16 height=16 { Spacer } } Spacer weight=1 } } }
   }
 }

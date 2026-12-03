@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Screens that change by a click**: while a journey is tried, a click can show a field's error, open a menu or go to a
+  form's next step on the same screen, with what was typed still there. A screen declares its `state`, `set` changes it
+  and `When` shows what goes with it; your model writes them, and `render_screen` draws a screen in any state.
+- **Settings › Updates**: gockup tells when there is a new version, what is in it, and updates itself in a click, opening
+  again where you were. Installed from the AUR or Homebrew, it gives the command instead. It looks once a day, when it
+  opens, and you can turn that off.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

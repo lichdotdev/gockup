@@ -18,6 +18,9 @@ func execSelf(bin string, env []string) error {
 	return syscall.Exec(bin, os.Args, env)
 }
 
+// restartInto replaces the process with the gockup an update put at bin.
+func restartInto(bin string, env []string) error { return execSelf(bin, env) }
+
 // handOver replaces the process with bin, run with the same arguments.
 func handOver(bin string) error { return execSelf(bin, os.Environ()) }
 

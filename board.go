@@ -218,6 +218,9 @@ func contentPrint(reg *Registry, sc *dsl.Screen, assets map[string][]byte) uint6
 	maphash.WriteComparable(&h, reg)
 	maphash.WriteComparable(&h, image.Pt(sc.Width, sc.Height))
 	maphash.WriteComparable(&h, sc.Theme)
+	for _, p := range sc.State {
+		maphash.WriteComparable(&h, [2]string{p.Name, p.Value.Plain()})
+	}
 	var walk func(n *dsl.Node)
 	walk = func(n *dsl.Node) {
 		maphash.WriteComparable(&h, n.Type)

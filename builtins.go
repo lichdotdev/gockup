@@ -11,6 +11,8 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+
+	"github.com/lichdotdev/gockup/dsl"
 )
 
 func registerBuiltins(r *Registry) {
@@ -155,6 +157,12 @@ func registerBuiltins(r *Registry) {
 			}
 			return stacked(c.Children())(gtx)
 		},
+	})
+	r.Register(dsl.WhenNode, Component{
+		Doc: "its children, laid out by its parent as if written there, only while the screen's states have these values: " +
+			"When error=yes { … }, with state error=no at the screen's start",
+		Children: true,
+		Layout:   func(c *Ctx) layout.Dimensions { return stacked(c.Children())(c.Gtx) },
 	})
 	r.Register("Spacer", Component{
 		Doc: "empty space",

@@ -35,7 +35,9 @@ func journeyDecls() []dsl.Decl {
 
 // newJourneyStudio is the app on the journey's project, its Text a box of its
 // own size and its Toggle a switch.
-func newJourneyStudio(t *testing.T) *noteStudio {
+func newJourneyStudio(t *testing.T) *noteStudio { return newJourneyStudioOf(t, journeyDecls()) }
+
+func newJourneyStudioOf(t *testing.T, decls []dsl.Decl) *noteStudio {
 	reg := NewRegistry()
 	box := func(layout.Context) layout.Dimensions { return layout.Dimensions{Size: image.Pt(360, 100)} }
 	reg.Register("Text", Component{
@@ -45,7 +47,7 @@ func newJourneyStudio(t *testing.T) *noteStudio {
 	reg.Register("Toggle", Component{Layout: func(c *Ctx) layout.Dimensions {
 		return State[widget.Bool](c, nil).Layout(c.Gtx, box)
 	}})
-	return newStudioDrawing(t, reg, journeyDecls()...)
+	return newStudioDrawing(t, reg, decls...)
 }
 
 // newTrial tries the journey, its screen drawn at 1:1 right of the path.

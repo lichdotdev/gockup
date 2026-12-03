@@ -513,6 +513,8 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 		return
 	}
 	self, _ := os.Executable()
+	os.Setenv(baseBinEnv, baseBin)
+	defer os.Unsetenv(baseBinEnv)
 	b, err := newDSBuild(list)
 	inBuild := b != nil && sameFile(self, b.bin())
 	sys.added = map[string]string{}

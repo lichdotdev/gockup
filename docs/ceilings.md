@@ -47,6 +47,9 @@ file is the trap alone.
 - **Where a goto is on its screen comes from Gio's semantic tree** (`Session.gotoAreas`): Gio tells no widget its
   place, so the screen is laid out once more, each goto labelled. It is as the screen opens, so on a live frame
   scrolled by hand the ring stays where the goto was.
+  A goto in a `When` not shown as the screen starts has no place: its arrow leaves from the frame's edge, with no ring.
+- **A `When` is never laid out**: `Ctx.Children` gives its parent what is in it, in its place, or nothing. So it takes no
+  `weight`, `goto` or `set`, cannot be a screen's root, and picking one in the layers outlines nothing.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
   `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
   one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.
@@ -135,3 +138,15 @@ file is the trap alone.
   only after `task install`.
 - **The light mockups are copies** (`Light…` fragments, "… – light" screens), made with the same color map as
   the window's theme: a change to a dark fragment does not reach its light twin; change both.
+
+## Updates
+
+- **The checksum is the release's own** (`checksums.txt`, from the same place): it tells a broken download, not a release
+  published by someone else. Nothing is signed. The new gockup must also start and tell the version it is for.
+- **The gockup updated is the one the user installed** (`baseBin`), which the environment carries to the build of design
+  systems that runs in its place. That build is made again for the new version when it opens, with no window till it is
+  done.
+- **Windows keeps the replaced binary** as `gockup.exe.old` until the next start, and its list of installed programs keeps
+  the version of the installer. On macOS the whole `gockup.app` is replaced, for its signature.
+- **Only Linux's launcher stays as installed**: an update brings the binary, not the `.desktop` file nor its icon.
+- **GitHub answers 60 questions an hour to an address** with no account: many windows behind one can be told 403.
