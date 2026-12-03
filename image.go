@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -243,6 +244,31 @@ func parseSVG(data []byte) (*oksvg.SvgIcon, error) {
 	return oksvg.ReadIconStream(bytes.NewReader(data), oksvg.IgnoreErrorMode)
 }
 
+// scaleStrokes gives icon's strokes the scale of its target: oksvg draws them
+// as wide as they are written at any size. Not when the target stretches it,
+// the one case where oksvg scales them.
+//
+// shortcut: a transform inside the SVG that scales is not counted, for oksvg
+// keeps it to itself; worth it when an icon set needs one.
+func scaleStrokes(icon *oksvg.SvgIcon) {
+	// what oksvg takes for the same scale on both axes
+	const same = 1e-9
+	x, y := icon.Transform.A*icon.Transform.A, icon.Transform.D*icon.Transform.D
+	if math.Abs(x-y) > same*max(x, y) {
+		return
+	}
+	for i := range icon.SVGPaths {
+		p := &icon.SVGPaths[i]
+		p.LineWidth *= icon.Transform.A
+		p.DashOffset *= icon.Transform.A
+		// paths share the dashes they inherit
+		p.Dash = slices.Clone(p.Dash)
+		for j := range p.Dash {
+			p.Dash[j] *= icon.Transform.A
+		}
+	}
+}
+
 // raster draws the asset at size pixels; an SVG is rasterized at that size,
 // so it stays sharp at any scale.
 func raster(name string, data []byte, size image.Point) (*image.RGBA, error) {
@@ -253,6 +279,7 @@ func raster(name string, data []byte, size image.Point) (*image.RGBA, error) {
 			return nil, err
 		}
 		icon.SetTarget(0, 0, float64(size.X), float64(size.Y))
+		scaleStrokes(icon)
 		scanner := rasterx.NewScannerGV(size.X, size.Y, img, img.Bounds())
 		icon.Draw(rasterx.NewDasher(size.X, size.Y, scanner), 1)
 		return img, nil

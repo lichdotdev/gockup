@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,32 @@ func TestSVGArcsWithTheirFlagsTogether(t *testing.T) {
 		}
 		if !bytes.Equal(got.Pix, want.Pix) {
 			t.Errorf("%s is not drawn as %s", c.compact, c.spaced)
+		}
+	}
+}
+
+func TestSVGStrokesScaleWithTheIcon(t *testing.T) {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">` +
+		`<path d="M12 0v10"/><path d="M0 18h24" stroke-dasharray="6" stroke-dashoffset="3"/></svg>`)
+	for _, size := range []image.Point{{12, 12}, {24, 24}, {96, 96}, {240, 240}, {96, 48}} {
+		img, err := raster("a.svg", svg, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := float64(size.X) / 24
+		width := 0.0
+		for x := range size.X {
+			width += float64(img.RGBAAt(x, size.Y/4).A) / 0xff
+		}
+		if math.Abs(width-2*unit) > 0.1 {
+			t.Errorf("at %v the line is %.2f px wide, want %.2f", size, width, 2*unit)
+		}
+		// dashes of 6 from 3 in: drawn to 3, then nothing to 9, then drawn to 15
+		row := size.Y * 18 / 24
+		for at, want := range map[float64]bool{1.5: true, 6: false, 12: true} {
+			if got := img.RGBAAt(int(at*unit), row).A > 0x40; got != want {
+				t.Errorf("at %v the dashes at %g are drawn %v, want %v", size, at, got, want)
+			}
 		}
 	}
 }

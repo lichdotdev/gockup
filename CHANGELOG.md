@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - SVGs of many icon sets (Lobe Icons and others that are minified) were drawn empty or refused with "no viewBox size".
+- An SVG's strokes are as wide as its size asks: small icons were drawn too bold, gockup's own included, and large ones
+  too thin.
 
 ## [0.2.0] - 2026-12-03
 

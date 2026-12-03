@@ -75,6 +75,8 @@ file is the trap alone.
   in `/Applications`, for Cursor): a Cursor run from an AppImage is not found.
 - **A settings directory moved by a variable** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) is followed
   only when the window was started with it: from the desktop's launcher it often is not.
+- **An SVG stroke under a transform that scales, inside the file, has the wrong width** (`scaleStrokes`): oksvg keeps
+  the transform to itself, and only the scale to the size drawn is counted.
 - **An SVG that uses a gradient before its `<defs>` is refused** ("cannot read color string url(#…)"): oksvg reads
   in one pass. Some colored variants of icon sets are written so; moving the `<defs>` first is enough.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
