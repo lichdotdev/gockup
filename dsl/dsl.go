@@ -111,6 +111,7 @@ type File struct {
 	Screens   []*Screen
 	Fragments []*Fragment
 	Notes     []*Note
+	Journeys  []*Journey
 	// Deps are the files imported, directly or not, so a watcher reloads on their edits too.
 	Deps []string
 }
@@ -331,6 +332,18 @@ func parseRaw(src string) (*File, []importDecl, error) {
 			}
 			n.Source = source(start)
 			f.Notes = append(f.Notes, n)
+			return nil
+		}
+		if start.kind == tIdent && start.text == "journey" {
+			j, err := p.journey()
+			if err != nil {
+				return err
+			}
+			if f.Journey(j.Name) != nil {
+				return &Error{j.Line, fmt.Sprintf("duplicate journey %q", j.Name)}
+			}
+			j.Source = source(start)
+			f.Journeys = append(f.Journeys, j)
 			return nil
 		}
 		if start.kind == tIdent && start.text == "fragment" {

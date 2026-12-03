@@ -30,7 +30,9 @@ screen "Profile" { Card title="Account" { Body1 text="ana@example.com" } }
 Fragments can live in their own files: `import "lib/shared.gockup"` pulls in that file's fragments (its screens
 stay its own showcase). Layout primitives: `Flex`, `Inset`, `Box`, `Center`, `Spacer`, `Sized`, `Scroll` and
 `Overlay` (draw an open menu or a dialog over a base); `Box border=1 borderColor=` outlines a card, and
-`Image src="logo.svg"` draws an asset (.svg or .png, `color=` repaints a one-color icon). `goto="Screen"` on any node walks a flow in the preview, `note "Why" on="Login" status=decided text="…"`
+`Image src="logo.svg"` draws an asset (.svg or .png, `color=` repaints a one-color icon). `goto="Screen"` on any node walks a flow in the preview,
+`journey "Create account" from="Login" to="Welcome"` names a way through the app, shown on the board and to try as if it
+were working (there, `goto=back` opens the screen the user came from), `note "Why" on="Login" status=decided text="…"`
 leaves context on the board for whoever reads the project next, the model included,
 `theme=` on a screen picks a look. [AUTHORING.md](AUTHORING.md) is the guide for mockups of many screens.
 
@@ -111,8 +113,8 @@ The `mcp` command serves it on stdio, window or not: `claude mcp add gockup -- g
 
 Tools: `list_design_systems`, `add_design_system`, `remove_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
-`write_item` (one screen, fragment or note; the whole project is validated, nothing invalid is written), `edit_item`
-(replace a snippet), `rename_item` (the gotos, calls and notes pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+`write_item` (one screen, fragment, note or journey; the whole project is validated, nothing invalid is written), `edit_item`
+(replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
 `render_overview` (every screen on one PNG). Keep the projects window open to watch the model work live.
 
 The `from_app` prompt (`/mcp__gockup__from_app` in Claude Code) mocks up an app you already have: the

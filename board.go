@@ -166,6 +166,21 @@ type board struct {
 	// cover is the tag over the live frames that are not selected
 	cover byte
 
+	// flags are the project's journeys, onWay the screens they go through,
+	// and lit the one shown, its way over the frames; none when way is nil.
+	flags []journeyFlag
+	onWay map[string]bool
+	lit   string
+	way   *way
+	// hits are where the last frame drew the flags and the route marks, and
+	// did the action of one clicked, which the caller does, then clears.
+	hits []boardHit
+	did  string
+	// areas are where the screens' gotos are, which measure finds.
+	areas   map[areaKey][]image.Rectangle
+	measure func(sc *dsl.Screen, px float32) []image.Rectangle
+	icons   map[iconKey]paint.ImageOp
+
 	dots    paint.ImageOp
 	dotsKey image.Point
 
@@ -235,6 +250,7 @@ func (b *board) loaded(reg *Registry, screens []*dsl.Screen, assets map[string][
 		contents[sc.Name] = c
 	}
 	b.contents = contents
+	maps.DeleteFunc(b.areas, func(k areaKey, _ []image.Rectangle) bool { return contents[k.screen].version != k.version })
 	if b.snaps != nil {
 		drawn := func(name string) bool { _, ok := contents[name]; return ok }
 		b.snaps.keep(drawn)
@@ -556,15 +572,25 @@ func flowPlaces(screens []*dsl.Screen) map[string]f32.Point {
 
 // gotos lists the screens a node and its children lead to.
 func gotos(n *dsl.Node) []string {
+	var out []string
+	for _, n := range gotoNodes(n) {
+		v, _ := n.Prop(dsl.GotoProp)
+		out = append(out, v.Str)
+	}
+	return out
+}
+
+// gotoNodes are the nodes a click on opens a screen, in the order written.
+func gotoNodes(n *dsl.Node) []*dsl.Node {
 	if n == nil {
 		return nil
 	}
-	var out []string
+	var out []*dsl.Node
 	if v, ok := n.Prop(dsl.GotoProp); ok && v.Kind == dsl.String && v.Str != "" {
-		out = append(out, v.Str)
+		out = append(out, n)
 	}
 	for _, c := range n.Children {
-		out = append(out, gotos(c)...)
+		out = append(out, gotoNodes(c)...)
 	}
 	return out
 }
@@ -611,6 +637,11 @@ var changedColor = color.NRGBA{R: 0x34, G: 0xe0, B: 0x8f, A: 0xff}
 // or the one of a frame the model changed.
 func (b *board) outlineColor(name, selected string) (color.NRGBA, bool) {
 	switch {
+	case b.way != nil && b.way.step(name) >= 0:
+		return accent, true
+	case b.way != nil && name == selected:
+		// coral is the journey's while one is lit
+		return frameTitleColor, true
 	case name == selected, b.picked[name]:
 		return accent, true
 	case b.outlined[name]:
@@ -733,6 +764,9 @@ func (b *board) events(gtx layout.Context) bool {
 					b.commitNote()
 					b.startNote(e.Position, pxPerDp(gtx))
 					b.pressed, zoomed = false, true
+				case b.hitAt(e.Position) != "":
+					b.commitNote()
+					b.did, b.pressed = b.hitAt(e.Position), false
 				case b.pressNote(e.Position, e.Time):
 				default:
 					for _, f := range slices.Backward(b.frames) {
@@ -888,8 +922,9 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			hi = f32.Pt(max(hi.X, places[i].X+float32(sc.Width)), max(hi.Y, places[i].Y+float32(sc.Height)))
 		}
 		if len(screens) > 0 {
-			b.zoom, b.offset = fitTo(hi.Sub(lo), b.size.Sub(b.covered), px)
-			b.offset = b.offset.Add(layout.FPt(b.covered)).Sub(lo.Mul(px * b.zoom))
+			covered := b.covered.Add(image.Pt(0, b.flagsRoom(gtx)))
+			b.zoom, b.offset = fitTo(hi.Sub(lo), b.size.Sub(covered), px)
+			b.offset = b.offset.Add(layout.FPt(covered)).Sub(lo.Mul(px * b.zoom))
 		} else {
 			b.zoom = 1
 		}
@@ -945,18 +980,23 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			}
 		}
 	}
-	layoutFlow(gtx, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
+	b.hits = b.hits[:0]
+	if b.way == nil {
+		layoutFlow(gtx, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
+	}
 	for i, sc := range screens {
 		place, r := places[i], rects[i]
 		at := b.offset.Add(place.Mul(px * b.zoom))
 		size := image.Pt(gtx.Dp(unit.Dp(sc.Width)), gtx.Dp(unit.Dp(sc.Height)))
 		b.frames = append(b.frames, boardFrame{sc.Name, place, image.Rectangle{Min: r.Min.Sub(image.Pt(0, titleH)), Max: r.Max}})
 		if titleFits(image.Rect(r.Min.X, r.Min.Y-titleH, r.Max.X, r.Min.Y), rects, i) {
-			dims := layoutFrameTitle(gtx, th, sc.Name, at, r.Dx())
-			b.layoutTitleShimmer(gtx, th, sc.Name, at, r.Dx(), dims.Size)
+			left, right := b.titleMarks(gtx, th, sc.Name, r)
+			at, room := at.Add(f32.Pt(float32(left), 0)), r.Dx()-left-right
+			dims := layoutFrameTitle(gtx, th, sc.Name, at, room)
+			b.layoutTitleShimmer(gtx, th, sc.Name, at, room, dims.Size)
 			if s, ok := statuses[sc.Name]; ok {
 				gap := gtx.Dp(6)
-				layoutTitleStatus(gtx, th, s, image.Pt(r.Min.X+dims.Size.X+gap, int(at.Y)-gtx.Dp(frameTitle)-dims.Size.Y/2), r.Dx()-dims.Size.X-gap)
+				layoutTitleStatus(gtx, th, s, image.Pt(int(at.X)+dims.Size.X+gap, int(at.Y)-gtx.Dp(frameTitle)-dims.Size.Y/2), room-dims.Size.X-gap)
 			}
 		}
 
@@ -994,6 +1034,11 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			cl.Pop()
 			st.Pop()
 		}
+		if b.way != nil && b.way.step(sc.Name) < 0 {
+			veil := appCanvasBg
+			veil.A = veilAlpha
+			paint.FillShape(gtx.Ops, veil, clip.Rect(r).Op())
+		}
 		rounded.Pop()
 		if col, ok := b.outlineColor(sc.Name, selected); ok {
 			w := gtx.Dp(2)
@@ -1007,6 +1052,10 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		b.layoutMotion(gtx, sc.Name, r, radius)
 		arriving()
 	}
+	if b.way != nil {
+		b.layoutWay(gtx, screens, rects, px)
+	}
+	b.layoutFlags(gtx, th, screens, rects, titleH)
 	b.renderNear(screens, rects, selected, px)
 	framePlaces := make(map[string]f32.Point, len(b.frames))
 	for _, f := range b.frames {
@@ -1019,6 +1068,8 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		pointer.CursorGrabbing.Add(gtx.Ops)
 	case b.hand():
 		pointer.CursorGrab.Add(gtx.Ops)
+	case b.hover && b.hitAt(b.pointer) != "":
+		pointer.CursorPointer.Add(gtx.Ops)
 	case b.tool == toolNote:
 		pointer.CursorCrosshair.Add(gtx.Ops)
 	default:

@@ -892,6 +892,33 @@ func TestMCPNotes(t *testing.T) {
 	}
 }
 
+func TestMCPJourneys(t *testing.T) {
+	resps := mcpCall(t, NewRegistry(), testDB(t),
+		call("create_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `screen "A" { Spacer goto=back }`}),
+		call("write_item", map[string]any{"project": "P", "source": `journey "J" from="A"`}),
+		call("rename_item", map[string]any{"project": "P", "kind": "screen", "name": "A", "new": "Login"}),
+		call("rename_item", map[string]any{"project": "P", "kind": "journey", "name": "J", "new": "Sign up"}),
+		call("read_project", map[string]any{"project": "P"}),
+		call("write_item", map[string]any{"project": "P", "source": `journey "Lost" from="Nope"`}),
+		call("delete_item", map[string]any{"project": "P", "kind": "screen", "name": "Login"}),
+		call("delete_item", map[string]any{"project": "P", "kind": "journey", "name": "Sign up"}),
+	)
+	for _, i := range []int{1, 2, 3, 4, 8} {
+		if txt, isErr := toolText(t, resps[i]); isErr {
+			t.Errorf("call %d: %s", i, txt)
+		}
+	}
+	if txt, _ := toolText(t, resps[5]); !strings.Contains(txt, `journey "Sign up" from="Login"`) {
+		t.Errorf("after the renames:\n%s", txt)
+	}
+	for _, i := range []int{6, 7} {
+		if txt, isErr := toolText(t, resps[i]); !isErr || !strings.Contains(txt, "from must name a screen") {
+			t.Errorf("call %d went through: %q", i, txt)
+		}
+	}
+}
+
 func TestMCPRenameItemTakesWhatPointsAtIt(t *testing.T) {
 	db := testDB(t)
 	resps := mcpCall(t, NewRegistry(), db,

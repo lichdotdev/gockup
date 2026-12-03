@@ -160,8 +160,11 @@ func layoutTip(c *Ctx, th *material.Theme) layout.Dimensions {
 		},
 	)
 	call := m.Stop()
-	// above the child, centered, drawn after everything else so nothing covers it
+	// centered on the child, drawn after everything else so nothing covers it
 	at := image.Pt((dims.Size.X-tip.Size.X)/2, -tip.Size.Y-gtx.Dp(8))
+	if c.String("side") == "below" {
+		at.Y = dims.Size.Y + gtx.Dp(8)
+	}
 	m = op.Record(gtx.Ops)
 	st := op.Offset(at).Push(gtx.Ops)
 	call.Add(gtx.Ops)
@@ -272,6 +275,15 @@ type studio struct {
 	picked []string
 	// presenting is the screen shown alone, live, for its flow to be tried
 	presenting string
+	// trial is the journey being tried; pathHidden, whether its path is out
+	// of the way, kept from one to the next.
+	trial      trial
+	pathHidden bool
+	// journeysOpen is whether the sidebar lists the journeys, whose ways are by
+	// name, and lit the one shown on the board, "" for none.
+	journeysOpen bool
+	ways         map[string]way
+	lit          string
 	// explorer opens the system's file dialogs; nil off a window
 	explorer                 *explorer.Explorer
 	searchQuery              string
@@ -450,6 +462,11 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Props:  []Prop{{Name: "color", Type: Color, Default: textColor}},
 		Layout: a.layoutVeil,
 	})
+	ui.Register("Tried", Component{
+		Doc:    "the journey's screen, live",
+		Props:  []Prop{{Name: "left", Type: Number, Doc: "what the path takes of the window, dp"}},
+		Layout: a.layoutTried,
+	})
 	ui.Register("Presented", Component{
 		Doc:    "the screen being presented, live, in the middle of the window; the arrow keys go through the page",
 		Layout: func(c *Ctx) layout.Dimensions { return a.layoutPresented(c.Gtx) },
@@ -474,9 +491,10 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		},
 	})
 	ui.Register("Tip", Component{
-		Doc:      "shows text and a shortcut in a tooltip above its child while the pointer is over it",
+		Doc:      "shows text and a shortcut in a tooltip beside its child while the pointer is over it",
 		Children: true,
-		Props:    []Prop{{Name: "text", Type: String}, {Name: "key", Type: String}},
+		Props: []Prop{{Name: "text", Type: String}, {Name: "key", Type: String},
+			{Name: "side", Type: Enum, Enum: []string{"above", "below"}, Doc: "below for a child at the window's top, where there is no room above"}},
 		Layout: func(c *Ctx) layout.Dimensions {
 			return layoutTip(c, th)
 		},
@@ -753,7 +771,7 @@ func (a *studio) act(action string) {
 	var err error
 	switch verb {
 	case "home":
-		a.project, a.presenting = "", ""
+		a.project, a.presenting, a.trial, a.lit, a.journeysOpen = "", "", trial{}, "", false
 	case "toast-undo":
 		err = a.undoToast()
 	case "toast-go":
@@ -770,7 +788,7 @@ func (a *studio) act(action string) {
 		a.leavePage()
 	case "open":
 		a.paged = false
-		a.project, a.selKind, a.selName, a.presenting = arg, "", "", ""
+		a.project, a.selKind, a.selName, a.presenting, a.trial, a.lit, a.journeysOpen = arg, "", "", "", trial{}, "", false
 		a.opened = time.Now()
 		a.board, a.snaps = board{fit: true}, nil
 	case "tab":
@@ -957,6 +975,26 @@ func (a *studio) act(action string) {
 		a.exportProjectTo(arg)
 	case "import":
 		a.importPicked()
+	case "journeys":
+		a.journeysOpen = !a.journeysOpen
+	case "journeys-on":
+		a.journeysOn(arg)
+	case "light":
+		a.lightJourney(arg)
+	case "journey-new":
+		err = a.newJourney()
+	case "journey-rename":
+		a.renaming = arg
+	case "try":
+		a.try(arg)
+	case "try-back":
+		a.trialBack()
+	case "try-restart":
+		a.restartTrial()
+	case "try-path":
+		a.pathHidden = !a.pathHidden
+	case "try-exit":
+		a.trialExit()
 	case "present":
 		if a.selKind == dsl.ScreenDecl {
 			a.present(a.selName)
@@ -1128,6 +1166,8 @@ func (a *studio) renameItem(kind dsl.DeclKind, old, name string) error {
 		next, err = dsl.RenameScreen(a.decls, old, name)
 	case dsl.FragmentDecl:
 		next, err = dsl.RenameFragment(a.decls, old, name)
+	case dsl.JourneyDecl:
+		next, err = dsl.RenameJourney(a.decls, old, name)
 	case assetKind:
 		next, err = dsl.RenameAsset(a.decls, old, name)
 		assets = maps.Clone(a.assets)
@@ -1147,6 +1187,9 @@ func (a *studio) renameItem(kind dsl.DeclKind, old, name string) error {
 	}
 	if a.selKind == kind && a.selName == old {
 		a.selName = name
+	}
+	if kind == dsl.JourneyDecl && a.lit == old {
+		a.lit = name
 	}
 	return nil
 }
@@ -1322,6 +1365,8 @@ func (a *studio) regen() {
 	switch {
 	case a.settings:
 		src = a.settingsScreen()
+	case a.trial.on():
+		src = a.trialScreen()
 	case a.presenting != "":
 		src = a.presentScreen()
 	case a.project != "":
@@ -1422,7 +1467,7 @@ func (a *studio) useDesignSystem() error {
 func (a *studio) loadProject() {
 	decls, err := a.db.Decls(a.project)
 	if errors.Is(err, store.ErrNotFound) {
-		a.project = ""
+		a.project, a.trial = "", trial{}
 		return
 	}
 	a.decls, a.loadErr = decls, err
@@ -1449,6 +1494,11 @@ func (a *studio) loadProject() {
 	}
 	snaps := a.snaps
 	snaps.SetAssets(assets)
+	a.board.measure = func(sc *dsl.Screen, px float32) []image.Rectangle {
+		sess := NewSession(reg)
+		sess.SetAssets(assets)
+		return sess.gotoAreas(sc, px)
+	}
 	a.board.render = func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error) {
 		return snaps.renderLaidOutAt(sc, px, scale)
 	}
@@ -1475,7 +1525,7 @@ func (a *studio) loadProject() {
 					break
 				}
 			}
-			if first.Kind != dsl.NoteDecl {
+			if first.Kind != dsl.NoteDecl && first.Kind != dsl.JourneyDecl {
 				a.selKind, a.selName = first.Kind, first.Name
 			}
 		}
@@ -1494,6 +1544,8 @@ func (a *studio) loadProject() {
 		a.enterPage(decls[i].Group)
 	}
 	a.canvas = a.canvasScreen()
+	a.loadJourneys()
+	a.keepTrying()
 }
 
 // canvasScreen is the selected screen, or the selected component laid out
@@ -1574,7 +1626,7 @@ func (a *studio) projectScreen() string {
 	if a.overview() {
 		a.overviewCards(&b, time.Now())
 	}
-	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nBackLink\n", a.sideWidth)
+	fmt.Fprintf(&b, "ProjectSidebar width=%d {\nSidebarTree weight=1 {\nBackLink\n", a.sideWidth)
 	if ref := "project:" + a.project; a.renaming == ref {
 		fmt.Fprintf(&b, "Inset top=6 { RenameTitle name=%q key=%q submit=%q }\n", a.project, ref, "rename-to:"+ref+groupSep)
 	} else {
@@ -1582,6 +1634,10 @@ func (a *studio) projectScreen() string {
 	}
 	b.WriteString("SearchField\n")
 	a.sidebarTree(&b, broken)
+	b.WriteString("}\n")
+	if a.journeysOpen {
+		a.journeysSection(&b)
+	}
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 { Flex axis=vertical spacing=8 {\nPill { Inset top=6 bottom=6 { Flex axis=horizontal align=center spacing=8 {\n", a.sidebarSpan())
 	fmt.Fprintf(&b, "Crumb text=\"Projects\" open=\"home\"\nCrumb text=\"/\" color=%q\nCrumb text=%q open=\"page-all\"\n", mutedColor, a.project)
@@ -1602,6 +1658,11 @@ func (a *studio) projectScreen() string {
 	a.notices(&b)
 	b.WriteString("} }\n}\n")
 	b.WriteString("Inset top=10 right=10 { Flex axis=vertical spacing=10 align=end {\nPill top=6 bottom=6 left=6 right=8 { Flex axis=horizontal align=center spacing=8 {\n")
+	if a.journeysOpen {
+		fmt.Fprintf(&b, "JourneysButton color=%q bg=%q\n", pickedText, pickedFill)
+	} else {
+		b.WriteString("JourneysButton\n")
+	}
 	if a.selKind == dsl.ScreenDecl {
 		b.WriteString("PresentButton\n")
 	}
@@ -1641,6 +1702,10 @@ func (a *studio) projectScreen() string {
 		fmt.Fprintf(&b, "ToolBar %s\nZoomBar zoom=%q\n} }\n", tools, fmt.Sprintf("%d%%", int(math.Round(float64(a.board.zoom*100)))))
 	}
 	b.WriteString("}\n")
+	if w, ok := a.ways[a.lit]; ok && a.selKind == dsl.ScreenDecl {
+		fmt.Fprintf(&b, "Inset left=%d bottom=10 { JourneyBar name=%q text=%q try=%q close=%q }\n",
+			a.sidebarSpan(), a.lit, plural(len(w.steps), "screen"), "try:"+a.lit, "light:"+a.lit)
+	}
 	if len(a.toast) > 0 {
 		first, more := a.toast[0], ""
 		if n := len(a.toast) - 1; n > 0 {
@@ -1988,6 +2053,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
 			key.Filter{Name: "A", Required: key.ModShortcut},
 			key.Filter{Name: "P", Optional: key.ModShift},
+			key.Filter{Name: "J", Optional: key.ModShift},
 		)
 		if !ok {
 			break
@@ -2001,6 +2067,8 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			}
 		case e.Name == "P":
 			a.act("present")
+		case e.Name == "J":
+			a.act("journeys")
 		case e.Name == "A":
 			if a.selKind == dsl.ScreenDecl {
 				a.pickAll()
@@ -2031,7 +2099,15 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			}
 			a.board.picked[name] = true
 		}
+		a.board.lit, a.board.way = a.lit, nil
+		if w, ok := a.ways[a.lit]; ok {
+			a.board.way = &w
+		}
 		zoomed := a.board.layout(gtx, a.th, a.sess, screens, a.places, a.boardNotes(screens), a.selName)
+		if did := a.board.did; did != "" {
+			a.board.did = ""
+			a.act(did)
+		}
 		if a.boardPicks() {
 			zoomed = true
 		}

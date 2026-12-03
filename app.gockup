@@ -163,22 +163,27 @@ fragment Sidebar width=270 {
   }
 }
 
-// a project's sidebar: its rows scrolling, and Settings in the footer under a rule
+// a project's sidebar: its tree scrolling (SidebarTree) and what is open under it, then Settings
+// in the footer under a rule
 fragment ProjectSidebar width=270 {
   SideCard width=$width {
     Flex axis=vertical align=stretch {
-      Inset top=8 weight=1 {
-        Scroll axis=vertical {
-          Inset top=6 bottom=6 left=14 right=14 {
-            Flex axis=vertical align=stretch { Slot }
-          }
-        }
-      }
+      Slot
       Inset left=14 right=14 bottom=10 {
         Flex axis=vertical align=stretch {
           HLine
           Inset top=8 { Row name="Settings" icon="gear.svg" iconColor="#9c8d84" open="settings" }
         }
+      }
+    }
+  }
+}
+
+fragment SidebarTree {
+  Inset top=8 {
+    Scroll axis=vertical {
+      Inset top=6 bottom=6 left=14 right=14 {
+        Flex axis=vertical align=stretch { Slot }
       }
     }
   }
@@ -493,7 +498,7 @@ fragment ThemeSegment name="" bg="#00000000" color="#9c8d84" open="" {
 
 // starts presenting the selected screen
 fragment PresentButton {
-  Tip text="Present" key="P" {
+  Tip text="Present" key="P" side=below {
     Box radius=999 goto="present" { Inset all=6 { Image src="play.svg" width=16 color="#9c8d84" } }
   }
 }
@@ -887,5 +892,146 @@ fragment AgentsCancel {
 fragment AgentsMain text="" open="" {
   Box color="#ff5f3d" radius=999 goto=$open {
     Inset top=7 bottom=7 left=16 right=16 { Text text=$text bold=true color="#0e0b0a" }
+  }
+}
+
+fragment JourneysButton color="#9c8d84" bg="#00000000" {
+  Tip text="Journeys" key="J" side=below {
+    Box color=$bg radius=999 goto="journeys" { Inset all=6 { Image src="route.svg" width=16 color=$color } }
+  }
+}
+
+// the project's journeys in its sidebar, under the tree
+fragment JourneysSection count="" {
+  Inset left=14 right=14 bottom=6 {
+    Flex axis=vertical align=stretch {
+      HLine
+      GroupHead name="Journeys" count=$count icon="route.svg" fold="journeys" open="journeys"
+      Slot
+    }
+  }
+}
+
+fragment JourneyRow name="" open="" try="" {
+  HoverBox color="#231d1a" radius=8 {
+    Inset top=6 bottom=6 left=30 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Text text=$name size=13 color="#bbaca3" lines=1 weight=1 goto=$open
+        Image src="play.svg" width=13 color="#9c8d84" goto=$try
+      }
+    }
+  }
+}
+
+// the journey lit on the board; its screens follow
+fragment JourneyLitRow name="" open="" try="" rename="" delete="" trash="#9c8d84" {
+  Box color="#3a2019" radius=8 {
+    Inset top=6 bottom=6 left=30 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Text text=$name size=13 color="#fbf3ee" lines=1 weight=1 goto=$open
+        Image src="edit.svg" width=13 color="#9c8d84" goto=$rename
+        Image src="trash.svg" width=13 color=$trash goto=$delete
+        Image src="play.svg" width=13 color="#ff9a80" goto=$try
+      }
+    }
+  }
+}
+
+fragment JourneyStep n="" name="" did="" open="" {
+  Inset top=3 bottom=3 left=30 right=8 goto=$open {
+    Flex axis=horizontal align=center spacing=8 {
+      Sized width=16 height=16 { Overlay { Box color="#ff5f3d" radius=8 fill=true { Spacer } Text text=$n size=11 color="#ffffff" } }
+      Text text=$name size=12 color="#dccfc7" lines=1 weight=1
+      Text text=$did size=12 color="#9c8d84" lines=1
+    }
+  }
+}
+
+fragment JourneyNew text="" {
+  HoverBox color="#231d1a" radius=8 goto="journey-new" {
+    Inset top=6 bottom=6 left=10 right=8 {
+      Flex axis=horizontal align=center spacing=8 {
+        Image src="plus.svg" width=13 color="#9c8d84"
+        Text text=$text size=13 color="#9c8d84" lines=1 weight=1
+      }
+    }
+  }
+}
+
+// the lit journey, at the board's bottom
+fragment JourneyBar name="" text="" try="" close="" {
+  Surface { Box color="#1a1614" radius=999 border=1 borderColor="#ff5f3d" {
+    Inset top=4 bottom=4 left=14 right=10 {
+      Flex axis=horizontal align=center spacing=10 {
+        Image src="route.svg" width=14 color="#ff5f3d"
+        Text text=$name size=13 bold=true
+        Text text=$text size=12 color="#9c8d84"
+        Box color="#ff5f3d" radius=999 goto=$try {
+          Inset top=5 bottom=5 left=10 right=12 {
+            Flex axis=horizontal align=center spacing=6 { Image src="play.svg" width=12 color="#0e0b0a" Text text="Try it" size=12 bold=true color="#0e0b0a" }
+          }
+        }
+        Keycap text="Esc" goto=$close
+      }
+    }
+  } }
+}
+
+fragment TrialExit {
+  Flex axis=horizontal align=center spacing=8 goto="try-exit" {
+    Keycap text="Esc"
+    Text text="Back to the board" size=13 color="#9c8d84"
+  }
+}
+
+// the path's head, in the sidebar's place: the way out, the journey, where it started or got to
+fragment TrialHead title="" text="" {
+  Flex axis=vertical align=stretch {
+    TrialExit
+    Inset top=12 left=6 { Text text=$title size=20 bold=true }
+    Inset top=2 left=6 bottom=12 { Text text=$text size=12 color="#9c8d84" }
+    HLine
+    Sized height=6 { Spacer }
+  }
+}
+
+// a screen the journey went through, and what was clicked on it
+fragment TrialStep n="" name="" did="" bg="#00000000" ring="#302824" num="#fbf3ee" color="#dccfc7" {
+  Box color=$bg radius=8 {
+    Inset top=7 bottom=7 left=8 right=8 {
+      Flex axis=horizontal align=center spacing=10 {
+        Sized width=22 height=22 { Overlay { Box color=$ring radius=11 fill=true { Spacer } Text text=$n size=12 color=$num } }
+        Flex axis=vertical spacing=1 weight=1 {
+          Text text=$name color=$color lines=1
+          Text text=$did size=12 color="#9c8d84" lines=2
+        }
+      }
+    }
+  }
+}
+
+fragment TrialHere n="" name="" did="" {
+  TrialStep n=$n name=$name did=$did bg="#3a2019" ring="#ff5f3d" num="#ffffff" color="#fbf3ee"
+}
+
+fragment TrialFinding text="" where="" color="#ffcf4a" {
+  Flex axis=horizontal spacing=10 {
+    Inset top=6 { Box color=$color radius=4 { Sized width=7 height=7 { Spacer } } }
+    Flex axis=vertical spacing=1 weight=1 {
+      Text text=$text color="#dccfc7"
+      Text text=$where size=12 color="#9c8d84"
+    }
+  }
+}
+
+// under the app being tried: a step back, where it is, start over, the path shown or not
+fragment TrialBar name="" back="#dccfc7" path="#ff9a80" pathBg="#3a2019" {
+  Pill top=4 bottom=4 left=4 right=4 {
+    Flex axis=horizontal align=center spacing=4 {
+      Tip text="Step back" key="" { Box radius=999 goto="try-back" { Inset all=6 { Image src="back.svg" width=16 color=$back } } }
+      Inset left=4 right=4 { Text text=$name bold=true }
+      Tip text="Start over" key="" { Box radius=999 goto="try-restart" { Inset all=6 { Image src="restart.svg" width=16 color="#dccfc7" } } }
+      Tip text="Path" key="" { Box color=$pathBg radius=999 goto="try-path" { Inset all=6 { Image src="route.svg" width=16 color=$path } } }
+    }
   }
 }

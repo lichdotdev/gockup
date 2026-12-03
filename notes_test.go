@@ -28,12 +28,16 @@ type noteStudio struct {
 }
 
 func newNoteStudio(t *testing.T, decls ...dsl.Decl) *noteStudio {
+	return newStudioDrawing(t, NewRegistry(), decls...)
+}
+
+func newStudioDrawing(t *testing.T, reg *Registry, decls ...dsl.Decl) *noteStudio {
 	db := testDB(t)
 	all := append([]dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: `screen "A" width=360 height=640 { Spacer }`}}, decls...)
 	if err := db.Replace("P", all, nil); err != nil {
 		t.Fatal(err)
 	}
-	s := &noteStudio{t: t, a: newStudio(single(NewRegistry()), db, func() {})}
+	s := &noteStudio{t: t, a: newStudio(single(reg), db, func() {})}
 	s.a.act("open:P")
 	s.frame()
 	s.frame()
@@ -41,6 +45,9 @@ func newNoteStudio(t *testing.T, decls ...dsl.Decl) *noteStudio {
 }
 
 func (s *noteStudio) frame() {
+	// as the window: a snapshot's layout waits for it
+	s.a.mu.Lock()
+	defer s.a.mu.Unlock()
 	ops := new(op.Ops)
 	s.a.uiSess.Layout(layout.Context{Ops: ops, Source: s.router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(1200, 800))}, s.a.view)
 	s.router.Frame(ops)

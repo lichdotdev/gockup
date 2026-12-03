@@ -633,6 +633,29 @@ func TestNotesAreStoredAndUndone(t *testing.T) {
 	}
 }
 
+func TestJourneysAreStoredAndUndone(t *testing.T) {
+	db := open(t)
+	j := dsl.Decl{Kind: dsl.JourneyDecl, Name: "J", Text: `journey "J" from="A"`}
+	if err := db.Replace("P", []dsl.Decl{screen("A")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Put("P", "", j); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Delete("P", dsl.JourneyDecl, "J"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, db, "P"); got != "screen:A" {
+		t.Errorf("after deleting it: %s", got)
+	}
+	if err := db.Undo("P", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, db, "P"); got != "screen:A journey:J" {
+		t.Errorf("after undoing: %s", got)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	db := open(t)
 	if v, err := db.Setting("theme"); v != "" || err != nil {

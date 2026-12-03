@@ -33,7 +33,7 @@ var shortcuts = []struct {
 		{"Undo", []string{"Ctrl Z"}}, {"Redo", []string{"Ctrl Shift Z"}}, {"Duplicate", []string{"Ctrl D"}}, {"Export PNG", []string{"Ctrl Shift E"}},
 		{"Delete note", []string{"Del"}}, {"Rename", []string{"Double click"}},
 	}},
-	{"GO", []shortcut{{"Present", []string{"P"}}, {"Present: next, previous", []string{"→", "←"}}, {"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
+	{"GO", []shortcut{{"Journeys", []string{"J"}}, {"Present", []string{"P"}}, {"Present: next, previous", []string{"→", "←"}}, {"Search", []string{"Ctrl K"}}, {"Shortcuts", []string{"Ctrl /"}}, {"Close, deselect", []string{"Esc"}}}},
 }
 
 // shortcutsDialog writes the shortcuts list, its groups in two columns.
@@ -95,6 +95,8 @@ func (a *studio) escape() {
 	switch {
 	case a.dialog != "":
 		a.act("dialog-close")
+	case a.trial.on():
+		a.act("try-exit")
 	case a.presenting != "":
 		a.act("present-exit")
 	case a.board.cancelNote():
@@ -110,6 +112,10 @@ func (a *studio) escape() {
 		a.invalidate()
 	case a.settings:
 		a.act("settings-close")
+	case a.lit != "":
+		a.act("light:" + a.lit)
+	case a.journeysOpen:
+		a.act("journeys")
 	}
 }
 

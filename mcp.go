@@ -58,6 +58,12 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
 - Image src="logo.svg" draws an asset of the project (.svg or .png; add_asset adds one); width or height
   alone keeps its aspect, color="#rrggbb" repaints a one-color icon.
 - goto="Screen" on any node makes it open that screen when clicked in the app or preview, to walk a flow.
+  goto=back, an identifier, opens the screen the user came from while a journey is tried.
+- Journeys are the ways through the app the user tries as if it were working, one item each:
+    journey "Create account" from="Login" via="Register" to="Welcome"
+  from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
+  the shortest way; via, optional, is a screen it must go through when a shorter one skips the point. Link every
+  step with a goto: the journey tells the clicks that did nothing and the screens no click opens.
 - Notes give context on the board, for the user and for you: why a screen is the way it is, what is
   still to do. One line each, on its own item:
     note "Why the eye" on="Login" status=decided x=40 y=600 text="The user asked for it in the review."
@@ -255,11 +261,11 @@ func schema(props map[string]any, required ...string) map[string]any {
 
 var (
 	projectArg      = map[string]any{"type": "string", "description": "project name"}
-	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl)}, "description": "screen, fragment (a reusable component) or note"}
-	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's or note's name"}
+	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl), string(dsl.JourneyDecl)}, "description": "screen, fragment (a reusable component), note or journey"}
+	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's, note's or journey's name"}
 	groupArg        = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
 	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
-	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … } or a note \"Name\" on=\"Screen\" status=todo text=\"…\""}
+	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … }, a note \"Name\" on=\"Screen\" status=todo text=\"…\" or a journey \"Name\" from=\"Screen\" via=\"Screen\" to=\"Screen\""}
 	tools           = []map[string]any{
 		{"name": "list_components", "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg})},
@@ -302,9 +308,9 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "read_item", "description": "Read one screen, fragment or note of a project; a screen comes with the notes pinned to it.",
+		{"name": "read_item", "description": "Read one screen, fragment, note or journey of a project; a screen comes with the notes pinned to it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "write_item", "description": "Create a screen, fragment or note, or replace the one of the same kind and name. " +
+		{"name": "write_item", "description": "Create a screen, fragment, note or journey, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
 		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
@@ -317,12 +323,12 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
-		{"name": "rename_item", "description": "Rename a screen or fragment; the gotos, calls and notes pointing at it follow, one change the user can undo.",
+		{"name": "rename_item", "description": "Rename a screen, fragment or journey; the gotos, calls, notes and journeys pointing at it follow, one change the user can undo.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
 				"new": map[string]any{"type": "string", "description": "the new name"},
 			}, "project", "kind", "name", "new")},
-		{"name": "delete_item", "description": "Delete a screen, fragment or note; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto or a call still uses it).",
+		{"name": "delete_item", "description": "Delete a screen, fragment, note or journey; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call or a journey still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
 			"inputSchema": schema(map[string]any{
@@ -660,8 +666,10 @@ func (s *mcpServer) renameItem(project string, kind dsl.DeclKind, name, to strin
 		next, err = dsl.RenameScreen(decls, name, to)
 	case dsl.FragmentDecl:
 		next, err = dsl.RenameFragment(decls, name, to)
+	case dsl.JourneyDecl:
+		next, err = dsl.RenameJourney(decls, name, to)
 	default:
-		return toolResult{}, fmt.Errorf("rename_item renames a screen or a fragment, not a %s", kind)
+		return toolResult{}, fmt.Errorf("rename_item renames a screen, a fragment or a journey, not a %s", kind)
 	}
 	if err != nil {
 		return toolResult{}, err

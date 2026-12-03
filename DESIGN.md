@@ -123,6 +123,32 @@ centered, scaled down to fit and never up. Its gotos navigate; ← and → and t
 (name, "i / n") go through its page in the board's order and stop at the ends. Esc, or the "Back to the
 board" pill, comes back with the last screen presented selected.
 
+## Trying a journey
+
+Present shows screens; trying a journey is using the app, to find where it fails. They stay two modes.
+
+- A journey is in sight on the board: a flag with its name over the screen it starts at, and the route mark in the
+  title of every screen one goes through. Nothing has to be opened to know it is there.
+- A click on the flag **lights** it, the board staying where it is: its screens outlined in coral and numbered, a ring
+  around what is clicked on each, the arrow leaving from it, and the rest dimmed, with no other arrows. The way is the
+  shortest to the journey's end, through the screen it is `via` if it names one; one with no end lights every screen its start leads to, with no numbers. The
+  selected frame, when not on the way, is outlined in gray. A second click or Esc turns it off.
+- The lit journey has a bar at the board's bottom left: name, how many screens, "Try it". The flag's ▶ tries it too.
+- The sidebar's **Journeys** are listed only when asked for, by the route button beside ▶, J, or a route mark, which
+  also lights the journey. They stay under the tree, over Settings, and scroll past 280dp. The lit one has its steps
+  ("1 Login · Create an account"), a click on one going to it, a pencil and a bin; one no click leads to the end of
+  says so in yellow. "New journey from Login" makes one from the selected screen, its name ready to be written.
+- The window is the app, live and alone, as Present draws it, and the path in the sidebar's place: each screen gone
+  through, numbered, with what was clicked on it, the one it is on in coral. The last 8 are listed.
+- The bottom pill has a step back, the screen's name, start over, and the route button, which hides the path and
+  stays as it was left. There is no next: only the app's own links lead on.
+- What is typed stays on the way back; starting over clears it. A step back undoes the step, the app's own back
+  (`goto=back`) is one more.
+- At the end, the journey's `to` or a screen nothing leads out of, once through its `via`, the path says "Got to Welcome in 4 steps" and
+  **what it showed**: the clicks that did nothing, in yellow, and the screens of its pages no click opens, in blue.
+  Three names at most, then "and 2 more"; with neither, one green line says so.
+- Esc goes back to the board with the screen it was on selected.
+
 ## Settings
 
 - Settings is a row at the foot of a project's sidebar, under a rule, there whatever the list's length (the
@@ -206,7 +232,8 @@ overview: it opens on the board, with every screen.
   changed screens are selected.
 - Over the cards, while there are any, a strip names the pages the model changed, four at most, each with how many
   screens and a click to open it: their cards can be far down. "Mark all as seen" at its right takes every mark off.
-- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present.
+- Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present; the
+  journeys are the project's, so their button stays, and lighting one opens its page.
 
 ## Dialogs
 
@@ -247,7 +274,7 @@ light); a click on the veil or Esc closes it and does nothing else.
   always live. A frame that is live but not selected takes no clicks itself: a click selects it.
 - Tools as in Figma: Move (V) drags frames and, on the bare board, draws a box to pick them; Hand (H, or
   Space or Ctrl held, or the middle button, or scrolling) pans; Note (N) places a note. Each tool shows its
-  name and shortcuts in a tooltip.
+  name and shortcuts in a tooltip, above it; the top bar's open below, where there is room.
 - Frames are picked together by Shift+click (on a picked one, it leaves), by the box (the frames it
   touches; with Shift, added) or Ctrl+A (the page's); Esc or a click on one frame goes back to one. Each
   picked frame is outlined, the whole of them in a coral hairline 4dp out, the crumbs say "3 screens",
