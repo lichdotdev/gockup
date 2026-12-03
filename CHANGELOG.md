@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Added
 
 - **gockup is on Homebrew and on the AUR**: `brew install --cask lichdotdev/tap/gockup`, `yay -S gockup-bin`. The install script takes it from the AUR on Arch when there is `yay` or `paru`.
