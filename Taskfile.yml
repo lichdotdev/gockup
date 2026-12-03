@@ -10,7 +10,17 @@ tasks:
     desc: Projects window on the dev database, serving MCP on 127.0.0.1:7532 (claude mcp add -t http gockup-dev http://127.0.0.1:7532/mcp)
     cmds:
       # the installed window serves the user's database on 7531: both open at once take a port each
-      - go run {{.CMD}} app -db {{.DEV_DB}} -mcp 127.0.0.1:7532
+      - go run {{.CMD}} app -db {{.DEV_DB}} -mcp 127.0.0.1:7532 -pprof 127.0.0.1:7533
+
+  profile:
+    desc: "Record what the dev window (task dev) does and open it in the browser: task profile -- 20 (seconds)"
+    cmds:
+      - go tool pprof -http=127.0.0.1:0 "http://127.0.0.1:7533/debug/pprof/profile?seconds={{.CLI_ARGS | default 10}}"
+
+  profile:waits:
+    desc: Who held the dev window's locks since it opened, in the browser
+    cmds:
+      - go tool pprof -http=127.0.0.1:0 http://127.0.0.1:7533/debug/pprof/mutex
 
   dev:seed:
     desc: Import the examples into the dev database

@@ -3,6 +3,7 @@ package gockup
 import (
 	"bytes"
 	"fmt"
+	"hash/maphash"
 	"image"
 	"image/color"
 	"image/png"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -58,6 +60,73 @@ type rasterKey struct {
 	tint   color.NRGBA
 }
 
+// imageCache keeps the assets' images across sessions, by what is in the
+// asset: each load of a project and each render over MCP is a session.
+type imageCache struct {
+	mu       sync.Mutex
+	limit    int
+	bytes    int
+	images   map[imageKey]drawnImage
+	naturals map[uint64][2]float32
+}
+
+type imageKey struct {
+	print uint64
+	rasterKey
+}
+
+// drawnImage is a raster and its one handle: a new handle uploads it to the
+// GPU again.
+type drawnImage struct {
+	raster *image.RGBA
+	op     paint.ImageOp
+}
+
+// sharedImagesLimit is the pixels kept, in bytes: some fifty images the size of a screen.
+const sharedImagesLimit = 256 << 20
+
+var sharedImages = imageCache{limit: sharedImagesLimit}
+
+// image is the image at key, made with draw the first time.
+// shortcut: past the limit every image is dropped; drop the oldest ones if a
+// project ever shows more than that at once.
+func (s *imageCache) image(key imageKey, draw func() (*image.RGBA, error)) (drawnImage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if img, ok := s.images[key]; ok {
+		return img, nil
+	}
+	img, err := draw()
+	if err != nil {
+		return drawnImage{}, err
+	}
+	if s.images == nil || s.bytes+len(img.Pix) > s.limit {
+		s.images, s.bytes = map[imageKey]drawnImage{}, 0
+	}
+	s.bytes += len(img.Pix)
+	s.images[key] = drawnImage{img, paint.NewImageOp(img)}
+	return s.images[key], nil
+}
+
+// natural is naturalSize, remembered.
+func (s *imageCache) natural(name string, data []byte) ([2]float32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	print := maphash.Bytes(contentSeed, data)
+	if size, ok := s.naturals[print]; ok {
+		return size, nil
+	}
+	size, err := naturalSize(name, data)
+	if err != nil {
+		return size, err
+	}
+	if s.naturals == nil {
+		s.naturals = map[uint64][2]float32{}
+	}
+	s.naturals[print] = size
+	return size, nil
+}
+
 func layoutImage(c *Ctx) layout.Dimensions {
 	src := c.String("src")
 	data, ok := c.sess.assets[src]
@@ -67,7 +136,7 @@ func layoutImage(c *Ctx) layout.Dimensions {
 	natural, ok := c.sess.naturals[src]
 	if !ok {
 		var err error
-		if natural, err = naturalSize(src, data); err != nil {
+		if natural, err = sharedImages.natural(src, data); err != nil {
 			return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
 		}
 		c.sess.naturals[src] = natural
@@ -92,16 +161,18 @@ func layoutImage(c *Ctx) layout.Dimensions {
 	}
 	imgOp, ok := c.sess.imageOps[key]
 	if !ok {
-		img, err := raster(src, data, size)
+		drawn, err := sharedImages.image(imageKey{maphash.Bytes(contentSeed, data), key}, func() (*image.RGBA, error) {
+			img, err := raster(src, data, size)
+			if err == nil && key.tinted {
+				tint(img, key.tint)
+			}
+			return img, err
+		})
 		if err != nil {
 			return errorBox(c.Gtx, fmt.Sprintf("asset %q: %v", src, err))
 		}
-		if key.tinted {
-			tint(img, key.tint)
-		}
-		c.sess.rasters[key] = img
-		imgOp = paint.NewImageOp(img)
-		c.sess.imageOps[key] = imgOp
+		imgOp = drawn.op
+		c.sess.rasters[key], c.sess.imageOps[key] = drawn.raster, imgOp
 	}
 	imgOp.Add(c.Gtx.Ops)
 	defer clip.Rect{Max: size}.Push(c.Gtx.Ops).Pop()

@@ -190,9 +190,12 @@ type studio struct {
 	// invalidate asks for a frame; the window's in the app, a no-op in tests.
 	invalidate func()
 
-	mu      sync.Mutex
-	uiSess  *Session
-	sess    *Session
+	mu     sync.Mutex
+	uiSess *Session
+	sess   *Session
+	// snaps draws the board's snapshots, from one load to the next: widgets
+	// can be slow to make, and are made with the window waiting.
+	snaps   *Session
 	view    *dsl.Screen
 	project string // "" is the projects list
 	// What the model changed from outside the window: marked items keep a
@@ -529,8 +532,8 @@ func (a *studio) layoutThumb(gtx layout.Context, name string) layout.Dimensions 
 	if a.board.render == nil {
 		return layout.Dimensions{Size: size}
 	}
-	snap, ok := a.board.snapshotOf(sc, a.board.snapKey(pxPerDp(gtx)))
-	if !ok {
+	snap := a.board.snapshotOf(sc, a.board.snapKey(sc, pxPerDp(gtx)))
+	if snap.key.scale == 0 {
 		return layout.Dimensions{Size: size}
 	}
 	k := float32(w) / float32(snap.img.Size().X)
@@ -741,7 +744,7 @@ func (a *studio) act(action string) {
 		a.paged = false
 		a.project, a.selKind, a.selName, a.presenting = arg, "", "", ""
 		a.opened = time.Now()
-		a.board = board{fit: true}
+		a.board, a.snaps = board{fit: true}, nil
 	case "tab":
 		a.tab, a.menu = dsl.DeclKind(arg), ""
 	case "view":
@@ -1392,20 +1395,23 @@ func (a *studio) loadProject() {
 	if a.loadErr == nil {
 		a.places, a.loadErr = a.db.Places(a.project)
 	}
-	a.board.version++
 	a.board.invalidate = a.invalidate
 	reg, assets := a.reg, a.assets
-	// one session for every snapshot of this load, so they share its rasters;
-	// the renders take turns (renderMu)
-	snaps := NewSession(reg)
+	if a.snaps == nil || a.snaps.reg != reg {
+		a.snaps = NewSession(reg)
+		a.snaps.layoutMu = &a.mu
+	}
+	snaps := a.snaps
 	snaps.SetAssets(assets)
-	snaps.layoutMu = &a.mu
 	a.board.render = func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error) {
 		return snaps.renderLaidOutAt(sc, px, scale)
 	}
 	if a.loadErr == nil {
 		a.sess.SetAssets(a.assets)
 		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls, a.assets)
+	}
+	if a.file != nil {
+		a.board.loaded(reg, a.file.Screens, assets)
 	}
 	if _, isAsset := a.assets[a.selName]; !(a.selKind == assetKind && isAsset) && findDecl(decls, a.selKind, a.selName) < 0 {
 		a.selKind, a.selName = "", ""

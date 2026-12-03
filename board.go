@@ -1,8 +1,11 @@
 package gockup
 
 import (
+	"cmp"
+	"hash/maphash"
 	"image"
 	"image/color"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -21,6 +24,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	xdraw "golang.org/x/image/draw"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -30,6 +34,18 @@ const (
 	// liveZoom is where the frames stop drawing from snapshots: rendering one
 	// at that size took a GPU a tenth of a second or more.
 	liveZoom = 1
+	// maxWaitingLive is how many frames may wait for their snapshot and draw
+	// live till it comes; more than that, and none does: one costs the GPU
+	// 20ms or so, and a board shows dozens.
+	maxWaitingLive = 2
+	// maxBigRenders is how many of the full size snapshots render at a time,
+	// so the ones a write asks for do not wait for a whole board's.
+	maxBigRenders = 4
+	// bigsLimit is the pixels of those, in bytes: some 70 screens of 1440x900.
+	bigsLimit = 512 << 20
+	// bigHalvings is how many times one is halved, for liveZoom's size down to
+	// an eighth of it.
+	bigHalvings = 3
 	// zoomStep is one press of − or +, or one notch of Ctrl+wheel.
 	zoomStep = 1.25
 	// fitMargin leaves room around the frames when Fit frames them all.
@@ -158,12 +174,169 @@ type board struct {
 	// frame out live. invalidate asks for the frame that shows a snapshot.
 	render     func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error)
 	invalidate func()
-	// version changes with the project's content, so snapshots of an older
-	// one are not shown.
+	// version counts the project's loads; contents is what each screen draws
+	// and the load that last changed it, for a write to render again only the
+	// screens it changes.
+	version  int
+	contents map[string]screenContent
+	// snaps are the frames at the zoom's scale; bigs, in full size, what a
+	// zoom shows, shrunk, till those come.
+	snaps, bigs *snapshots
+	// waiting is how many frames in the window wait for their snapshot.
+	waiting int
+}
+
+// screenContent is a fingerprint of all a screen draws, and the board's
+// version that brought it.
+type screenContent struct {
+	print   uint64
 	version int
-	snapMu  sync.Mutex
-	snaps   map[string]snapshot
-	pending map[string]snapKey
+}
+
+var contentSeed = maphash.MakeSeed()
+
+// contentPrint fingerprints what sc draws with reg: its expanded nodes, not
+// where they are written, and the assets they show.
+func contentPrint(reg *Registry, sc *dsl.Screen, assets map[string][]byte) uint64 {
+	var h maphash.Hash
+	h.SetSeed(contentSeed)
+	maphash.WriteComparable(&h, reg)
+	maphash.WriteComparable(&h, image.Pt(sc.Width, sc.Height))
+	maphash.WriteComparable(&h, sc.Theme)
+	var walk func(n *dsl.Node)
+	walk = func(n *dsl.Node) {
+		maphash.WriteComparable(&h, n.Type)
+		maphash.WriteComparable(&h, image.Pt(len(n.Props), len(n.Children)))
+		for _, p := range n.Props {
+			maphash.WriteComparable(&h, p.Name)
+			maphash.WriteComparable(&h, p.Value)
+		}
+		if src, ok := n.Prop("src"); ok && n.Type == ImageNode {
+			h.Write(assets[src.Str])
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(sc.Root)
+	return h.Sum64()
+}
+
+// loaded takes the screens of a new load; the ones drawn as before keep
+// their snapshots.
+func (b *board) loaded(reg *Registry, screens []*dsl.Screen, assets map[string][]byte) {
+	b.version++
+	contents := make(map[string]screenContent, len(screens))
+	for _, sc := range screens {
+		c := screenContent{contentPrint(reg, sc, assets), b.version}
+		if old, ok := b.contents[sc.Name]; ok && old.print == c.print {
+			c = old
+		}
+		contents[sc.Name] = c
+	}
+	b.contents = contents
+	if b.snaps != nil {
+		drawn := func(name string) bool { _, ok := contents[name]; return ok }
+		b.snaps.keep(drawn)
+		b.bigs.keep(drawn)
+	}
+}
+
+// snapshots are a board's, by screen, and the renders under way. Opening
+// another project starts new ones; a render still under way ends in the old.
+type snapshots struct {
+	// halvings is how many smaller sizes each comes with.
+	halvings int
+
+	mu   sync.Mutex
+	done map[string]snapshot
+	asks map[string]*snapAsk
+}
+
+// snapAsk is the snapshot a screen waits for, the last one asked for: a
+// screen has one render under way at a time, which then goes on to it.
+type snapAsk struct {
+	sc        *dsl.Screen
+	key       snapKey
+	render    func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error)
+	rendering bool
+}
+
+func newSnapshots(halvings int) *snapshots {
+	return &snapshots{halvings: halvings, done: map[string]snapshot{}, asks: map[string]*snapAsk{}}
+}
+
+func (s *snapshots) of(sc *dsl.Screen, want snapKey, render func(sc *dsl.Screen, px, scale float32) (*image.RGBA, error), invalidate func()) snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	done, ask := s.done[sc.Name], s.asks[sc.Name]
+	if ask == nil && done.key == want || ask != nil && ask.key == want {
+		return done
+	}
+	if ask == nil {
+		ask = &snapAsk{}
+		s.asks[sc.Name] = ask
+	}
+	ask.sc, ask.key, ask.render = sc, want, render
+	if !ask.rendering {
+		ask.rendering = true
+		go s.run(sc.Name, ask, invalidate)
+	}
+	return done
+}
+
+// last is the screen's last snapshot, asking for none, and how many renders
+// are under way.
+func (s *snapshots) last(name string) (snapshot, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rendering := 0
+	for _, ask := range s.asks {
+		if ask.rendering {
+			rendering++
+		}
+	}
+	return s.done[name], rendering
+}
+
+// keep drops the snapshots of the other screens.
+func (s *snapshots) keep(screen func(name string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.done, func(name string, _ snapshot) bool { return !screen(name) })
+}
+
+// run renders ask, and what it became meanwhile, till it is up to date. One
+// that fails stays asked for, so the next frame does not try it again.
+func (s *snapshots) run(name string, ask *snapAsk, invalidate func()) {
+	for {
+		s.mu.Lock()
+		sc, key, render := ask.sc, ask.key, ask.render
+		s.mu.Unlock()
+		img, err := render(sc, key.px, key.scale)
+		var done snapshot
+		if err == nil {
+			done = newSnapshot(key, img, s.halvings)
+		}
+		s.mu.Lock()
+		if err == nil {
+			s.done[name] = done
+		}
+		current := ask.key == key
+		if current {
+			ask.rendering = false
+			if err == nil {
+				delete(s.asks, name)
+			}
+		}
+		s.mu.Unlock()
+		if invalidate != nil {
+			invalidate()
+		}
+		if current {
+			return
+		}
+	}
 }
 
 type snapKey struct {
@@ -175,6 +348,30 @@ type snapKey struct {
 type snapshot struct {
 	key snapKey
 	img paint.ImageOp
+	// half is the same at half the scale, if kept.
+	half *snapshot
+}
+
+func newSnapshot(key snapKey, img *image.RGBA, halvings int) snapshot {
+	s := snapshot{key: key, img: paint.NewImageOp(img)}
+	if halvings > 0 {
+		size := img.Bounds().Size()
+		small := image.NewRGBA(image.Rect(0, 0, (size.X+1)/2, (size.Y+1)/2))
+		xdraw.ApproxBiLinear.Scale(small, small.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+		key.scale /= 2
+		half := newSnapshot(key, small, halvings-1)
+		s.half = &half
+	}
+	return s
+}
+
+// shrunk is the smallest of s's sizes that is at least at scale: a board
+// drawn from the full ones sent the GPU hundreds of megabytes.
+func (s snapshot) shrunk(scale float32) snapshot {
+	for s.half != nil && s.half.key.scale >= scale {
+		s = *s.half
+	}
+	return s
 }
 
 // snapScale is the pixels per dp a snapshot is rendered at: the zoom rounded
@@ -186,32 +383,13 @@ func snapScale(zoom, pxPerDp float32) float32 {
 	return pxPerDp * min(max(b, 0.125), 2)
 }
 
-// snapshotOf returns the frame's snapshot of the current version, at any
-// scale, and asks for one at want when it has not got it.
-func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) (snapshot, bool) {
-	b.snapMu.Lock()
-	defer b.snapMu.Unlock()
+// snapshotOf returns the screen's last snapshot, of any version and scale, a
+// zero one for none, and asks for one at want when that is not it.
+func (b *board) snapshotOf(sc *dsl.Screen, want snapKey) snapshot {
 	if b.snaps == nil {
-		b.snaps, b.pending = map[string]snapshot{}, map[string]snapKey{}
+		b.snaps, b.bigs = newSnapshots(0), newSnapshots(bigHalvings)
 	}
-	s, ok := b.snaps[sc.Name]
-	if (!ok || s.key != want) && b.pending[sc.Name] != want {
-		b.pending[sc.Name] = want
-		render, invalidate := b.render, b.invalidate
-		go func() {
-			img, err := render(sc, want.px, want.scale)
-			b.snapMu.Lock()
-			if err == nil && b.pending[sc.Name] == want {
-				b.snaps[sc.Name] = snapshot{key: want, img: paint.NewImageOp(img)}
-				delete(b.pending, sc.Name)
-			}
-			b.snapMu.Unlock()
-			if invalidate != nil {
-				invalidate()
-			}
-		}()
-	}
-	return s, ok && s.key.version == want.version
+	return b.snaps.of(sc, want, b.render, b.invalidate)
 }
 
 type boardFrame struct {
@@ -759,6 +937,14 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		size := f32.Pt(float32(gtx.Dp(unit.Dp(sc.Width))), float32(gtx.Dp(unit.Dp(sc.Height))))
 		rects[i] = image.Rectangle{Min: at.Round(), Max: at.Add(size.Mul(b.zoom)).Round()}
 	}
+	b.waiting = 0
+	for i, sc := range screens {
+		if rects[i].Overlaps(image.Rectangle{Max: b.size}) && b.drawsSnapshot(sc, selected) {
+			if want := b.snapKey(sc, px); b.snapshotOf(sc, want).key != want {
+				b.waiting++
+			}
+		}
+	}
 	layoutFlow(gtx, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
 	for i, sc := range screens {
 		place, r := places[i], rects[i]
@@ -782,7 +968,13 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		}
 		arriving := b.layoutArriving(gtx, sc.Name, r)
 		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
-		if snap, ok := b.frameSnapshot(sc, selected, px); ok {
+		if snap, ok := b.frameSnapshot(sc, selected, px); ok && snap.key.scale == 0 {
+			ground := sess.reg.Background
+			if th, ok := sess.reg.Themes[sc.Theme]; ok {
+				ground = th.Background
+			}
+			paint.FillShape(gtx.Ops, ground, clip.Rect(r).Op())
+		} else if ok {
 			k := px * b.zoom / snap.key.scale
 			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops)
 			snap.img.Add(gtx.Ops)
@@ -815,6 +1007,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		b.layoutMotion(gtx, sc.Name, r, radius)
 		arriving()
 	}
+	b.renderNear(screens, rects, selected, px)
 	framePlaces := make(map[string]f32.Point, len(b.frames))
 	for _, f := range b.frames {
 		framePlaces[f.name] = f.place
@@ -834,24 +1027,100 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	return zoomed
 }
 
-// frameSnapshot is the snapshot to draw a frame from, only one at the zoom's
-// scale: till it comes the frame is laid out live, sharp, not an older
-// snapshot stretched. The selected frame, which takes clicks and typing, is
-// always live, and so is every frame from liveZoom on, where few fit the
-// window and a snapshot would be bigger than the window.
+// renderNear asks for what the user may go to next, once the frames in the
+// window have their snapshots: those of the frames up to half a window away,
+// which a drag brings in, then every screen in full size, for a zoom.
+func (b *board) renderNear(screens []*dsl.Screen, rects []image.Rectangle, selected string, px float32) {
+	if b.render == nil || b.zoom >= liveZoom || b.waiting > 0 {
+		return
+	}
+	window := image.Rectangle{Max: b.size}
+	near := image.Rectangle{Min: b.size.Div(-2), Max: b.size.Add(b.size.Div(2))}
+	for i, sc := range screens {
+		if rects[i].Overlaps(near) && !rects[i].Overlaps(window) {
+			if want := b.snapKey(sc, px); b.snapshotOf(sc, want).key != want {
+				b.waiting++
+			}
+		}
+	}
+	if b.waiting > 0 || b.bigs == nil {
+		return
+	}
+	b.renderBigs(screens, rects, selected, px)
+}
+
+// renderBigs asks for the screens' full size snapshots, the nearest to the
+// middle of the window first, as many as bigsLimit holds.
+func (b *board) renderBigs(screens []*dsl.Screen, rects []image.Rectangle, selected string, px float32) {
+	order := make([]int, len(screens))
+	for i := range order {
+		order[i] = i
+	}
+	distance := func(i int) float32 {
+		d := layout.FPt(rects[i].Min.Add(rects[i].Max)).Mul(0.5).Sub(b.middle())
+		return d.X*d.X + d.Y*d.Y
+	}
+	slices.SortFunc(order, func(i, j int) int { return cmp.Compare(distance(i), distance(j)) })
+	wanted, bytes := map[string]bool{}, 0
+	for _, i := range order {
+		sc := screens[i]
+		if sc.Name == selected {
+			continue
+		}
+		bytes += bigBytes(sc, px)
+		if bytes > bigsLimit {
+			b.bigs.keep(func(name string) bool { return wanted[name] })
+			return
+		}
+		wanted[sc.Name] = true
+		want := snapKey{b.contents[sc.Name].version, px, px * liveZoom}
+		if big, rendering := b.bigs.last(sc.Name); big.key != want && rendering < maxBigRenders {
+			b.bigs.of(sc, want, b.render, b.invalidate)
+		}
+	}
+}
+
+// bigBytes is the size of a screen's full size snapshot, a third more for the halved ones.
+func bigBytes(sc *dsl.Screen, px float32) int {
+	return int(4 * px * px * float32(sc.Width*sc.Height) * 4 / 3)
+}
+
+// frameSnapshot is the snapshot to draw a frame from. Till the one at the
+// zoom's scale comes the frame is laid out live, sharp; with more than
+// maxWaitingLive such frames it is another at least as big as the frame, never
+// one stretched, or a zero one, for the bare ground. The selected frame, which
+// takes clicks and typing, is always live, and so is every frame from liveZoom
+// on, where few fit the window and a snapshot would be bigger than the window.
 func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snapshot, bool) {
-	if b.render == nil || sc.Name == selected || b.zoom >= liveZoom {
+	if !b.drawsSnapshot(sc, selected) {
 		return snapshot{}, false
 	}
-	want := b.snapKey(px)
-	s, ok := b.snapshotOf(sc, want)
-	return s, ok && s.key == want
+	want := b.snapKey(sc, px)
+	s := b.snapshotOf(sc, want)
+	if s.key == want {
+		return s, true
+	}
+	if b.waiting <= maxWaitingLive {
+		return snapshot{}, false
+	}
+	big, _ := b.bigs.last(sc.Name)
+	if s.key.scale < px*b.zoom || big.key.scale >= px*b.zoom && big.key.version > s.key.version {
+		s = big
+	}
+	if s.key.scale < px*b.zoom {
+		return snapshot{}, true
+	}
+	return s.shrunk(px * b.zoom), true
+}
+
+func (b *board) drawsSnapshot(sc *dsl.Screen, selected string) bool {
+	return b.render != nil && sc.Name != selected && b.zoom < liveZoom
 }
 
 // snapKey is the snapshot a frame wants at the zoom, a thumbnail too; past
 // liveZoom, where frames draw live, a thumbnail takes one at liveZoom.
-func (b *board) snapKey(px float32) snapKey {
-	return snapKey{b.version, px, snapScale(min(b.zoom, liveZoom), px)}
+func (b *board) snapKey(sc *dsl.Screen, px float32) snapKey {
+	return snapKey{b.contents[sc.Name].version, px, snapScale(min(b.zoom, liveZoom), px)}
 }
 
 // titleFits reports whether frame i's title, at title, stays clear of every

@@ -10,6 +10,7 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
 
 	"github.com/lichdotdev/gockup/dsl"
 )
@@ -94,5 +95,43 @@ func TestClearColorHidesAnImage(t *testing.T) {
 	}
 	if len(s.rasters) != 1 {
 		t.Errorf("rasters = %d", len(s.rasters))
+	}
+}
+
+// Every write to a project made its sessions anew, and each decoded and
+// scaled every image again with the window waiting.
+func TestSessionsShareTheirImagesWhileTheAssetIsTheSame(t *testing.T) {
+	f, err := dsl.Parse(`screen "A" { Image src="pic.png" }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(asset []byte) paint.ImageOp {
+		s := NewSession(NewRegistry())
+		s.SetAssets(map[string][]byte{"pic.png": asset})
+		s.Layout(layout.Context{Ops: new(op.Ops), Constraints: layout.Constraints{Max: image.Pt(100, 100)}}, f.Screens[0])
+		for _, img := range s.imageOps {
+			return img
+		}
+		t.Fatal("no image drawn")
+		return paint.ImageOp{}
+	}
+	first := draw(pngOf(t, 40, 20))
+	if draw(pngOf(t, 40, 20)) != first {
+		t.Error("the same asset was drawn anew")
+	}
+	if draw(pngOf(t, 20, 40)) == first {
+		t.Error("a changed asset kept its old image")
+	}
+}
+
+func TestTheSharedImagesStayUnderTheirLimit(t *testing.T) {
+	c := imageCache{limit: 3 * 4 * 10 * 10}
+	for i := range 8 {
+		if _, err := c.image(imageKey{print: uint64(i)}, func() (*image.RGBA, error) { return image.NewRGBA(image.Rect(0, 0, 10, 10)), nil }); err != nil {
+			t.Fatal(err)
+		}
+		if c.bytes > c.limit || len(c.images)*4*10*10 != c.bytes {
+			t.Fatalf("%d images, %d bytes, limit %d", len(c.images), c.bytes, c.limit)
+		}
 	}
 }

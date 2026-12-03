@@ -18,8 +18,10 @@ import (
 )
 
 const usage = `usage:
-  %[1]s [app] [-db path] [-mcp addr]           projects window, serving MCP over HTTP on addr
-                                               (127.0.0.1:7531; "" for none)
+  %[1]s [app] [-db path] [-mcp addr] [-pprof addr]
+                                               projects window, serving MCP over HTTP on addr
+                                               (127.0.0.1:7531; "" for none), and Go's profiler
+                                               on its own (none by default)
   %[1]s mcp [-db path]                         MCP server on stdio
   %[1]s projects [-db path]                    list projects
   %[1]s import <file.gockup> [-project name] [-force] [-db path]
@@ -75,8 +77,13 @@ func Main(systems ...System) {
 	switch cmd {
 	case "app":
 		var flags *flag.FlagSet
-		var addr *string
+		var addr, profiler *string
 		err = withDB("app", args, func(db *store.DB, _ []string) error {
+			if *profiler != "" {
+				if err := serveProfiler(*profiler); err != nil {
+					return err
+				}
+			}
 			return sys.app(db, func() string {
 				if *addr == "" {
 					return ""
@@ -89,6 +96,7 @@ func Main(systems ...System) {
 		}, func(fs *flag.FlagSet) {
 			flags = fs
 			addr = fs.String("mcp", defaultMCPAddr, "address the window serves MCP on, over HTTP; empty for none")
+			profiler = fs.String("pprof", "", "address the window serves Go's profiler on; empty for none")
 		})
 	case "projects":
 		err = withDB("projects", args, func(db *store.DB, _ []string) error { return listProjects(db) })
