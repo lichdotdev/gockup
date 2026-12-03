@@ -684,12 +684,24 @@ func (d *DB) travel(project string, since time.Time, from, to stack) error {
 	if err := json.Unmarshal([]byte(saved), &st); err != nil {
 		return err
 	}
+	// every row is written again: the screens this leaves as they are keep
+	// the date they were edited
+	if _, err := tx.Exec(`CREATE TEMP TABLE edited AS SELECT name, source, grp, updated_at FROM screens WHERE project_id = ?`, id); err != nil {
+		return err
+	}
 	for _, table := range tables {
 		if _, err := tx.Exec("DELETE FROM "+table+" WHERE project_id = ?", id); err != nil {
 			return err
 		}
 	}
 	if err := insertDecls(tx, id, st.Decls); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE screens SET updated_at = e.updated_at FROM edited e
+		WHERE project_id = ? AND screens.name = e.name AND screens.source = e.source AND screens.grp = e.grp`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DROP TABLE temp.edited"); err != nil {
 		return err
 	}
 	if st.Assets != nil {
@@ -761,6 +773,28 @@ func checkAsset(name string, data []byte) error {
 		return fmt.Errorf("asset %q is %d bytes, over the %d limit", name, len(data), MaxAssetSize)
 	}
 	return nil
+}
+
+// ScreensEdited returns when each of the project's screens last changed.
+func (d *DB) ScreensEdited(project string) (map[string]time.Time, error) {
+	id, err := projectID(d.db, project)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.db.Query("SELECT name, updated_at FROM screens WHERE project_id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	edited := map[string]time.Time{}
+	for rows.Next() {
+		var name, at string
+		if err := rows.Scan(&name, &at); err != nil {
+			return nil, err
+		}
+		edited[name], _ = time.Parse(time.DateTime, at)
+	}
+	return edited, rows.Err()
 }
 
 // Places returns where the project's screens were dragged to on the board,

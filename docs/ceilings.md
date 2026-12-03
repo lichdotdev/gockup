@@ -19,7 +19,8 @@ file is the trap alone.
 - **A snapshot is laid out at the window's px per dp and only drawn smaller** (`renderLaidOutAt`): laying
   it out at the zoom's scale rounded every dp and wrapped text otherwise, and the frame changed its look
   when its sharper snapshot came.
-
+- **One snapshot a screen, at one scale** (`snapshotOf`): two things on the window asking for different scales
+  of the same screen render it in turn forever. A new preview takes its scale from `thumbKey`.
 - **Never draw dozens of frames live**: one takes the GPU side 20ms or so, against nothing for a snapshot;
   71 were a frame a second. What makes many snapshots stale at once must leave the old ones on the board.
 - **A widget is made with the window waiting** (`State`'s init, under `studio.mu`): a design system's slow one
@@ -27,7 +28,6 @@ file is the trap alone.
   between loads (`studio.snaps`); opening a project still pays it once a screen.
 - **A screen is rendered again when its `contentPrint` changes**: whatever else a screen comes to draw from
   has to go in it, or the board keeps the old snapshot.
-
 - **The full size snapshots take memory** (`bigsLimit`, 512 MB): some 70 screens of 1440x900 at 1 px per dp,
   a quarter of that at 2. Past it the farthest from the middle of the window go without, and a fast zoom
   into one shows its bare ground for a moment.
@@ -58,6 +58,8 @@ file is the trap alone.
 
 ## Store and MCP
 
+- **Every page shares the board's coordinates**: a free note is on all of them at the same place, which on a
+  page far from it is out of sight; Fit frames the screens, not the notes.
 - **A note's place lives in its source**: moving or editing a note in the window rewrites its declaration
   and drops the comments above it.
 - **`edit_item` refuses a rename that leaves a goto behind**; `rename_item` is the one that carries the

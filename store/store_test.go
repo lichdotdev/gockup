@@ -722,3 +722,28 @@ func TestDesignSystem(t *testing.T) {
 		t.Error("SetDesignSystem on a missing project succeeded")
 	}
 }
+
+func TestUndoKeepsTheDatesOfTheScreensItLeaves(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec("UPDATE screens SET updated_at = '2020-01-02 03:04:05'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Put("P", "", dsl.Decl{Kind: dsl.ScreenDecl, Name: "B", Text: `screen "B" { Spacer width=1 }`}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second with the first's temporary table gone
+		if err := db.Undo("P", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		edited, err := db.ScreensEdited("P")
+		if err != nil || edited["A"].Year() != 2020 || edited["B"].Year() == 2020 {
+			t.Errorf("after undo: %v, %v", edited, err)
+		}
+		if err := db.Redo("P", time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

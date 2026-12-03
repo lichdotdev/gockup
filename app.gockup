@@ -321,6 +321,46 @@ fragment Cell name="" open="" border="#302824" color="#bbaca3" {
   }
 }
 
+// the overview: a card a page, scrolling under the top bar
+fragment OverviewPage left=290 {
+  Inset left=$left {
+    Scroll axis=vertical {
+      Inset top=64 bottom=24 left=12 right=12 {
+        Flex axis=vertical spacing=12 align=stretch { Slot }
+      }
+    }
+  }
+}
+
+// a page on the overview: the Slot is its first screens; the pointer over it outlines it
+fragment PageCard name="" count="" edited="" dot="#00000000" open="" {
+  HoverBox color="#ff5f3d" radius=16 goto=$open {
+    Inset all=2 {
+      Box color="#1a1614" radius=14 border=1 borderColor="#302824" {
+        Inset all=14 {
+          Flex axis=vertical spacing=10 align=stretch {
+            Slot
+            Inset top=4 {
+              Flex axis=vertical spacing=3 align=stretch {
+                Flex axis=horizontal align=center spacing=8 {
+                  Text text=$name size=16 bold=true lines=1 weight=1
+                  Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+                  Text text=$count size=12 color="#9c8d84"
+                }
+                Text text=$edited size=12 color="#80726a" lines=1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment Cover name="" {
+  Box radius=6 border=1 borderColor="#302824" { Thumb name=$name cover=true }
+}
+
 // a row's actions, floating beside it
 fragment ContextMenu {
   Sized width=220 {

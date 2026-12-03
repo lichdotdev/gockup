@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **gockup is on Homebrew and on the AUR**: `brew install --cask lichdotdev/tap/gockup`, `yay -S gockup-bin`. The install script takes it from the AUR on Arch when there is `yay` or `paru`.
 - **`gockup app -pprof 127.0.0.1:7533`** serves Go's profiler, to find what makes the window slow.
 
+### Changed
+
+- **A project opens on its pages.** Overview takes the place of All screens: a card for each page, with its first screens, how many it has and when it was last edited. A project with no groups still opens on the board.
+- **Notes on the bare board show on every page**, not only with every screen on the board.
+
 ### Fixed
 
 - **A project of many screens stays smooth while the model works on it.** Each write redrew every screen of the board live, down to a frame a second with 70 screens, for minutes after a burst of them. Only the screens a write changes are rendered again now, in the background, and the board shows how they were till they are ready.
