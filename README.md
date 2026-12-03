@@ -20,7 +20,7 @@ on a board you watch fill up.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/img/board-light.png">
-  <img src="site/img/board-dark.png" alt="The gockup window: six screens of a hiking app on a board, arrows between them, notes beside two of them">
+  <img src="site/img/board-dark.png" alt="The gockup window: six screens of a hiking app on a board, the way to book a hike lit and numbered through five of them">
 </picture>
 
 </div>
@@ -64,17 +64,34 @@ CLI) and connects the ones you pick. Any other MCP client takes `gockup mcp` ove
 The model writes the adapter for your design system, creates the project, writes the screens and renders each
 one to check its own work. You watch it happen.
 
+When a new version is out, gockup says so and updates itself in a click, or gives you the command if it came from a
+package manager.
+
+## Try it before it exists
+
+Name what people come to do, "Book a hike", and the board lights the way there: each screen numbered, each click
+marked. Then try it, as if the mockup were the app.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="site/img/tried-light.png">
+  <img src="site/img/tried-dark.png" alt="A journey that got to its end: the five screens it went through and what was clicked on each, one click that did nothing, and one screen no click opens">
+</picture>
+
+At the end it tells what you would have found out after shipping: here, a filter that does nothing, and the screen
+for a declined card, which no click opens. Fixing both is one more sentence to your model.
+
+You can [try this one in the browser](https://lichdotdev.github.io/gockup/#try).
+
 ## What you get
 
 - **Your design system, for real.** One adapter registers your widgets and every project can draw with them.
   Gio's Material is built in, so you can start before writing one.
 - **A board, not a pile of files.** Every screen side by side, arrows for the flow, pages, zoom, search, and
-  Tidy up to lay the journey out.
+  Tidy up to lay it all out.
 - **The model at work, in the open.** What it changes lights up on the board, and one click takes it back.
 - **Notes that stay.** Pin the why to a screen. The model reads it before touching that screen again.
-- **A flow you can click.** Present a screen and walk the app through its links, with live widgets.
-- **A journey you can try.** Use the mockup as if it were the app, and see the clicks that did nothing and the
-  screens nobody can reach.
+- **Screens that answer.** Widgets are live: type in a field, flip a switch. While you try a journey, a click can show
+  an error, open a menu or go to a form's next step, with what was typed still there.
 - **An app you already have.** The `from_app` prompt reads your UI code and rebuilds its screens as a project.
 - **Plain text underneath.** A project exports to one `.gockup` file you can review and version; screens
   export to PNG.
