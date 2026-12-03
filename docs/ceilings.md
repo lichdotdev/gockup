@@ -66,6 +66,9 @@ file is the trap alone.
   gotos, calls and notes along.
 - **The window serves MCP from its own connection** (`serveMCPHTTP`): the window learns of a write by
   SQLite's `data_version`, which only moves for another connection's writes.
+- **What the user has seen is a print of each item** (`seen.go`), kept in `projects.seen`: whatever differs is told as
+  the model's, so a `gockup import` from a terminal is too. Its way of hashing must not change, or every screen of
+  every project shows as changed once. Assets are left out: a new icon marks nothing.
 - **One window a port**: a second window on the same address cannot serve MCP and says so in its status;
   give it another `-mcp`.
 - **Claude Code and Codex are written by their own commands** (`agents.go`), Codex read by it too: Claude Code

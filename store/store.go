@@ -98,6 +98,9 @@ var migrations = []string{
 	)`,
 	// the design system the project is drawn with; empty for the binary's first
 	`ALTER TABLE projects ADD COLUMN design_system TEXT NOT NULL DEFAULT ''`,
+	// the items as the user last saw them, JSON of prints by label; NULL
+	// before anything was kept
+	`ALTER TABLE projects ADD COLUMN seen TEXT`,
 }
 
 // historyLimit is how many changes of a project Undo can take back.
@@ -221,7 +224,7 @@ func (d *DB) CreateProject(name, designSystem string) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("a project needs a name")
 	}
-	_, err := d.db.Exec("INSERT INTO projects (name, design_system) VALUES (?, ?)", name, designSystem)
+	_, err := d.db.Exec("INSERT INTO projects (name, design_system, seen) VALUES (?, ?, '{}')", name, designSystem)
 	if isUnique(err) {
 		return fmt.Errorf("project %q already exists", name)
 	}
@@ -252,6 +255,30 @@ func (d *DB) RenameProject(old, name string) error {
 		return fmt.Errorf("project %q already exists", name)
 	}
 	return affected(res, err, "project "+old)
+}
+
+// Seen is the prints of the project's items as the user last saw them, by
+// label; nil when none were ever kept.
+func (d *DB) Seen(project string) (map[string]uint64, error) {
+	var kept sql.NullString
+	err := d.db.QueryRow("SELECT seen FROM projects WHERE name = ?", project).Scan(&kept)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("project %q: %w", project, ErrNotFound)
+	}
+	if err != nil || !kept.Valid {
+		return nil, err
+	}
+	var seen map[string]uint64
+	return seen, json.Unmarshal([]byte(kept.String), &seen)
+}
+
+func (d *DB) SetSeen(project string, seen map[string]uint64) error {
+	kept, err := json.Marshal(seen)
+	if err != nil {
+		return err
+	}
+	res, err := d.db.Exec("UPDATE projects SET seen = ? WHERE name = ?", kept, project)
+	return affected(res, err, fmt.Sprintf("project %q", project))
 }
 
 // Setting is the app's choice named key, "" when it made none.

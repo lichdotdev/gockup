@@ -77,6 +77,7 @@ func (a *studio) thumbKey(sc *dsl.Screen, px float32) snapKey {
 func (a *studio) overviewCards(b *strings.Builder, now time.Time) {
 	pages := a.pages()
 	fmt.Fprintf(b, "OverviewPage left=%d {\n", a.sidebarSpan())
+	a.changedStrip(b)
 	for row := 0; row < len(pages); row += overviewColumns {
 		b.WriteString("Flex axis=horizontal spacing=12 {\n")
 		for i := row; i < row+overviewColumns; i++ {
@@ -95,7 +96,7 @@ func (a *studio) overviewCards(b *strings.Builder, now time.Time) {
 func (a *studio) pageCard(b *strings.Builder, page string, now time.Time) {
 	var names []string
 	var last time.Time
-	byModel := false
+	changed := 0
 	for _, d := range a.decls {
 		if d.Kind != dsl.ScreenDecl || d.Group != page {
 			continue
@@ -104,14 +105,16 @@ func (a *studio) pageCard(b *strings.Builder, page string, now time.Time) {
 		if t := a.edited[d.Name]; t.After(last) {
 			last = t
 		}
-		byModel = byModel || a.outlined[d.Name]
+		if a.outlined[d.Name] {
+			changed++
+		}
 	}
-	edited, dot := "Edited "+ago(last, now), "#00000000"
-	if byModel {
-		edited, dot = "Edited by the model", okColor
+	edited, editedColor, dot, border, line := "Edited "+ago(last, now), "#80726a", "#00000000", 1, "#302824"
+	if changed > 0 {
+		edited, editedColor, dot, border, line = fmt.Sprintf("%d changed by the model", changed), okColor, okColor, 2, okColor
 	}
-	fmt.Fprintf(b, "PageCard weight=1 name=%q count=%q edited=%q dot=%q open=%q {\n",
-		groupTitle(page), plural(len(names), "screen"), edited, dot, "page:"+page)
+	fmt.Fprintf(b, "PageCard weight=1 name=%q count=%q edited=%q editedColor=%q dot=%q border=%d line=%q open=%q {\n",
+		groupTitle(page), plural(len(names), "screen"), edited, editedColor, dot, border, line, "page:"+page)
 	for i := 0; i < coverScreens; i += 2 {
 		b.WriteString("Flex axis=horizontal spacing=10 {\n")
 		for j := i; j < i+2; j++ {

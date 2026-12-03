@@ -202,8 +202,10 @@ overview: it opens on the board, with every screen.
 - Three cards a row, scrolling under the top bar, on the board's ground without the dots. A card is the
   page's first four screens, 16:10 (a phone's shows its top), its name, how many screens it has and when one
   was last edited. The pointer over it outlines it in coral; a click opens the page.
-- A page the model changed says "Edited by the model" with the green dot, until its changed screens are
-  selected.
+- A page the model changed is outlined in green and says "3 changed by the model", with the green dot, until its
+  changed screens are selected.
+- Over the cards, while there are any, a strip names the pages the model changed, four at most, each with how many
+  screens and a click to open it: their cards can be far down. "Mark all as seen" at its right takes every mark off.
 - Nothing is selected on it: no row but Overview is filled, and there are no tools, zoom or Present.
 
 ## Dialogs
@@ -300,9 +302,13 @@ A change from outside the window (the model through MCP) shows:
   nowhere for one deleted; it goes away 5 seconds after the last change, or as soon as the user changes
   something;
 - a green outline on each changed frame, and on the frames that use a changed component;
-- a green dot on the changed item's row.
+- a green dot on the changed item's row, on the rows of the screens that use a changed component, and on their
+  pages' rows, open or closed.
 
-The outline and the dot stay until the item is selected.
+The outline and the dot stay until the item is selected, or "Mark all as seen" is clicked on the overview. They are
+kept by project: changes made with another project open, or with gockup closed, wait there. The project's card on the
+projects page tells them, in green in place of its date: "5 screens changed by the model". The user's own changes
+are never marked.
 
 The changed frames move as they come (board_motion.go), so the user sees the model at work:
 

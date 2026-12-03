@@ -38,7 +38,7 @@ fragment IconTile icon="folder.svg" color="#ff5f3d" tint="#ff5f3d26" {
   }
 }
 
-fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#ff5f3d" tint="#ff5f3d26" open="" export="" delete="" deleteText="Delete" {
+fragment ProjectCard name="" detail="" updated="" updatedColor="#6f625b" dot="#00000000" icon="folder.svg" color="#ff5f3d" tint="#ff5f3d26" open="" export="" delete="" deleteText="Delete" {
   Box color="#1a1614" radius=14 border=1 borderColor="#302824" {
     Inset all=20 {
       Flex axis=vertical spacing=14 align=stretch {
@@ -48,11 +48,14 @@ fragment ProjectCard name="" detail="" updated="" icon="folder.svg" color="#ff5f
           Image src="arrow.svg" width=18 color="#9c8d84"
         }
         Flex axis=vertical spacing=4 goto=$open {
-          Text text=$name size=17 bold=true
+          Flex axis=horizontal align=center spacing=8 {
+            Text text=$name size=17 bold=true
+            Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
+          }
           Text text=$detail size=13 color="#9c8d84"
         }
         Flex axis=horizontal align=center {
-          Text text=$updated size=12 color="#6f625b" weight=1
+          Text text=$updated size=12 color=$updatedColor weight=1
           Inset right=14 { Text text="Export" size=12 color="#9c8d84" goto=$export }
           Text text=$deleteText size=12 color="#ff4d7d" goto=$delete
         }
@@ -273,7 +276,7 @@ fragment LayerRow name="" detail="" icon="hash.svg" iconColor="#80726a" indent=4
 
 // a group of the Pages tab, a page: a click on its name shows only its screens on the
 // board, the chevron folds its rows; the open page is a coral pill
-fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#9c8d84" chevron="down.svg" chevronColor="#80726a" fold="" open="" {
+fragment GroupHead name="" count="" dot="#00000000" icon="folder.svg" bg="#00000000" color="#9c8d84" chevron="down.svg" chevronColor="#80726a" fold="" open="" {
   Inset top=6 bottom=2 {
     Box color=$bg radius=8 {
       Inset top=4 bottom=4 left=2 right=10 {
@@ -282,6 +285,7 @@ fragment GroupHead name="" count="" icon="folder.svg" bg="#00000000" color="#9c8
           Flex axis=horizontal align=center spacing=8 weight=1 goto=$open {
             Image src=$icon width=13 color=$color
             Text text=$name size=12 bold=true color=$color lines=1 weight=1
+            Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
             Text text=$count size=11 color="#6f625b"
           }
         }
@@ -332,11 +336,38 @@ fragment OverviewPage left=290 {
   }
 }
 
+// over the overview's cards: the pages (the Slot) with changes of the model's not seen yet
+fragment ChangedStrip more="" {
+  Box color="#1a1614" radius=14 border=1 borderColor="#302824" {
+    Inset top=9 bottom=9 left=16 right=14 {
+      Flex axis=horizontal align=center spacing=10 {
+        Box color="#34e08f" radius=3 { Sized width=6 height=6 { Spacer } }
+        Text text="The model changed" color="#bbaca3"
+        Slot
+        Text text=$more color="#bbaca3"
+        Spacer weight=1
+        Text text="Mark all as seen" size=12 color="#9c8d84" goto="seen-all"
+      }
+    }
+  }
+}
+
+fragment ChangedPage name="" count="" open="" {
+  Box color="#34e08f1f" radius=999 goto=$open {
+    Inset top=4 bottom=4 left=10 right=10 {
+      Flex axis=horizontal align=center spacing=6 {
+        Text text=$name size=13 bold=true lines=1
+        Text text=$count size=12 color="#34e08f"
+      }
+    }
+  }
+}
+
 // a page on the overview: the Slot is its first screens; the pointer over it outlines it
-fragment PageCard name="" count="" edited="" dot="#00000000" open="" {
+fragment PageCard name="" count="" edited="" editedColor="#80726a" dot="#00000000" border=1 line="#302824" open="" {
   HoverBox color="#ff5f3d" radius=16 goto=$open {
     Inset all=2 {
-      Box color="#1a1614" radius=14 border=1 borderColor="#302824" {
+      Box color="#1a1614" radius=14 border=$border borderColor=$line {
         Inset all=14 {
           Flex axis=vertical spacing=10 align=stretch {
             Slot
@@ -347,7 +378,7 @@ fragment PageCard name="" count="" edited="" dot="#00000000" open="" {
                   Box color=$dot radius=3 { Sized width=6 height=6 { Spacer } }
                   Text text=$count size=12 color="#9c8d84"
                 }
-                Text text=$edited size=12 color="#80726a" lines=1
+                Text text=$edited size=12 color=$editedColor lines=1
               }
             }
           }

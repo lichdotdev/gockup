@@ -88,6 +88,9 @@ func (a *studio) writeNotes() bool {
 	b := &a.board
 	saved, moved, deleted := b.noteSaved, b.noteMoved, b.noteDeleted
 	b.noteSaved, b.noteMoved, b.noteDeleted = nil, nil, ""
+	if saved != nil || moved != nil || deleted != "" {
+		a.catchUp()
+	}
 	var err error
 	switch {
 	case saved != nil:

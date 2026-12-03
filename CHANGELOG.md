@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is offered on the projects page.
 - **Settings › MCP**: what each agent has of gockup, to connect, disconnect or update, and what any other MCP client
   takes.
+- **What the model changed waits for you**, with another project open or gockup closed: the project's card says how many
+  screens, the overview names the pages at its top, and their folders have the green dot. "Mark all as seen" clears it.
 - **A click on the notice of what the model changed** goes to the screen or the component it names.
 
 ### Changed

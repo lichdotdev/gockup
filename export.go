@@ -56,6 +56,7 @@ func (a *studio) inBackground(work func() (string, error)) {
 		default:
 			a.status = done
 		}
+		a.catchUp()
 		a.refresh()
 		a.mu.Unlock()
 		a.invalidate()
@@ -162,5 +163,7 @@ func (a *studio) importFile(path string) (string, error) {
 		return "", err
 	}
 	a.act("open:" + project)
+	a.sawAll()
+	a.regen()
 	return fmt.Sprintf("Imported %s: %s, %s", project, plural(decls, "declaration"), plural(assets, "asset")), nil
 }

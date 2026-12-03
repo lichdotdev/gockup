@@ -747,3 +747,32 @@ func TestUndoKeepsTheDatesOfTheScreensItLeaves(t *testing.T) {
 		}
 	}
 }
+
+func TestSeenIsKeptByProject(t *testing.T) {
+	db := open(t)
+	if err := db.Replace("Old", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := db.Seen("Old"); seen != nil || err != nil {
+		t.Errorf("nothing kept: %v, %v", seen, err)
+	}
+	if err := db.CreateProject("New", ""); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := db.Seen("New"); seen == nil || len(seen) != 0 || err != nil {
+		t.Errorf("a new project: %v, %v", seen, err)
+	}
+	want := map[string]uint64{"screen A": 1<<64 - 1}
+	if err := db.SetSeen("New", want); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RenameProject("New", "Newer"); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := db.Seen("Newer"); !maps.Equal(seen, want) || err != nil {
+		t.Errorf("kept %v, %v", seen, err)
+	}
+	if _, err := db.Seen("None"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no such project: %v", err)
+	}
+}

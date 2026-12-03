@@ -202,6 +202,9 @@ type studio struct {
 	// dot in the sidebar and outlined screens a green outline until they are
 	// selected; toast is the batch the toast at the bottom tells about.
 	marked, outlined map[string]bool
+	seen             seenState
+	// version is the database's at the last look, which a write from outside moves
+	version int64
 	// dragLists are the sidebar's lists of rows, by kind, that a drag
 	// reorders; dragKind the one being laid out and dragLaid its last Drag.
 	dragLists map[string]*dragList
@@ -352,6 +355,7 @@ func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
 		a.opened = time.Now()
 	}
 	os.Unsetenv(appStateEnv)
+	a.version, _ = db.Version()
 	a.refresh()
 	return a
 }
@@ -739,6 +743,7 @@ func (a *studio) act(action string) {
 		return
 	}
 	verb, arg, _ := strings.Cut(action, ":")
+	a.catchUp()
 	a.status, a.copied = "", ""
 	if slices.Contains([]string{"home", "open", "move", "drop", "dup", "del", "grp", "newgrp", "undo", "redo", "toast-undo"}, verb) {
 		// the toast's Undo goes back past the model's changes only: once the
@@ -757,12 +762,13 @@ func (a *studio) act(action string) {
 		a.act(arg)
 	case "page":
 		a.enterPage(arg)
+	case "seen-all":
+		a.sawAll()
 	case "tidy":
 		err = a.tidy()
 	case "page-all":
 		a.leavePage()
 	case "open":
-		a.marked, a.outlined = nil, nil
 		a.paged = false
 		a.project, a.selKind, a.selName, a.presenting = arg, "", "", ""
 		a.opened = time.Now()
@@ -933,7 +939,7 @@ func (a *studio) act(action string) {
 			}
 		}
 		a.board.focus = name
-		a.seen(a.selKind, name)
+		a.sawItem(a.selKind, name)
 	case "move":
 		kind, rest, _ := strings.Cut(arg, ":")
 		pos, name, _ := strings.Cut(rest, ":")
@@ -1089,16 +1095,12 @@ func (a *studio) deleteAsset(name string) error {
 
 // watch reloads when another process (the MCP server) writes to the database.
 func (a *studio) watch() {
-	last, _ := a.db.Version()
 	for range time.Tick(pollInterval) {
-		v, err := a.db.Version()
 		status := a.sys.first().src.Status()
 		a.mu.Lock()
 		redraw := status != a.srcStatus
 		a.srcStatus = status
-		if err == nil && v != last {
-			last = v
-			a.refreshFromOutside()
+		if a.catchUp() {
 			redraw = true
 		}
 		a.mu.Unlock()
@@ -1157,7 +1159,10 @@ const toastFor = 5 * time.Second
 // is marked and told by the toast. a.mu must be held.
 func (a *studio) refreshFromOutside() {
 	project, old, from := a.project, a.decls, a.lastChange
-	a.refresh()
+	if a.project != "" {
+		a.loadProject()
+	}
+	a.regen()
 	if project == "" || project != a.project {
 		return
 	}
@@ -1165,16 +1170,12 @@ func (a *studio) refreshFromOutside() {
 	if len(cs) == 0 {
 		return
 	}
-	if a.marked == nil {
-		a.marked, a.outlined = map[string]bool{}, map[string]bool{}
-	}
 	frags := map[string]bool{}
 	var added, edited []string
 	for _, c := range cs {
 		if c.verb == "deleted" {
 			continue
 		}
-		a.marked[c.decl.Label()] = true
 		switch {
 		case c.decl.Kind != dsl.ScreenDecl:
 			frags[c.decl.Label()] = true
@@ -1184,13 +1185,9 @@ func (a *studio) refreshFromOutside() {
 		default:
 			edited = append(edited, c.decl.Name)
 		}
-		a.outlined[c.decl.Name] = true
 	}
 	if a.file != nil {
-		for _, name := range screensUsing(a.file, frags) {
-			a.outlined[name] = true
-			edited = append(edited, name)
-		}
+		edited = append(edited, screensUsing(a.file, frags)...)
 	}
 	a.board.modelChanged(time.Now(), added, edited)
 	if len(a.toast) == 0 {
@@ -1289,14 +1286,6 @@ func (a *studio) boardNotes(screens []*dsl.Screen) []*dsl.Note {
 	return out
 }
 
-// seen takes the model's marks off an item the user went to.
-func (a *studio) seen(kind dsl.DeclKind, name string) {
-	delete(a.marked, dsl.Decl{Kind: kind, Name: name}.Label())
-	if kind == dsl.ScreenDecl {
-		delete(a.outlined, name)
-	}
-}
-
 // undoToast takes back the toast's whole batch: every change since toastFrom.
 func (a *studio) undoToast() error {
 	for range historyLimitGuard {
@@ -1318,14 +1307,18 @@ const historyLimitGuard = 100
 // refresh rereads the database and regenerates the app's UI; a.mu must be held.
 func (a *studio) refresh() {
 	if a.project != "" {
+		project, before := a.seen.project, a.seen.now
 		a.loadProject()
+		if a.project != "" && a.project == project {
+			a.sawOwnChanges(before)
+		}
 	}
 	a.regen()
 }
 
 // regen redraws the app's UI from the state already loaded; a.mu must be held.
 func (a *studio) regen() {
-	src := a.homeScreen()
+	var src string
 	switch {
 	case a.settings:
 		src = a.settingsScreen()
@@ -1335,6 +1328,8 @@ func (a *studio) regen() {
 		src = a.projectScreen()
 	case a.systemsTab:
 		src = a.systemsScreen()
+	default:
+		src = a.homeScreen()
 	}
 	src = a.overPage(src)
 	src = appLibrary + "\n" + src
@@ -1376,9 +1371,15 @@ func (a *studio) homeScreen() string {
 				delText = "Click again to delete"
 			}
 			col := tileColors[i%len(tileColors)]
-			fmt.Fprintf(&b, "ProjectCard weight=1 name=%q detail=%q updated=%q color=%q tint=%q open=%q export=%q delete=%q deleteText=%q\n",
+			updated, updatedColor, dot := "Updated "+p.Updated.Local().Format("2006-01-02 15:04"), mutedColor, "#00000000"
+			if n, err := a.unseenScreens(p.Name); err != nil {
+				updated, updatedColor = err.Error(), errColor
+			} else if n > 0 {
+				updated, updatedColor, dot = plural(n, "screen")+" changed by the model", okColor, okColor
+			}
+			fmt.Fprintf(&b, "ProjectCard weight=1 name=%q detail=%q updated=%q updatedColor=%q dot=%q color=%q tint=%q open=%q export=%q delete=%q deleteText=%q\n",
 				p.Name, fmt.Sprintf("%d screens · %d components%s", p.Screens, p.Fragments, a.drawnWith(p.DesignSystem)),
-				"Updated "+p.Updated.Local().Format("2006-01-02 15:04"), col, col+"26", "open:"+p.Name, "export-project:"+p.Name, del, delText)
+				updated, updatedColor, dot, col, col+"26", "open:"+p.Name, "export-project:"+p.Name, del, delText)
 		}
 		b.WriteString("}\n")
 	}
@@ -1426,6 +1427,7 @@ func (a *studio) loadProject() {
 	}
 	a.decls, a.loadErr = decls, err
 	if a.loadErr == nil {
+		a.loadSeen()
 		a.loadErr = a.useDesignSystem()
 	}
 	a.lastChange, _ = a.db.LastChange(a.project)
@@ -1803,7 +1805,7 @@ func (a *studio) kindTree(b *strings.Builder, kind dsl.DeclKind, indent int, bro
 // pageHeads writes the Pages tab's groups as pages: the overview, then each
 // group, whose name enters it and whose chevron folds its rows.
 func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, rows func(group string, indent int)) {
-	head := func(name, count, icon, chevron, chevronColor, fold, open string, on, menuOpen bool) {
+	head := func(name, count, dot, icon, chevron, chevronColor, fold, open string, on, menuOpen bool) {
 		bg, col := "#00000000", "#9c8d84"
 		switch {
 		case on:
@@ -1812,12 +1814,16 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, rows func(group
 			// as a row its menu is open on
 			bg = "#302824"
 		}
-		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q\n",
-			name, count, bg, col, icon, chevron, chevronColor, fold, open)
+		fmt.Fprintf(b, "GroupHead name=%q count=%q bg=%q color=%q icon=%q chevron=%q chevronColor=%q fold=%q open=%q dot=%q\n",
+			name, count, bg, col, icon, chevron, chevronColor, fold, open, dot)
 	}
-	head(overviewTitle, strconv.Itoa(len(items)), "grid.svg", "down.svg", "#00000000", "", "page-all", a.overview(), false)
+	head(overviewTitle, strconv.Itoa(len(items)), "#00000000", "grid.svg", "down.svg", "#00000000", "", "page-all", a.overview(), false)
+	_, changed := a.changedPages()
 	for _, g := range a.pages() {
-		n := 0
+		n, dot := 0, "#00000000"
+		if changed[g] > 0 {
+			dot = okColor
+		}
 		for _, it := range items {
 			if it.Group == g {
 				n++
@@ -1826,7 +1832,7 @@ func (a *studio) pageHeads(b *strings.Builder, items []dsl.Decl, rows func(group
 		key := string(dsl.ScreenDecl) + groupSep + g
 		menu := "pagemenu:" + g
 		fmt.Fprintf(b, "Drag group=%q {\nPopover open=%t dx=%d menu=%q {\n", g, a.menu == menu, a.menuBeside(), "ctx:"+menu)
-		head(groupTitle(g), strconv.Itoa(n), "folder.svg", chevron(!a.openFolders[key]), "#80726a", "folder:"+key, "page:"+g, a.paged && a.page == g, a.menu == menu)
+		head(groupTitle(g), strconv.Itoa(n), dot, "folder.svg", chevron(!a.openFolders[key]), "#80726a", "folder:"+key, "page:"+g, a.paged && a.page == g, a.menu == menu)
 		if a.menu == menu {
 			fmt.Fprintf(b, "ContextMenu {\nMenuItem text=\"Export page as PNGs\" icon=\"export.svg\" open=%q\n}\n", "export-page:"+g)
 		}
@@ -2036,7 +2042,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 			a.board.clicked = ""
 			a.picked = nil
 			a.selKind, a.selName = dsl.ScreenDecl, name
-			a.seen(dsl.ScreenDecl, name)
+			a.sawItem(dsl.ScreenDecl, name)
 			zoomed = true
 		}
 		if name := a.board.dropped; name != "" {
