@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"gioui.org/f32"
+
 	"github.com/lichdotdev/gockup/dsl"
+	"github.com/lichdotdev/gockup/store"
 )
 
 func TestDeclChanges(t *testing.T) {
@@ -83,5 +86,48 @@ func TestModelChangesShowAToastAndOutlines(t *testing.T) {
 		if !strings.Contains(p.Msg, "goto") {
 			t.Errorf("app UI problem: %s", p)
 		}
+	}
+}
+
+// A click on the toast goes to what it names, as a pick in the search does.
+func TestTheToastGoesToWhatItNames(t *testing.T) {
+	screen := func(name string) dsl.Decl {
+		return dsl.Decl{Kind: dsl.ScreenDecl, Name: name, Text: `screen "` + name + `" { Spacer }`}
+	}
+	for _, test := range []struct {
+		name     string
+		change   func(db *store.DB) error
+		kind     dsl.DeclKind
+		selected string
+	}{
+		{"a component", func(db *store.DB) error {
+			return db.Put("P", "", dsl.Decl{Kind: dsl.FragmentDecl, Name: "Gap", Text: `fragment Gap { Spacer }`})
+		}, dsl.FragmentDecl, "Gap"},
+		{"a screen", func(db *store.DB) error { return db.Put("P", "", screen("C")) }, dsl.ScreenDecl, "C"},
+		{"a note, to its screen", func(db *store.DB) error {
+			return db.Put("P", "", dsl.Decl{Kind: dsl.NoteDecl, Name: "n", Text: `note "n" on="B" status=todo text="x"`})
+		}, dsl.ScreenDecl, "B"},
+		{"one deleted, nowhere", func(db *store.DB) error { return db.Delete("P", dsl.ScreenDecl, "B") }, dsl.ScreenDecl, "A"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := testDB(t)
+			if err := db.Replace("P", []dsl.Decl{screen("A"), screen("B")}, nil); err != nil {
+				t.Fatal(err)
+			}
+			s := &noteStudio{t: t, a: newStudio(single(NewRegistry()), db, func() {})}
+			s.a.act("open:P")
+			if err := test.change(db); err != nil {
+				t.Fatal(err)
+			}
+			s.a.refreshFromOutside()
+			s.frame()
+			// the toast, in the middle of the board's bottom; twice, as a double
+			// click would, which on a row renames it
+			s.click(f32.Pt(290+(1200-290)/2, 800-64-18))
+			s.click(f32.Pt(290+(1200-290)/2, 800-64-18))
+			if s.a.selKind != test.kind || s.a.selName != test.selected || s.a.renaming != "" {
+				t.Errorf("selected %s %s, renaming %q; want %s %s", s.a.selKind, s.a.selName, s.a.renaming, test.kind, test.selected)
+			}
+		})
 	}
 }

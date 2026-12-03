@@ -550,13 +550,13 @@ fragment Panel title="" {
 }
 
 // what the model changed from outside the window, at the bottom of the board, with Undo;
-// the Slot is its icon
-fragment ToastPill text="" name="" more="" {
+// the Slot is its icon, open goes to what it names
+fragment ToastPill text="" name="" more="" open="" {
   Surface { Box color="#231d1a" radius=999 border=1 borderColor="#3a302b" {
     Inset top=8 bottom=8 left=14 right=8 {
       Flex axis=horizontal align=center spacing=10 {
         Slot
-        Flex axis=horizontal align=center spacing=4 {
+        Flex axis=horizontal align=center spacing=4 goto=$open {
           Text text=$text size=13 color="#bbaca3"
           Text text=$name size=13 bold=true
           Text text=$more size=13 color="#bbaca3"

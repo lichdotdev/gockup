@@ -744,6 +744,10 @@ func (a *studio) act(action string) {
 		a.project, a.presenting = "", ""
 	case "toast-undo":
 		err = a.undoToast()
+	case "toast-go":
+		// not a second click on the row: that would rename it
+		a.lastSel = ""
+		a.act(arg)
 	case "page":
 		a.enterPage(arg)
 	case "tidy":
@@ -1614,8 +1618,8 @@ func (a *studio) projectScreen() string {
 		if time.Now().Before(a.board.workingUntil) {
 			icon = `Working color="#ff5f3d"`
 		}
-		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q { %s }\nSpacer weight=1\n} }\n",
-			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, icon)
+		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q open=%q { %s }\nSpacer weight=1\n} }\n",
+			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, a.toastOpen(), icon)
 	}
 	b.WriteString("} }\n")
 	return b.String()

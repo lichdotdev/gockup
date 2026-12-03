@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A click on the notice of what the model changed** goes to the screen or the component it names.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

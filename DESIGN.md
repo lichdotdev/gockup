@@ -277,7 +277,8 @@ Context on the board, for the user and for the model: why a screen is the way it
 A change from outside the window (the model through MCP) shows:
 
 - a toast pill at the bottom of the board: "The model edited **Register** and 2 more", with an Undo that
-  takes the whole batch back; it goes away 5 seconds after the last change, or as soon as the user changes
+  takes the whole batch back; a click on its text goes to the item it names, a note's screen for a note,
+  nowhere for one deleted; it goes away 5 seconds after the last change, or as soon as the user changes
   something;
 - a green outline on each changed frame, and on the frames that use a changed component;
 - a green dot on the changed item's row.

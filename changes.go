@@ -8,6 +8,23 @@ type change struct {
 	decl dsl.Decl
 }
 
+// toastOpen is the action of a click on the toast: selecting the item it
+// names, a note's screen for a note; none for one deleted or a free note.
+func (a *studio) toastOpen() string {
+	c := a.toast[0]
+	kind, name := c.decl.Kind, c.decl.Name
+	if kind == dsl.NoteDecl && a.file != nil {
+		kind, name = dsl.ScreenDecl, ""
+		if n := a.file.Note(c.decl.Name); n != nil {
+			name = n.On
+		}
+	}
+	if findDecl(a.decls, kind, name) < 0 {
+		return ""
+	}
+	return "toast-go:sel:" + string(kind) + ":" + name
+}
+
 // declChanges lists what differs from old to new: new's items added or
 // edited, in its order, then old's items gone.
 func declChanges(old, new []dsl.Decl) []change {
