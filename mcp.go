@@ -961,6 +961,8 @@ const adapterGuide = `To add the user's design system, write an adapter and call
    Props are String, Number, Bool, Color or Enum (listing its values in Enum); read them with c.String, c.Number, c.Bool, c.Color, c.Enum;
    c.Children() lays out the node's children, for containers. A light and a dark look become r.Themes, picked per screen
    with theme=. https://github.com/lichdotdev/gockup/blob/main/material/material.go is a complete adapter.
+   The board draws screens at any zoom: a widget that draws its text as images (a code view, a terminal) needs them filtered
+   with paint.FilterLinear, or strokes go missing off 100%. godemirror's views have Scaled for it: set it to true.
 4. add_design_system with the adapter's absolute directory. A compile error comes back: fix the adapter and call it again.
 5. create_project with design_system set to its name, list_components to see it, then the screens.
 `

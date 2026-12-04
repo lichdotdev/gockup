@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Code in a mockup no longer loses strokes when the board is zoomed, once your design system's adapter asks for it: the
+  steps your model follows to write one now say how, and so does the guide. An adapter you already have needs the change
+  too: ask your model to make it.
+
 ## [0.6.1] - 2026-12-04
 
 ### Fixed

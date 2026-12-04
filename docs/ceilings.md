@@ -19,6 +19,9 @@ file is the trap alone.
 - **A snapshot is laid out at the window's px per dp and only drawn smaller** (`renderLaidOutAt`): laying
   it out at the zoom's scale rounded every dp and wrapped text otherwise, and the frame changed its look
   when its sharper snapshot came.
+- **Text a design system draws as images is only as good as their filter**: the zoom resamples them, live or in a
+  snapshot, and `paint.FilterNearest` drops strokes off 100%. gockup cannot change it from outside; the adapter does
+  (godemirror's `Scaled`). `render_screen` lays out at the scale it draws, so it never shows the defect.
 - **One snapshot a screen, at one scale** (`snapshotOf`): two things on the window asking for different scales
   of the same screen render it in turn forever. A new preview takes its scale from `thumbKey`.
 - **Never draw dozens of frames live**: one takes the GPU side 20ms or so, against nothing for a snapshot;

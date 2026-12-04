@@ -111,6 +111,10 @@ build. Each later `gockup` starts that build, rebuilding it first when an adapte
 local path, has changed. A compile error comes back to the model to fix. Until then the last build that
 compiled opens. Building needs the `go` command.
 
+The board draws screens at any zoom. A widget that draws its text as images, as a code view or a terminal
+does, needs them filtered with `paint.FilterLinear`: with `FilterNearest` strokes go missing at any zoom but
+100%. The views of [godemirror](https://github.com/lichdotdev/godemirror) have `Scaled` for it, from v0.16.0.
+
 [`material/material.go`](../material/material.go) is a complete adapter. Projects pick theirs with `create_project`'s `design_system`;
 `-ds name` picks one for `preview`, `render`, `overview`, `check` and `components` on a file, and `import`
 takes the first that draws the file unless `-ds` names one.
