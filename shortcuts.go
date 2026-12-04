@@ -58,6 +58,16 @@ func (a *studio) shortcutsDialog(b *strings.Builder) {
 	b.WriteString("} } } }\n")
 }
 
+// writing reports whether the focus is in a text field, the window's, a note's
+// or a mockup's: a key with no Ctrl, Ctrl+Z and Ctrl+A are then the field's, not
+// shortcuts. Gio hands a key to a filter with no Focus before the field.
+func (a *studio) writing(gtx layout.Context) bool {
+	if gtx.Focused(nil) || gtx.Focused(&a.board) {
+		return false
+	}
+	return a.board.edit != nil && gtx.Focused(&a.board.edit.editor) || a.uiSess.writing(gtx) || a.sess.writing(gtx)
+}
+
 // windowKeys are the keys the whole window answers, whatever page it shows:
 // the dialogs' and Esc, which closes what is open, innermost first.
 func (a *studio) windowKeys(gtx layout.Context) {

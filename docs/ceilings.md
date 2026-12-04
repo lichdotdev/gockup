@@ -56,6 +56,9 @@ file is the trap alone.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
   `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
   one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.
+- **A key goes to a filter with no Focus even as a field writes it**: a shortcut with no Ctrl, or one a field has too
+  (Ctrl+Z, Ctrl+A), asks `studio.writing` first. It finds a mockup's editor in the state its node keeps, or in a struct
+  in it; one behind a pointer or in a slice is not found, and its keys are shortcuts too.
 - **The window's keys are read on every page** by the `WindowKeys` builtin `overPage` adds; a key for the
   whole window goes in `windowKeys` and in the `shortcuts` table, which Ctrl+/ shows.
 

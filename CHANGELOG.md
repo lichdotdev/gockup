@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Writing in a note, a name, the search or a mockup's field no longer opens Present, picks a tool or takes the hand: the
+  letters, the space and, while presenting, the arrows are the field's alone.
+- With the cursor in a field, Ctrl+Z, Ctrl+Shift+Z and Ctrl+A undo, redo and select its text, no longer the project's
+  last change and the board's screens.
+- On Linux, a window wider or taller than 4096 pixels, as on a 5K screen, no longer closes gockup.
 - The applications menu shows **Gockup**, with a capital G, like the other apps in it.
 
 ## [0.6.0] - 2026-12-03

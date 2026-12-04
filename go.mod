@@ -31,4 +31,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace gioui.org => github.com/lichdotdev/gio v0.0.0-20261127143756-265ddb097d37
+replace gioui.org => github.com/lichdotdev/gio v0.0.0-20261204012332-4b0a4448fcc0
