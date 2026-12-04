@@ -100,6 +100,9 @@ type board struct {
 	tool    tool
 	// space and ctrl held turn any tool into the hand for a moment
 	space, ctrl bool
+	// writing is whether the focus is in a text field, set by the caller:
+	// space and the tools' letters are then its text.
+	writing bool
 	// a press: where it went down and last moved, the frame it grabbed ("" pans).
 	// moved tells a drag from a click.
 	pressed    bool
@@ -696,8 +699,8 @@ func (b *board) hand() bool { return b.tool == toolHand || b.space || b.ctrl }
 func (b *board) events(gtx layout.Context) bool {
 	zoomed := false
 	for {
-		// no Focus: the shortcuts work wherever the window's focus is, as long
-		// as no focused widget (a mockup's editor) takes the key
+		// no Focus: the shortcuts work wherever the window's focus is, but for
+		// the ones a text field writes
 		// Optional: a key arriving with a modifier down does not match a filter
 		// that leaves it out, and a real Ctrl press carries Ctrl itself; V and H
 		// take Shift (Caps Lock) but not Ctrl, so Ctrl+V stays a paste
@@ -717,9 +720,10 @@ func (b *board) events(gtx layout.Context) bool {
 		}
 		switch {
 		case e.Name == key.NameSpace:
-			b.space, zoomed = e.State == key.Press, true
+			b.space, zoomed = e.State == key.Press && !b.writing, true
 		case e.Name == key.NameCtrl:
 			b.ctrl, zoomed = e.State == key.Press, true
+		case b.writing:
 		case e.State == key.Press && e.Name == "V":
 			b.tool, zoomed = toolMove, true
 		case e.State == key.Press && e.Name == "H":

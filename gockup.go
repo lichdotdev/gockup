@@ -823,6 +823,37 @@ func State[T any](c *Ctx, init func(*T)) *T {
 	return e.v.(*T)
 }
 
+// writing reports whether the focus is in a text field of one of the screens.
+func (s *Session) writing(gtx layout.Context) bool {
+	for _, states := range s.state {
+		for _, e := range states {
+			if editorFocused(gtx, reflect.ValueOf(e.v).Elem()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// editorFocused looks for the editor in v's fields too: a design system's field
+// often keeps it in a struct of its own.
+func editorFocused(gtx layout.Context, v reflect.Value) bool {
+	if v.Type() == reflect.TypeFor[widget.Editor]() {
+		// NewAt: Interface refuses a pointer got through an unexported field
+		ed := reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Interface().(*widget.Editor)
+		return !ed.ReadOnly && gtx.Focused(ed)
+	}
+	if v.Kind() != reflect.Struct {
+		return false
+	}
+	for i := range v.NumField() {
+		if editorFocused(gtx, v.Field(i)) {
+			return true
+		}
+	}
+	return false
+}
+
 func propsKey(n *dsl.Node) string {
 	var b strings.Builder
 	for _, p := range n.Props {

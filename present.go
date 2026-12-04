@@ -90,7 +90,8 @@ func (a *studio) presentScreen() string {
 // layoutPresented lays the presented screen out alone; the arrow keys go
 // through the page.
 func (a *studio) layoutPresented(gtx layout.Context) layout.Dimensions {
-	for {
+	// in a field they move its cursor
+	for !a.writing(gtx) {
 		ev, ok := gtx.Event(key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow})
 		if !ok {
 			break

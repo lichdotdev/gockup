@@ -2053,6 +2053,7 @@ func (a *studio) notices(b *strings.Builder) {
 }
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
+	a.board.writing = a.writing(gtx)
 	// no Focus, like the board's tool keys: Ctrl+Z, Ctrl+Shift+Z and
 	// Ctrl+Alt+T (Figma's tidy up) work wherever the focus is
 	for {
@@ -2071,6 +2072,7 @@ func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 		e, ok := ev.(key.Event)
 		switch {
 		case !ok || e.State != key.Press:
+		case a.board.writing && (e.Name == "P" || e.Name == "J"):
 		case e.Name == "T":
 			if a.selKind == dsl.ScreenDecl {
 				a.act("tidy")

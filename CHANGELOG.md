@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Writing in a note, a name, the search or a mockup's field no longer opens Present, picks a tool or takes the hand: the
+  letters, the space and, while presenting, the arrows are the field's alone.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
