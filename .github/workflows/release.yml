@@ -137,7 +137,7 @@ jobs:
           "$RUNNER_TEMP/dist/${NAME}_setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
           app="$LOCALAPPDATA/Programs/gockup"
           test -f "$app/gockup.exe"
-          test -f "$APPDATA/Microsoft/Windows/Start Menu/Programs/gockup.lnk"
+          test -f "$APPDATA/Microsoft/Windows/Start Menu/Programs/Gockup.lnk"
           "$app/gockup.exe" version
           scripts/smoke.sh "$app/gockup.exe"
 

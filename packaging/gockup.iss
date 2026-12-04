@@ -36,7 +36,7 @@ Source: "..\LICENSE"; DestDir: "{app}"
 Source: "..\appicons\LICENSE-lobe-icons"; DestDir: "{app}"
 
 [Icons]
-Name: "{autoprograms}\gockup"; Filename: "{app}\gockup.exe"
+Name: "{autoprograms}\Gockup"; Filename: "{app}\gockup.exe"
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NotOnPath
