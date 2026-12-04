@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The applications menu shows **Gockup**, with a capital G, like the other apps in it.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
