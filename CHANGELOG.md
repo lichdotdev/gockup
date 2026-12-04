@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Writing in a note, a name, the search or a mockup's field no longer opens Present, picks a tool or takes the hand: the
   letters, the space and, while presenting, the arrows are the field's alone.
+- With the cursor in a field, Ctrl+Z, Ctrl+Shift+Z and Ctrl+A undo, redo and select its text, no longer the project's
+  last change and the board's screens.
 
 ## [0.6.0] - 2026-12-03
 

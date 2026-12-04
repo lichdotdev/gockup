@@ -313,7 +313,8 @@ a model lays it out on purpose with `list_places` and `place_screens`.
 - Columns keep twice the frames' gap apart (256dp for 1280 wide screens), rows a fifth of the height
   (160dp for 800 tall), so steps read apart from states and every title fits.
 - Ctrl+Z undoes and Ctrl+Shift+Z redoes, back to when the project was opened: screens, components,
-  places and images, a deleted image's bytes included while the history still holds it.
+  places and images, a deleted image's bytes included while the history still holds it. With the cursor in a
+  text field, they and Ctrl+A are the text's, as the letters and the space are: no shortcut of the board's.
 
 ## Notes
 

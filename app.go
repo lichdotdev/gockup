@@ -2054,25 +2054,29 @@ func (a *studio) notices(b *strings.Builder) {
 
 func (a *studio) layoutCanvas(gtx layout.Context) layout.Dimensions {
 	a.board.writing = a.writing(gtx)
-	// no Focus, like the board's tool keys: Ctrl+Z, Ctrl+Shift+Z and
-	// Ctrl+Alt+T (Figma's tidy up) work wherever the focus is
-	for {
-		ev, ok := gtx.Event(
+	// no Focus, like the board's tool keys: they work wherever the focus is, but
+	// for the ones a text field answers itself
+	keys := []event.Filter{
+		key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
+		key.Filter{Name: "D", Required: key.ModShortcut},
+		key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
+	}
+	if !a.board.writing {
+		keys = append(keys,
 			key.Filter{Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
-			key.Filter{Name: "T", Required: key.ModShortcut | key.ModAlt},
-			key.Filter{Name: "D", Required: key.ModShortcut},
-			key.Filter{Name: "E", Required: key.ModShortcut | key.ModShift},
 			key.Filter{Name: "A", Required: key.ModShortcut},
 			key.Filter{Name: "P", Optional: key.ModShift},
 			key.Filter{Name: "J", Optional: key.ModShift},
 		)
+	}
+	for {
+		ev, ok := gtx.Event(keys...)
 		if !ok {
 			break
 		}
 		e, ok := ev.(key.Event)
 		switch {
 		case !ok || e.State != key.Press:
-		case a.board.writing && (e.Name == "P" || e.Name == "J"):
 		case e.Name == "T":
 			if a.selKind == dsl.ScreenDecl {
 				a.act("tidy")

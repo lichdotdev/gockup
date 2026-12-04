@@ -133,6 +133,42 @@ func TestWritingInALiveMockupIsNotAShortcut(t *testing.T) {
 	}
 }
 
+// The project keeps its history and its selection while a field undoes, redoes
+// and selects its own text.
+func TestUndoAndSelectAllInAFieldAreItsText(t *testing.T) {
+	s := newNoteStudio(t)
+	s.a.act("dup:screen:A")
+	s.a.act("tool:note")
+	s.frame()
+	s.click(f32.Pt(1150, 700))
+	ed := &s.a.board.edit.editor
+	screens := len(s.a.decls)
+	s.typeKeys("ab")
+	if ed.Text() != "ab" {
+		t.Fatalf("the field says %q", ed.Text())
+	}
+
+	s.send(key.Event{Name: "A", Modifiers: key.ModShortcut, State: key.Press})
+	if from, to := ed.Selection(); min(from, to) != 0 || max(from, to) != 2 {
+		t.Errorf("Ctrl+A selected %d to %d of the field, want 0 to 2", from, to)
+	}
+	if len(s.a.picked) != 0 {
+		t.Errorf("Ctrl+A picked the screens %v", s.a.picked)
+	}
+	s.send(key.Event{Name: "Z", Modifiers: key.ModShortcut, State: key.Press})
+	undone := ed.Text()
+	if undone == "ab" {
+		t.Error("Ctrl+Z left the field as it was")
+	}
+	s.send(key.Event{Name: "Z", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+	if ed.Text() == undone {
+		t.Error("Ctrl+Shift+Z left the field as it was")
+	}
+	if got := len(s.a.decls); got != screens {
+		t.Errorf("the project has %d items, want the %d it had", got, screens)
+	}
+}
+
 func TestTheArrowsOfAFieldDoNotTurnThePresentedScreen(t *testing.T) {
 	var ed *widget.Editor
 	s := onLive(t, fieldRegistry(&ed), "Input")

@@ -59,8 +59,8 @@ func (a *studio) shortcutsDialog(b *strings.Builder) {
 }
 
 // writing reports whether the focus is in a text field, the window's, a note's
-// or a mockup's: a key with no Ctrl is then text, not a shortcut. Gio hands
-// the key to a filter with no Focus and its text to the field, both.
+// or a mockup's: a key with no Ctrl, Ctrl+Z and Ctrl+A are then the field's, not
+// shortcuts. Gio hands a key to a filter with no Focus before the field.
 func (a *studio) writing(gtx layout.Context) bool {
 	if gtx.Focused(nil) || gtx.Focused(&a.board) {
 		return false
