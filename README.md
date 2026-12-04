@@ -18,10 +18,7 @@ on a board you watch fill up.
 
 [Website](https://lichdotdev.github.io/gockup/) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="site/img/board-light.png">
-  <img src="site/img/board-dark.png" alt="The gockup window: six screens of a hiking app on a board, the way to book a hike lit and numbered through five of them">
-</picture>
+https://github.com/user-attachments/assets/16b542d4-423e-4a53-b1fc-73cd587f12de
 
 </div>
 
