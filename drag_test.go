@@ -34,7 +34,11 @@ func TestTryingAJourneyDragsARowToItsPlace(t *testing.T) {
 	drag := func(dy float32) map[string]any {
 		return map[string]any{"text": "A", "drag": map[string]any{"x": 0, "y": dy}}
 	}
-	wantTold(t, tried(t, decls, "Reorder", drag(110)), `dragged "A" by 0,110: the screen changed, now with order=ba`)
+	told := tried(t, decls, "Reorder", drag(110))
+	wantTold(t, told, `dragged "A" by 0,110: the screen changed, now with order=ba`)
+	if strings.Contains(told, "did nothing") {
+		t.Errorf("a drop is told as a click that did nothing:\n%s", told)
+	}
 	if told := tried(t, decls, "Reorder", drag(40)); strings.Contains(told, "order=ba") {
 		t.Errorf("dropped short, it still moved:\n%s", told)
 	}

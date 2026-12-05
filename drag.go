@@ -147,6 +147,6 @@ func (s *Session) dropped(n *dsl.Node) {
 	if !ok || !set || s.changed == nil {
 		return
 	}
-	s.clicked = n
+	s.clicked, s.acted = n, true
 	s.setState(name, value)
 }
