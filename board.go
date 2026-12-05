@@ -235,6 +235,13 @@ func contentPrint(reg *Registry, sc *dsl.Screen, assets map[string][]byte) uint6
 		if src, ok := n.Prop("src"); ok && n.Type == ImageNode {
 			h.Write(assets[src.Str])
 		}
+		for _, prop := range dsl.MotionProps {
+			if v, ok := n.Prop(prop); ok {
+				if m := sc.Motions[v.Str]; m != nil {
+					h.WriteString(m.Source)
+				}
+			}
+		}
 		for _, c := range n.Children {
 			walk(c)
 		}

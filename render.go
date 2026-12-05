@@ -14,6 +14,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -56,7 +57,8 @@ func (r *Registry) LoadDecls(decls []dsl.Decl, assets map[string][]byte) (*dsl.F
 }
 
 // settleTime is how far the clock moves before the frame a render keeps:
-// longer than any enter animation a design system plays.
+// longer than any enter animation a design system plays. A screen's own
+// motions can make it longer (settleOf).
 const settleTime = time.Second
 
 // RenderPNG draws one frame of the screen offscreen; scale is pixels per dp.
@@ -88,6 +90,20 @@ func (s *Session) RenderOverview(screens []*dsl.Screen, scale float32) ([]byte, 
 		}
 		imgs[i] = img
 	}
+	return sheetPNG(imgs)
+}
+
+// RenderFramesPNG draws the screen at each of times after it opens, side by
+// side on one image, in order: an animation for a reader of still pictures.
+func (s *Session) RenderFramesPNG(sc *dsl.Screen, scale float32, times []time.Duration) ([]byte, error) {
+	imgs, err := s.renderAt(sc, scale, scale, times)
+	if err != nil {
+		return nil, err
+	}
+	return sheetPNG(imgs)
+}
+
+func sheetPNG(imgs []*image.RGBA) ([]byte, error) {
 	sizes := make([]image.Point, len(imgs))
 	for i, img := range imgs {
 		sizes[i] = img.Bounds().Size()
@@ -188,6 +204,28 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 // renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
 // at scale: a board snapshot keeps the window's layout at every zoom.
 func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
+	// at rest: its loops at their start
+	still := func(gtx layout.Context) {
+		s.still = true
+		defer func() { s.still = false }()
+		s.Layout(gtx, sc)
+	}
+	imgs, err := s.renderFrames(sc, layoutPx, scale, []time.Duration{settleOf(sc)}, still)
+	if err != nil {
+		return nil, err
+	}
+	return imgs[0], nil
+}
+
+// renderAt draws the screen once for each of times, how long after it opened,
+// in order: what animates is caught at those moments.
+func (s *Session) renderAt(sc *dsl.Screen, layoutPx, scale float32, times []time.Duration) ([]*image.RGBA, error) {
+	return s.renderFrames(sc, layoutPx, scale, times, func(gtx layout.Context) { s.Layout(gtx, sc) })
+}
+
+// renderFrames draws the screen at times, laid out by lay, which runs on the
+// session's turn to lay out.
+func (s *Session) renderFrames(sc *dsl.Screen, layoutPx, scale float32, times []time.Duration, lay func(layout.Context)) ([]*image.RGBA, error) {
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
 	if size.X <= 0 || size.Y <= 0 {
 		// the GPU panics on an empty framebuffer
@@ -197,26 +235,49 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	// a non-zero Source keeps widgets from drawing themselves as disabled
 	var router input.Router
 	start := time.Now()
-	// the first frame starts enter animations (a dialog growing in); the one
-	// shot is laid out once they have settled
+	// the first frame starts enter animations (a dialog growing in); the ones
+	// shot are laid out after it
 	frame := func(at time.Duration) {
 		defer s.lockLayout()()
 		ops.Reset()
 		k := scale / layoutPx
 		op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Add(ops)
-		s.Layout(layout.Context{
+		lay(layout.Context{
 			Source:      router.Source(),
 			Ops:         ops,
 			Now:         start.Add(at),
 			Metric:      unit.Metric{PxPerDp: layoutPx, PxPerSp: layoutPx},
 			Constraints: layout.Exact(image.Pt(int(float32(sc.Width)*layoutPx), int(float32(sc.Height)*layoutPx))),
-		}, sc)
+		})
 	}
 	frame(0)
+	if p := s.pointing; p != nil {
+		// the pointer comes as the screen opens: a frame takes it in, and its
+		// hover and press start from there
+		router.Frame(ops)
+		at := f32.Pt(p.at.X*scale, p.at.Y*scale)
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at})
+		if p.press {
+			router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+		}
+		frame(0)
+	}
 	if s.reg.Settle > 0 {
 		time.Sleep(s.reg.Settle)
 	}
-	frame(settleTime)
+	imgs := make([]*image.RGBA, len(times))
+	for i, at := range times {
+		frame(at)
+		img, err := shoot(ops, size)
+		if err != nil {
+			return nil, err
+		}
+		imgs[i] = img
+	}
+	return imgs, nil
+}
+
+func shoot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
 	renderMu.Lock()
 	defer renderMu.Unlock()
 	w, err := offscreenOf(size)

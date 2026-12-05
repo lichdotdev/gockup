@@ -6,6 +6,7 @@ import (
 
 	"gioui.org/font/gofont"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -58,9 +59,14 @@ func registerBuiltins(r *Registry) {
 			{Name: "border", Type: Number, Default: 0, Doc: "border width, in dp, drawn inside the box"},
 			{Name: "borderColor", Type: Color, Default: color.NRGBA{A: 0xff}},
 			{Name: "fill", Type: Bool, Default: false, Doc: "take all the space given (a scrim over an Overlay's base, say)"},
+			{Name: "clip", Type: Bool, Default: false, Doc: "cut what is in it to its rounded shape (a band a loop moves across, say)"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
 			col, radius := c.Color("color"), c.Gtx.Dp(c.Dp("radius"))
+			kids := stacked(c.Children())
+			if c.Bool("clip") {
+				kids = clipped(kids, radius)
+			}
 			gtx := c.Gtx
 			if c.Bool("fill") {
 				gtx.Constraints.Min = gtx.Constraints.Max
@@ -73,7 +79,7 @@ func registerBuiltins(r *Registry) {
 					paint.FillShape(gtx.Ops, col, rect.Op(gtx.Ops))
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				},
-				stacked(c.Children()),
+				kids,
 			)
 			if w := gtx.Dp(c.Dp("border")); w > 0 {
 				// the stroke is centered on its path: inset it half a width to keep it inside
@@ -98,6 +104,7 @@ func registerBuiltins(r *Registry) {
 		Props: []Prop{
 			{Name: "axis", Type: Enum, Enum: []string{"vertical", "horizontal"}},
 			{Name: "spacing", Type: Number, Default: 0, Doc: "gap between children, in dp"},
+			{Name: "over", Type: Number, Default: 100, Doc: "how far it scrolls, in dp, for a follow of its id to play to its end"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
 			l := State[layout.List](c, nil)
@@ -108,7 +115,7 @@ func registerBuiltins(r *Registry) {
 			kids, gap := c.Children(), c.Gtx.Dp(c.Dp("spacing"))
 			gtx := c.Gtx
 			gtx.Constraints.Min = gtx.Constraints.Max
-			return l.Layout(gtx, len(kids), func(gtx layout.Context, i int) layout.Dimensions {
+			dims := l.Layout(gtx, len(kids), func(gtx layout.Context, i int) layout.Dimensions {
 				d := kids[i].Widget(gtx)
 				if i < len(kids)-1 {
 					if l.Axis == layout.Vertical {
@@ -119,6 +126,16 @@ func registerBuiltins(r *Registry) {
 				}
 				return d
 			})
+			if id, ok := c.node.Prop(dsl.IdProp); ok {
+				// shortcut: the list only knows how far it is into its first child; past
+				// it, a follow is at its end. Count the children's sizes if one is needed further.
+				t := 1.0
+				if over := gtx.Dp(c.Dp("over")); l.Position.First == 0 && over > 0 {
+					t = min(1, float64(l.Position.Offset)/float64(over))
+				}
+				c.sess.drive(gtx, id.Str, t)
+			}
+			return dims
 		},
 	})
 	r.Register("Center", Component{
@@ -207,6 +224,19 @@ func layoutFlex(c *Ctx) layout.Dimensions {
 		}
 	}
 	return f.Layout(c.Gtx, items...)
+}
+
+// clipped cuts what w draws to the rounded rectangle of its size.
+func clipped(w layout.Widget, radius int) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		rec := op.Record(gtx.Ops)
+		dims := w(gtx)
+		call := rec.Stop()
+		r := min(radius, dims.Size.X/2, dims.Size.Y/2)
+		defer clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Push(gtx.Ops).Pop()
+		call.Add(gtx.Ops)
+		return dims
+	}
 }
 
 var directions = map[string]layout.Direction{

@@ -216,6 +216,8 @@ func Errors(probs []Problem) []Problem {
 func (r *Registry) Validate(f *dsl.File) []Problem {
 	var probs []Problem
 	var on *dsl.Screen
+	// ids are the screen's nodes by their id
+	var ids map[string]*dsl.Node
 	var walk func(n *dsl.Node)
 	walk = func(n *dsl.Node) {
 		if n.Type == dsl.WhenNode {
@@ -244,7 +246,42 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				continue
 			}
 			if p.Name == dsl.SetProp {
-				if msg := checkSet(on, p.Value); msg != "" {
+				if msg := checkSet(on, p); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if slices.Contains(dsl.MotionProps, p.Name) {
+				msg := checkMotion(f, n, p)
+				if _, ok := n.Prop(dsl.FollowIdProp); p.Name == dsl.FollowProp && !ok && msg == "" {
+					msg = "follow needs the id of what it goes with, followId=\"feed\" for a Scroll id=\"feed\""
+				}
+				if msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.IdProp {
+				continue // collectIds
+			}
+			if p.Name == dsl.DragProp || p.Name == dsl.DropAtProp || p.Name == dsl.DropProp {
+				if msg := checkDrag(on, n, p); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.FollowIdProp {
+				if msg := checkFollow(n, p, ids); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.SetAfterProp {
+				msg := checkSet(on, p)
+				if _, ok := n.Prop(dsl.EnterProp); !ok {
+					msg = "setAfter goes with an enter: it gives the state its value once the motion ends"
+				}
+				if msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
 				continue
@@ -284,7 +321,8 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		}
 	}
 	for _, s := range f.Screens {
-		on = s
+		on, ids = s, map[string]*dsl.Node{}
+		probs = append(probs, collectIds(s.Root, ids)...)
 		if s.Root.Type == dsl.WhenNode {
 			probs = append(probs, Problem{Line: s.Root.Line, Msg: fmt.Sprintf("screen %q cannot be a When: put it inside a layout", s.Name), File: s.Root.File})
 		}
@@ -322,13 +360,15 @@ func checkWhen(on *dsl.Screen, n *dsl.Node) []Problem {
 	return probs
 }
 
-func checkSet(on *dsl.Screen, v dsl.Value) string {
+// checkSet vets a set, or a setAfter: one of the screen's states and its value.
+func checkSet(on *dsl.Screen, p dsl.Prop) string {
+	v := p.Value
 	if v.Kind == dsl.String && v.Str == "" {
 		return "" // the default of a fragment's optional one
 	}
 	name, _, ok := dsl.ParseSet(v.Str)
 	if v.Kind != dsl.String || !ok {
-		return fmt.Sprintf("set must be a state and its value, \"error=yes\", got %s", v)
+		return fmt.Sprintf("%s must be a state and its value, \"error=yes\", got %s", p.Name, v)
 	}
 	if _, ok := on.StateOf(name); !ok {
 		return noState(on, name)
@@ -442,6 +482,18 @@ type Session struct {
 	highlight layerRef
 	cur       map[string]*stateEntry
 	frame     uint64
+	// passes is the frame each screen was last laid out in, by name;
+	// lastPass the one before the screen being laid out now.
+	passes   map[string]uint64
+	lastPass uint64
+	// appeared is when each node with a motion appeared, by screen and path.
+	appeared map[string]*appearance
+	// still draws loops at their start: a snapshot is of the screen at rest.
+	still bool
+	// pointing, when set, is where a render puts the pointer.
+	pointing *pointing
+	// driven is how far each node with an id has gone, by screen and id.
+	driven map[string]float64
 }
 
 type stateEntry struct {
@@ -452,13 +504,15 @@ type stateEntry struct {
 }
 
 func NewSession(r *Registry) *Session {
-	s := &Session{reg: r, state: map[string]map[string]*stateEntry{}}
+	s := &Session{reg: r, state: map[string]map[string]*stateEntry{}, passes: map[string]uint64{}}
 	s.SetAssets(nil)
 	return s
 }
 
 func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 	s.frame++
+	s.lastPass = s.passes[sc.Name]
+	s.passes[sc.Name] = s.frame
 	if s.state[sc.Name] == nil {
 		s.state[sc.Name] = map[string]*stateEntry{}
 	}
@@ -489,6 +543,18 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 }
 
 func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
+	if _, drag := n.Prop(dsl.DragProp); !drag && !slices.ContainsFunc(dsl.MotionProps, func(p string) bool { return s.motionOf(n, p) != nil }) {
+		return s.layoutStill(gtx, n, path, env)
+	}
+	a := s.appear(gtx.Now, path)
+	moving := func(gtx layout.Context) layout.Dimensions { return s.layoutMoving(gtx, n, path, env, a) }
+	if enter := s.motionOf(n, dsl.EnterProp); enter != nil {
+		return s.play(gtx, n, enter, a, moving)
+	}
+	return moving(gtx)
+}
+
+func (s *Session) layoutStill(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
 	c, ok := s.reg.comps[n.Type]
 	if !ok {
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
@@ -530,9 +596,9 @@ type gotoClick struct{ pressed bool }
 func (s *Session) clickOf(n *dsl.Node) func() {
 	var open func()
 	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
-		open = func() { s.Goto(v.Str) }
+		open = func() { s.replay(); s.Goto(v.Str) }
 	} else if dsl.IsBack(v) && s.back != nil {
-		open = s.back
+		open = func() { s.replay(); s.back() }
 	}
 	set, _ := n.Prop(dsl.SetProp)
 	name, value, ok := dsl.ParseSet(set.Str)
@@ -789,19 +855,23 @@ func (c *Ctx) childrenOf(kids []Child, parent *dsl.Node, at string) []Child {
 				kids = c.childrenOf(kids, n, path)
 			} else {
 				c.sess.hidden = append(c.sess.hidden, path+"/")
+				kids = c.leaving(kids, n, path)
 			}
 			continue
 		}
-		var w float32
-		if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
-			w = float32(v.Num)
-		}
 		kids = append(kids, Child{
 			Widget: func(gtx layout.Context) layout.Dimensions { return c.sess.layoutNode(gtx, n, path, env) },
-			Weight: w,
+			Weight: weightOf(n),
 		})
 	}
 	return kids
+}
+
+func weightOf(n *dsl.Node) float32 {
+	if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
+		return float32(v.Num)
+	}
+	return 0
 }
 
 // State returns the node's persistent *T, creating it with init on first use

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/f32"
+
 	"github.com/lichdotdev/gockup/dsl"
 	"github.com/lichdotdev/gockup/store"
 )
@@ -72,6 +74,29 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   state, first in the screen's body, declares the names and what each starts as. set="name=value" on any node gives one
   a value; When has its children only while the names it lists have those values. Nothing else: no expressions, and
   what is typed is not read. The board, and render_screen without state, show the screen as it starts.
+- A motion is an animation, one item each, to try how something should move before it is built:
+    motion "Grow in" dur=240 ease=out {
+      at 0% height=0 opacity=0
+    }
+    When new=yes { SessionRow title="New" enter="Grow in" }
+  enter="Motion" on any node plays it as the node appears: as its screen opens, or as a set makes its When hold.
+  Keyframes move opacity and height (0 to 1), x and y (dp) and scale; a value a keyframe at 0% or 100% leaves out is
+  the node's own there, so at 0% opacity=0 alone fades it in. height grows the space it takes, pushing what follows;
+  x, y and scale move it over the others. dur is in ms (200 by default), ease linear, in, out (the default) or inout.
+  exit="Motion" on a node inside a When plays it backwards as the When stops holding. setAfter="state=value" beside an
+  enter gives the state that value once the motion ends, to chain steps: a row dragged to its place is a click that
+  sets order=moving, a When order=moving whose rows move and setAfter="order=ba", and a When order=ba.
+  loop="Motion" plays it over and over while the node is on the screen: a pulse, or a skeleton's shine with a band
+  moved across a Box clip=true. The board and render_screen without at or frames show a loop at its start.
+  hover="Motion" plays it on while the pointer is over the node and back as it leaves; press="Motion" while it is
+  pressed. render_screen with hover or press (a point, in dp) draws the screen so.
+  follow="Motion" followId="feed" plays it as far as the Scroll id="feed" has scrolled over its over= (dp, 100 by
+  default): a header that shrinks as the list goes up. try_journey's scroll moves it.
+  dragAxis=y (or x) dropAt=56 drop="order=ba" makes a node follow the pointer on that axis while pressed, drawn over the
+  rest: let go dropAt dp along (negative for up or left) or further, it gives the state that value; short of it, it
+  goes back. With an id, a follow with that followId goes as far as it is of its dropAt: the row it passes making room.
+  try_journey's drag does it.
+  Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
   from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
@@ -276,7 +301,7 @@ func schema(props map[string]any, required ...string) map[string]any {
 
 var (
 	projectArg      = map[string]any{"type": "string", "description": "project name"}
-	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl), string(dsl.JourneyDecl)}, "description": "screen, fragment (a reusable component), note or journey"}
+	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl), string(dsl.JourneyDecl), string(dsl.MotionDecl)}, "description": "screen, fragment (a reusable component), note, journey or motion"}
 	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's, note's or journey's name"}
 	groupArg        = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
 	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
@@ -323,9 +348,9 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "read_item", "description": "Read one screen, fragment, note or journey of a project; a screen comes with the notes pinned to it.",
+		{"name": "read_item", "description": "Read one screen, fragment, note, journey or motion of a project; a screen comes with the notes pinned to it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "write_item", "description": "Create a screen, fragment, note or journey, or replace the one of the same kind and name. " +
+		{"name": "write_item", "description": "Create a screen, fragment, note, journey or motion, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
 		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
@@ -338,12 +363,12 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
-		{"name": "rename_item", "description": "Rename a screen, fragment or journey; the gotos, calls, notes and journeys pointing at it follow, one change the user can undo.",
+		{"name": "rename_item", "description": "Rename a screen, fragment, journey or motion; the gotos, calls, notes, journeys and enters pointing at it follow, one change the user can undo.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
 				"new": map[string]any{"type": "string", "description": "the new name"},
 			}, "project", "kind", "name", "new")},
-		{"name": "delete_item", "description": "Delete a screen, fragment, note or journey; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call or a journey still uses it).",
+		{"name": "delete_item", "description": "Delete a screen, fragment, note, journey or motion; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call, a journey or an enter still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
 			"inputSchema": schema(map[string]any{
@@ -358,6 +383,10 @@ var (
 				"screen":  map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
 				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 2"},
 				"state":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the screen's states to draw it in, {\"error\": \"yes\"}; the others are as it starts. Needs screen."},
+				"at":      map[string]any{"type": "number", "description": "draw the screen this many ms after it opens, in the middle of what animates; by default once it has settled"},
+				"frames":  map[string]any{"type": "integer", "description": "draw that many moments, evenly from the opening to at (or to settled), side by side on one image, to see an animation. Needs screen."},
+				"hover":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it with the pointer at this point, in dp, from as it opens: what a hover plays. Needs screen."},
+				"press":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it pressed at this point, in dp: what a press plays. Needs screen."},
 			}, "project")},
 		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
@@ -377,6 +406,7 @@ var (
 						"x":      map[string]any{"type": "number", "description": "with y, click this point instead, in dp: an icon, or one of two with the same text"},
 						"y":      map[string]any{"type": "number"},
 						"scroll": map[string]any{"type": "number", "description": "turn the wheel instead of clicking, in dp, down when positive; at x and y, or the screen's middle"},
+						"drag":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "press, move by this much in dp and let go instead of clicking: what a dragAxis= does"},
 					}}},
 			}, "project", "journey")},
 	}
@@ -391,6 +421,10 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		Screen       string            `json:"screen"`
 		Scale        float32           `json:"scale"`
 		State        map[string]string `json:"state"`
+		At           *float64          `json:"at"`
+		Hover        *dp               `json:"hover"`
+		Press        *dp               `json:"press"`
+		Frames       int               `json:"frames"`
 		Old          string            `json:"old"`
 		New          string            `json:"new"`
 		All          bool              `json:"all"`
@@ -532,7 +566,13 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
-		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State)
+		var at *pointing
+		if args.Press != nil {
+			at = &pointing{at: f32.Pt(args.Press.X, args.Press.Y), press: true}
+		} else if args.Hover != nil {
+			at = &pointing{at: f32.Pt(args.Hover.X, args.Hover.Y)}
+		}
+		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, args.At, args.Frames, at)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
 	case "try_journey":
@@ -704,8 +744,10 @@ func (s *mcpServer) renameItem(project string, kind dsl.DeclKind, name, to strin
 		next, err = dsl.RenameFragment(decls, name, to)
 	case dsl.JourneyDecl:
 		next, err = dsl.RenameJourney(decls, name, to)
+	case dsl.MotionDecl:
+		next, err = dsl.RenameMotion(decls, name, to)
 	default:
-		return toolResult{}, fmt.Errorf("rename_item renames a screen, a fragment or a journey, not a %s", kind)
+		return toolResult{}, fmt.Errorf("rename_item renames a screen, a fragment, a journey or a motion, not a %s", kind)
 	}
 	if err != nil {
 		return toolResult{}, err
@@ -829,7 +871,44 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 	return f, probs, sess, err
 }
 
-func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string) (toolResult, error) {
+// maxFrames keeps a strip of moments one a model still reads.
+const maxFrames = 12
+
+// maxAt is the furthest moment render_screen draws.
+const maxAt = dsl.MaxMotionDur
+
+// renderTimes are the moments render_screen draws, after the screen opens;
+// end is when it is still, for an at left out.
+func renderTimes(atMs *float64, frames int, end time.Duration) ([]time.Duration, error) {
+	if atMs != nil {
+		end = time.Duration(*atMs * float64(time.Millisecond))
+		if end < 0 || end > maxAt {
+			return nil, fmt.Errorf("at is %gms: it must be between 0 and %d", *atMs, maxAt.Milliseconds())
+		}
+	}
+	if frames > maxFrames {
+		return nil, fmt.Errorf("frames is %d: at most %d", frames, maxFrames)
+	}
+	if frames <= 1 {
+		return []time.Duration{end}, nil
+	}
+	times := make([]time.Duration, frames)
+	for i := range times {
+		times[i] = end * time.Duration(i) / time.Duration(frames-1)
+	}
+	return times, nil
+}
+
+// dp is a point on a screen, from its top left corner.
+type dp struct {
+	X float32 `json:"x"`
+	Y float32 `json:"y"`
+}
+
+func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, atMs *float64, frames int, at *pointing) (toolResult, error) {
+	if _, err := renderTimes(atMs, frames, settleTime); err != nil {
+		return toolResult{}, err
+	}
 	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
@@ -849,9 +928,14 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 			}
 		}
 		sess.vars = map[string]map[string]string{sc.Name: state}
+		sess.pointing = at
 		screens = []*dsl.Screen{sc}
 	} else if len(state) > 0 {
 		return toolResult{}, errors.New("state is a screen's: name the screen too")
+	} else if frames > 1 {
+		return toolResult{}, errors.New("frames are a screen's: name the screen too")
+	} else if at != nil {
+		return toolResult{}, errors.New("hover and press are on a screen: name the screen too")
 	}
 	if len(screens) == 0 {
 		return toolResult{}, fmt.Errorf("%s has no screens yet", project)
@@ -861,16 +945,35 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		res.Content = append(res.Content, content{Type: "text", Text: "problems:\n" + joinProblems(probs)})
 	}
 	for _, sc := range screens {
-		img, err := sess.RenderPNG(sc, scale)
+		// settled, a screen is drawn at rest: its loops at their start
+		var img []byte
+		times, _ := renderTimes(atMs, frames, settleOf(sc))
+		if atMs == nil && frames <= 1 {
+			img, err = sess.RenderPNG(sc, scale)
+		} else {
+			img, err = sess.RenderFramesPNG(sc, scale, times)
+		}
 		if err != nil {
 			return toolResult{}, err
 		}
 		res.Content = append(res.Content,
-			content{Type: "text", Text: fmt.Sprintf("screen %q (%dx%d dp)", sc.Name, sc.Width, sc.Height)},
+			content{Type: "text", Text: fmt.Sprintf("screen %q (%dx%d dp)%s", sc.Name, sc.Width, sc.Height, momentsOf(times))},
 			content{Type: "image", Data: base64.StdEncoding.EncodeToString(img), MimeType: "image/png"},
 		)
 	}
 	return res, nil
+}
+
+// momentsOf says when the frames of a strip were drawn.
+func momentsOf(times []time.Duration) string {
+	if len(times) < 2 {
+		return ""
+	}
+	ms := make([]string, len(times))
+	for i, t := range times {
+		ms[i] = strconv.FormatInt(t.Milliseconds(), 10)
+	}
+	return ", left to right at " + strings.Join(ms, ", ") + " ms"
 }
 
 // defaultOverviewScale keeps a sheet of several screens within what a model reads at once.

@@ -1535,7 +1535,7 @@ func (a *studio) loadProject() {
 					break
 				}
 			}
-			if first.Kind != dsl.NoteDecl && first.Kind != dsl.JourneyDecl {
+			if first.Kind != dsl.NoteDecl && first.Kind != dsl.JourneyDecl && first.Kind != dsl.MotionDecl {
 				a.selKind, a.selName = first.Kind, first.Name
 			}
 		}

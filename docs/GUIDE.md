@@ -54,6 +54,99 @@ screen "Register" {
 There are no expressions and nothing reads what is typed: a journey is played, not programmed. The board shows the screen
 as it starts; `render_screen` takes the state to draw it in.
 
+How something moves is tried the same way. A `motion` names an animation, keyframes over a duration, and `enter=` on any
+node plays it as the node appears: as its screen opens, or as a `set` makes its `When` hold.
+
+```
+motion "Grow in" dur=240 ease=out {
+  at 0% height=0 opacity=0
+}
+
+screen "Sidebar – new session" {
+  state new=no
+  Flex axis=vertical {
+    When new=yes { SessionRow title="New" enter="Grow in" }
+    SessionRow title="Old"
+    Button text="New session" set="new=yes"
+  }
+}
+```
+
+A keyframe moves `opacity` and `height` (0 to 1), `x` and `y` (dp) and `scale`; a value the keyframe at 0% or 100% leaves
+out is the node's own there, so `at 0% opacity=0` alone fades it in. `height` grows the space the node takes and pushes
+what follows; `x`, `y` and `scale` move it over the rest. `dur` is in ms (200 by default) and `ease` is `linear`, `in`,
+`out` (the default) or `inout`. The board shows a screen once its motions are over; `render_screen` with `at` and
+`frames` shows them on the way.
+
+`exit=` on a node inside a `When` plays its motion backwards as the `When` stops holding. `setAfter="state=value"` beside
+an `enter` gives a state its value once the motion ends, so steps follow one another with no click: a row dragged to its
+place is played, not dragged.
+
+`loop=` plays a motion over and over while the node is on its screen. A skeleton's shine is a band a loop moves across a
+`Box clip=true`, which cuts what is in it to its shape:
+
+```
+motion "Shine" dur=1200 ease=linear { at 0% x=-80 at 100% x=320 }
+
+Box color="#eeeeee" radius=8 clip=true {
+  Spacer width=320 height=48
+  Box color="#ffffff88" loop="Shine" { Spacer width=80 height=48 }
+}
+```
+
+The board and `render_screen` without `at` or `frames` draw a loop at its start.
+
+`hover=` plays a motion on while the pointer is over the node, and back as it leaves; `press=` while it is pressed. Each
+picks up from where it is, as a transition in CSS does: `Button text="Save" hover="Lift" press="Sink"`. `render_screen`
+with `hover` or `press`, a point in dp, draws the screen with the pointer there.
+
+`follow=` plays a motion as far as something else has gone instead of over time. A `Scroll` with an `id` drives it: the
+motion goes from its start to its end over the Scroll's first `over` dp (100 by default).
+
+```
+motion "Shrink" ease=linear { at 100% height=0.4 opacity=0.6 }
+
+Flex axis=vertical {
+  Box color="#ffd8cc" follow="Shrink" followId="feed" { Inset all=24 { H4 text="Inbox" } }
+  Scroll id="feed" over=120 weight=1 { … }
+}
+```
+
+`dragAxis=y` (or `x`) makes a node follow the pointer while pressed, drawn over the rest. Let go `dropAt` dp along (negative
+for up or left) or further, its `drop` gives a state a value; short of it, it goes back. With an `id`, it drives the
+follows of it as far as it is of its `dropAt`, so what it passes makes room:
+
+```
+motion "Make room" ease=linear { at 100% y=-56 }
+
+screen "Reorder" {
+  state order=ab
+  Flex axis=vertical {
+    When order=ab {
+      Row title="A" dragAxis=y id="rowA" dropAt=56 drop="order=ba"
+      Row title="B" follow="Make room" followId="rowA"
+    }
+    When order=ba { Row title="B"  Row title="A" }
+  }
+}
+```
+
+`try_journey` drags too, a click with `drag` the way to move.
+
+```
+motion "Down" dur=300 ease=inout { at 0% scale=1.02 at 100% y=56 }
+motion "Up"   dur=300 ease=inout { at 100% y=-56 }
+
+screen "Reorder" {
+  state order=ab
+  Flex axis=vertical {
+    When order=ab     { Row title="A" set="order=moving"  Row title="B" }
+    When order=moving { Row title="A" enter="Down" setAfter="order=ba"  Row title="B" enter="Up" }
+    When order=ba     { Row title="B"  Row title="A" }
+  }
+}
+```
+
 ## Projects
 
 A project holds screens and fragments (its reusable components) and draws with one design system, the one
@@ -136,7 +229,7 @@ The `mcp` command serves it on stdio, window or not: `claude mcp add gockup -- g
 Tools: `list_design_systems`, `add_design_system`, `remove_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment, note or journey; the whole project is validated, nothing invalid is written), `edit_item`
-(replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+(replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer; `at` and `frames` draw it mid-animation),
 `render_overview` (every screen on one PNG), `try_journey` (the model walks a journey click by click, with live widgets, and is told
 what each click did, the ones that did nothing and the screens no click opens). Keep the projects window open to watch the model work live.
 
