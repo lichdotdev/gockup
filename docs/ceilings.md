@@ -124,6 +124,10 @@ file is the trap alone.
   in one pass. Some colored variants of icon sets are written so; moving the `<defs>` first is enough.
 - **A new MCP tool is unseen until the client reloads**: the server restarts itself on a source change, the
   client's tool list does not refresh.
+- **The changelog the window shows is the `CHANGELOG.md` it was built with** (`changelog.go`): a version is a
+  `## [0.6.2] - 2026-12-04` heading, as `task release` writes it; one written otherwise is not shown, Unreleased
+  included. The dialog after an update is told by `changelog-seen`, set at the first start: a gockup older than it
+  never wrote it, so the update that brings it shows nothing.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.
 - **Export and import dialogs need xdg-desktop-portal on Linux** (`gioui.org/x/explorer`): without a
   portal the status shows the D-Bus error and nothing is written. The file picked to import must be a file

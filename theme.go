@@ -195,6 +195,7 @@ func (a *studio) settingsScreen() string {
 	row("Appearance", "sun.svg", "")
 	row("MCP", "code.svg", mcpSettings)
 	row("Updates", "restart.svg", updateSettings)
+	row("Changelog", "note.svg", changelogSettings)
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "Inset left=%d top=10 right=10 bottom=10 { Surface { Box color=\"#1a1614\" radius=16 border=1 borderColor=\"#302824\" fill=true {\n", a.sidebarSpan())
 	b.WriteString("Inset top=14 left=24 right=24 bottom=24 { Flex axis=vertical spacing=20 align=stretch {\n")
@@ -207,6 +208,10 @@ func (a *studio) settingsScreen() string {
 	case updateSettings:
 		b.WriteString("Scroll axis=vertical spacing=20 weight=1 {\n")
 		a.updateSection(&b)
+		b.WriteString("}\n")
+	case changelogSettings:
+		b.WriteString("Scroll axis=vertical spacing=24 weight=1 {\n")
+		a.changelogSection(&b)
 		b.WriteString("}\n")
 	default:
 		a.appearanceSection(&b)

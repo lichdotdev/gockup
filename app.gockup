@@ -1063,6 +1063,14 @@ fragment UpdateProgress done=0.5 left=0.5 {
   }
 }
 
+// one version of the changelog: its number and date, then its changes under Added, Changed, Fixed
+fragment ChangeVersion version="" date="" {
+  Flex axis=vertical spacing=10 align=stretch {
+    Flex axis=horizontal align=baseline spacing=8 { Text text=$version size=16 bold=true Text text=$date size=12 color="#80726a" }
+    Slot
+  }
+}
+
 fragment UpdateNews {
   Flex axis=horizontal spacing=10 {
     Inset top=7 { Box color="#ff5f3d" radius=3 { Sized width=5 height=5 { Spacer } } }

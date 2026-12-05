@@ -161,7 +161,7 @@ Present shows screens; trying a journey is using the app, to find where it fails
 - Laid out as a project: the sections are rows in the floating sidebar, under "← Settings"; the open one
   fills the rest of the window as a card titled level with the sidebar's title. The ground is the plain
   one of the pages: the dots are the board's alone.
-- The sections are Appearance, MCP and Updates. A part of a section is its name at 15 over a line at 12, then what it holds.
+- The sections are Appearance, MCP, Updates and Changelog. A part of a section is its name at 15 over a line at 12, then what it holds.
 - Theme is a selector of the app in miniature in each theme (ground, sidebar, top bar, a frame), System
   showing both, overlapped; each preview keeps its own theme's colors whatever theme shows it.
 
@@ -176,6 +176,14 @@ Present shows screens; trying a journey is using the app, to find where it fails
   place; where it cannot write, "Download" opens the release; built from source, it only says so.
 - The projects page tells of a new version once, over the projects: "Not now" closes it till the next one.
 - It looks once a day, when it opens. The switch at the foot of the page turns that off; "Look now" still works.
+
+## Changelog
+
+- Settings › Changelog is every version, the newest first, from the `CHANGELOG.md` gockup was built with: its number,
+  its date, the one in use marked "in use", then its changes under Added, Changed, Fixed, a rule between versions.
+- The first start of a newer version opens **gockup is now 0.6.2** over the page it opens on: the versions since the one
+  the user had, laid out as in Settings, scrolled past four changes; "Got it" closes it, and it is not shown again. Not
+  on the first start of all, nor of a build from source.
 
 ## Agents
 
