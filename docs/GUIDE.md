@@ -54,6 +54,30 @@ screen "Register" {
 There are no expressions and nothing reads what is typed: a journey is played, not programmed. The board shows the screen
 as it starts; `render_screen` takes the state to draw it in.
 
+How something moves is tried the same way. A `motion` names an animation, keyframes over a duration, and `enter=` on any
+node plays it as the node appears: as its screen opens, or as a `set` makes its `When` hold.
+
+```
+motion "Grow in" dur=240 ease=out {
+  at 0% height=0 opacity=0
+}
+
+screen "Sidebar – new session" {
+  state new=no
+  Flex axis=vertical {
+    When new=yes { SessionRow title="New" enter="Grow in" }
+    SessionRow title="Old"
+    Button text="New session" set="new=yes"
+  }
+}
+```
+
+A keyframe moves `opacity` and `height` (0 to 1), `x` and `y` (dp) and `scale`; a value the keyframe at 0% or 100% leaves
+out is the node's own there, so `at 0% opacity=0` alone fades it in. `height` grows the space the node takes and pushes
+what follows; `x`, `y` and `scale` move it over the rest. `dur` is in ms (200 by default) and `ease` is `linear`, `in`,
+`out` (the default) or `inout`. The board shows a screen once its motions are over; `render_screen` with `at` and
+`frames` shows them on the way.
+
 ## Projects
 
 A project holds screens and fragments (its reusable components) and draws with one design system, the one

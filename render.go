@@ -56,7 +56,8 @@ func (r *Registry) LoadDecls(decls []dsl.Decl, assets map[string][]byte) (*dsl.F
 }
 
 // settleTime is how far the clock moves before the frame a render keeps:
-// longer than any enter animation a design system plays.
+// longer than any enter animation a design system plays. A screen's own
+// motions can make it longer (settleOf).
 const settleTime = time.Second
 
 // RenderPNG draws one frame of the screen offscreen; scale is pixels per dp.
@@ -202,7 +203,7 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 // renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
 // at scale: a board snapshot keeps the window's layout at every zoom.
 func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
-	imgs, err := s.renderAt(sc, layoutPx, scale, []time.Duration{settleTime})
+	imgs, err := s.renderAt(sc, layoutPx, scale, []time.Duration{settleOf(sc)})
 	if err != nil {
 		return nil, err
 	}

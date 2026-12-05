@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Your model can see an animation: `render_screen` draws a screen at a moment after it opens (`at`), or several moments
   side by side on one image (`frames`), so a widget of your design system that animates is checked mid-way, not only
   once it has settled.
+- Mockups can move: a `motion` declares an animation (opacity, position, scale, height, over keyframes) and `enter=` on
+  any node plays it as the node appears, as its screen opens or as a click shows it. Try how a new row grows into a
+  list or a dialog comes in before building it.
 
 ## [0.6.2] - 2026-12-04
 

@@ -72,6 +72,16 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   state, first in the screen's body, declares the names and what each starts as. set="name=value" on any node gives one
   a value; When has its children only while the names it lists have those values. Nothing else: no expressions, and
   what is typed is not read. The board, and render_screen without state, show the screen as it starts.
+- A motion is an animation, one item each, to try how something should move before it is built:
+    motion "Grow in" dur=240 ease=out {
+      at 0% height=0 opacity=0
+    }
+    When new=yes { SessionRow title="New" enter="Grow in" }
+  enter="Motion" on any node plays it as the node appears: as its screen opens, or as a set makes its When hold.
+  Keyframes move opacity and height (0 to 1), x and y (dp) and scale; a value a keyframe at 0% or 100% leaves out is
+  the node's own there, so at 0% opacity=0 alone fades it in. height grows the space it takes, pushing what follows;
+  x, y and scale move it over the others. dur is in ms (200 by default), ease linear, in, out (the default) or inout.
+  Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
   from is where it starts, to the screen it is meant to get to (left out, one nothing leads out of). The board shows
@@ -276,7 +286,7 @@ func schema(props map[string]any, required ...string) map[string]any {
 
 var (
 	projectArg      = map[string]any{"type": "string", "description": "project name"}
-	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl), string(dsl.JourneyDecl)}, "description": "screen, fragment (a reusable component), note or journey"}
+	kindArg         = map[string]any{"type": "string", "enum": []string{string(dsl.ScreenDecl), string(dsl.FragmentDecl), string(dsl.NoteDecl), string(dsl.JourneyDecl), string(dsl.MotionDecl)}, "description": "screen, fragment (a reusable component), note, journey or motion"}
 	nameArg         = map[string]any{"type": "string", "description": "the screen's, fragment's, note's or journey's name"}
 	groupArg        = map[string]any{"type": "string", "description": "the group (a sidebar folder: a flow of screens, a family of fragments); omit to keep the item's, empty for none"}
 	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
@@ -323,9 +333,9 @@ var (
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
 		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "read_item", "description": "Read one screen, fragment, note or journey of a project; a screen comes with the notes pinned to it.",
+		{"name": "read_item", "description": "Read one screen, fragment, note, journey or motion of a project; a screen comes with the notes pinned to it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "write_item", "description": "Create a screen, fragment, note or journey, or replace the one of the same kind and name. " +
+		{"name": "write_item", "description": "Create a screen, fragment, note, journey or motion, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
 		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
@@ -338,12 +348,12 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
-		{"name": "rename_item", "description": "Rename a screen, fragment or journey; the gotos, calls, notes and journeys pointing at it follow, one change the user can undo.",
+		{"name": "rename_item", "description": "Rename a screen, fragment, journey or motion; the gotos, calls, notes, journeys and enters pointing at it follow, one change the user can undo.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
 				"new": map[string]any{"type": "string", "description": "the new name"},
 			}, "project", "kind", "name", "new")},
-		{"name": "delete_item", "description": "Delete a screen, fragment, note or journey; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call or a journey still uses it).",
+		{"name": "delete_item", "description": "Delete a screen, fragment, note, journey or motion; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call, a journey or an enter still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
 		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
 			"inputSchema": schema(map[string]any{
@@ -536,11 +546,7 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
-		times, err := renderTimes(args.At, args.Frames)
-		if err != nil {
-			return toolResult{}, err
-		}
-		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, times)
+		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, args.At, args.Frames)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
 	case "try_journey":
@@ -712,8 +718,10 @@ func (s *mcpServer) renameItem(project string, kind dsl.DeclKind, name, to strin
 		next, err = dsl.RenameFragment(decls, name, to)
 	case dsl.JourneyDecl:
 		next, err = dsl.RenameJourney(decls, name, to)
+	case dsl.MotionDecl:
+		next, err = dsl.RenameMotion(decls, name, to)
 	default:
-		return toolResult{}, fmt.Errorf("rename_item renames a screen, a fragment or a journey, not a %s", kind)
+		return toolResult{}, fmt.Errorf("rename_item renames a screen, a fragment, a journey or a motion, not a %s", kind)
 	}
 	if err != nil {
 		return toolResult{}, err
@@ -841,11 +849,11 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 const maxFrames = 12
 
 // maxAt is the furthest moment render_screen draws.
-const maxAt = 10 * time.Second
+const maxAt = dsl.MaxMotionDur
 
-// renderTimes are the moments render_screen draws, after the screen opens.
-func renderTimes(atMs *float64, frames int) ([]time.Duration, error) {
-	end := settleTime
+// renderTimes are the moments render_screen draws, after the screen opens;
+// end is when it is still, for an at left out.
+func renderTimes(atMs *float64, frames int, end time.Duration) ([]time.Duration, error) {
 	if atMs != nil {
 		end = time.Duration(*atMs * float64(time.Millisecond))
 		if end < 0 || end > maxAt {
@@ -865,7 +873,10 @@ func renderTimes(atMs *float64, frames int) ([]time.Duration, error) {
 	return times, nil
 }
 
-func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, times []time.Duration) (toolResult, error) {
+func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, atMs *float64, frames int) (toolResult, error) {
+	if _, err := renderTimes(atMs, frames, settleTime); err != nil {
+		return toolResult{}, err
+	}
 	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
@@ -888,7 +899,7 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		screens = []*dsl.Screen{sc}
 	} else if len(state) > 0 {
 		return toolResult{}, errors.New("state is a screen's: name the screen too")
-	} else if len(times) > 1 {
+	} else if frames > 1 {
 		return toolResult{}, errors.New("frames are a screen's: name the screen too")
 	}
 	if len(screens) == 0 {
@@ -899,6 +910,7 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		res.Content = append(res.Content, content{Type: "text", Text: "problems:\n" + joinProblems(probs)})
 	}
 	for _, sc := range screens {
+		times, _ := renderTimes(atMs, frames, settleOf(sc))
 		img, err := sess.RenderFramesPNG(sc, scale, times)
 		if err != nil {
 			return toolResult{}, err

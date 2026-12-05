@@ -249,6 +249,12 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				}
 				continue
 			}
+			if p.Name == dsl.EnterProp {
+				if msg := checkMotion(f, n, p.Value); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
 			if !ok {
 				continue
 			}
@@ -442,6 +448,12 @@ type Session struct {
 	highlight layerRef
 	cur       map[string]*stateEntry
 	frame     uint64
+	// passes is the frame each screen was last laid out in, by name;
+	// lastPass the one before the screen being laid out now.
+	passes   map[string]uint64
+	lastPass uint64
+	// appeared is when each node with a motion appeared, by screen and path.
+	appeared map[string]*appearance
 }
 
 type stateEntry struct {
@@ -452,13 +464,15 @@ type stateEntry struct {
 }
 
 func NewSession(r *Registry) *Session {
-	s := &Session{reg: r, state: map[string]map[string]*stateEntry{}}
+	s := &Session{reg: r, state: map[string]map[string]*stateEntry{}, passes: map[string]uint64{}}
 	s.SetAssets(nil)
 	return s
 }
 
 func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 	s.frame++
+	s.lastPass = s.passes[sc.Name]
+	s.passes[sc.Name] = s.frame
 	if s.state[sc.Name] == nil {
 		s.state[sc.Name] = map[string]*stateEntry{}
 	}
@@ -489,6 +503,13 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 }
 
 func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
+	if m := s.motionOf(n); m != nil {
+		return s.play(gtx, m, path, func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
+	}
+	return s.layoutStill(gtx, n, path, env)
+}
+
+func (s *Session) layoutStill(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
 	c, ok := s.reg.comps[n.Type]
 	if !ok {
 		return errorBox(gtx, fmt.Sprintf("unknown component %q", n.Type))
@@ -530,9 +551,9 @@ type gotoClick struct{ pressed bool }
 func (s *Session) clickOf(n *dsl.Node) func() {
 	var open func()
 	if v, ok := n.Prop(GotoProp); ok && v.Kind == dsl.String && v.Str != "" && s.Goto != nil {
-		open = func() { s.Goto(v.Str) }
+		open = func() { s.replay(); s.Goto(v.Str) }
 	} else if dsl.IsBack(v) && s.back != nil {
-		open = s.back
+		open = func() { s.replay(); s.back() }
 	}
 	set, _ := n.Prop(dsl.SetProp)
 	name, value, ok := dsl.ParseSet(set.Str)

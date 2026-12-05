@@ -22,7 +22,7 @@ func IsBack(v Value) bool { return v.Kind == Ident && v.Str == Back }
 
 // IsUniversal reports whether every node takes the prop, whatever its type.
 func IsUniversal(name string) bool {
-	return name == WeightProp || name == GotoProp || name == SetProp
+	return name == WeightProp || name == GotoProp || name == SetProp || name == EnterProp
 }
 
 // SlotNode marks where a fragment places the children of the call.
@@ -63,7 +63,12 @@ func expandFile(f *File) error {
 			return err
 		}
 	}
+	motions := map[string]*Motion{}
+	for _, m := range f.Motions {
+		motions[m.Name] = m
+	}
 	for _, s := range f.Screens {
+		s.Motions = motions
 		nodes, err := e.expand(s.Root, nil)
 		if err != nil {
 			if s.Root.File != "" {

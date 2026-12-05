@@ -54,8 +54,15 @@ file is the trap alone.
 - **`try_journey` starts over at every call** and does all its clicks again: nothing is kept between calls, so a project
   changed in between is walked as it is now. It clicks and scrolls and does not type, as nothing reads what is typed.
   A click by text finds its place as a goto's is found, so what a list has not scrolled to is not there.
+- **A node's motion plays when it was missing from its screen's last layout** (`Session.play`), or after a goto
+  (`replay`, which restarts every motion of the session). One a design system's widget skips laying out for a frame plays
+  again. A render's clock starts at its own first frame: two renders of one session are not one timeline.
+- **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;
+  a row that grows in smoothly keeps its space inside itself (an `Inset`).
+- **`import` brings fragments, not motions**: a fragment of an imported file that plays one of that file's motions is
+  told it names no motion.
 - **A `When` is never laid out**: `Ctx.Children` gives its parent what is in it, in its place, or nothing. So it takes no
-  `weight`, `goto` or `set`, cannot be a screen's root, and picking one in the layers outlines nothing.
+  `weight`, `goto`, `set` or `enter`, cannot be a screen's root, and picking one in the layers outlines nothing.
 - **A click that did nothing is told by the state its node keeps** (`Session.answers`): a leaf that keeps only a
   `widget.Clickable`, or nothing, did nothing without a goto. An adapter with a click type of its own passes for
   one that answers, so its dead buttons are not told; a bare `Box` or `Spacer` never is.

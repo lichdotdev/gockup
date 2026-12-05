@@ -25,6 +25,15 @@ func RenameJourney(decls []Decl, old, name string) ([]Decl, error) {
 	return renameStrings(decls, JourneyDecl, old, name, func(string, string) bool { return false })
 }
 
+// RenameMotion renames a motion and every enter playing it, the ones written
+// as a fragment's argument that reaches an enter too.
+func RenameMotion(decls []Decl, old, name string) ([]Decl, error) {
+	if name == "" {
+		return nil, fmt.Errorf("a motion needs a name")
+	}
+	return renameStrings(decls, MotionDecl, old, name, func(_, prop string) bool { return prop == EnterProp })
+}
+
 // RenameAsset renames an asset in every Image src drawing it, the ones written
 // as a fragment's argument that reaches an Image's src too.
 func RenameAsset(decls []Decl, old, name string) ([]Decl, error) {

@@ -107,6 +107,8 @@ type Screen struct {
 	Source string
 	// Group is the folder it was declared in, group "Name" { … }; "" for none.
 	Group string
+	// Motions are its file's, by name: what its nodes' enter plays.
+	Motions map[string]*Motion
 }
 
 type File struct {
@@ -114,6 +116,7 @@ type File struct {
 	Fragments []*Fragment
 	Notes     []*Note
 	Journeys  []*Journey
+	Motions   []*Motion
 	// Deps are the files imported, directly or not, so a watcher reloads on their edits too.
 	Deps []string
 }
@@ -220,6 +223,10 @@ func lex(src string) ([]token, error) {
 		case c == '-' || isDigit(c):
 			j := i + 1
 			for j < len(src) && (isDigit(src[j]) || src[j] == '.') {
+				j++
+			}
+			// a keyframe's place, at 40%
+			if j < len(src) && src[j] == '%' {
 				j++
 			}
 			toks = append(toks, token{tNumber, src[i:j], line, 0, 0})
@@ -346,6 +353,18 @@ func parseRaw(src string) (*File, []importDecl, error) {
 			}
 			j.Source = source(start)
 			f.Journeys = append(f.Journeys, j)
+			return nil
+		}
+		if start.kind == tIdent && start.text == "motion" {
+			m, err := p.motion()
+			if err != nil {
+				return err
+			}
+			if f.Motion(m.Name) != nil {
+				return &Error{m.Line, fmt.Sprintf("duplicate motion %q", m.Name)}
+			}
+			m.Source = source(start)
+			f.Motions = append(f.Motions, m)
 			return nil
 		}
 		if start.kind == tIdent && start.text == "fragment" {

@@ -14,6 +14,7 @@ const (
 	ScreenDecl   DeclKind = "screen"
 	NoteDecl     DeclKind = "note"
 	JourneyDecl  DeclKind = "journey"
+	MotionDecl   DeclKind = "motion"
 )
 
 // Decl is one top-level declaration kept on its own, as a project stores it.
@@ -48,6 +49,9 @@ func ParseDecl(text string) (Decl, error) {
 	if len(f.Journeys) == 1 {
 		return Decl{Kind: JourneyDecl, Name: f.Journeys[0].Name, Text: f.Journeys[0].Source}, nil
 	}
+	if len(f.Motions) == 1 {
+		return Decl{Kind: MotionDecl, Name: f.Motions[0].Name, Text: f.Motions[0].Source}, nil
+	}
 	return Decl{Kind: ScreenDecl, Name: f.Screens[0].Name, Text: f.Screens[0].Source}, nil
 }
 
@@ -72,8 +76,8 @@ func parseOne(text string) (*File, error) {
 	if len(imports) > 0 {
 		return nil, &Error{imports[0].line, "a stored declaration cannot import; its project's fragments are already in scope"}
 	}
-	if n := len(f.Fragments) + len(f.Screens) + len(f.Notes) + len(f.Journeys); n != 1 {
-		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment, screen, note or journey, got %d", n)}
+	if n := len(f.Fragments) + len(f.Screens) + len(f.Notes) + len(f.Journeys) + len(f.Motions); n != 1 {
+		return nil, &Error{1, fmt.Sprintf("expected exactly one fragment, screen, note, journey or motion, got %d", n)}
 	}
 	return f, nil
 }
@@ -114,7 +118,13 @@ func ParseDecls(decls []Decl) (*File, error) {
 		f.Fragments = append(f.Fragments, sub.Fragments...)
 		f.Screens = append(f.Screens, sub.Screens...)
 		f.Notes = append(f.Notes, sub.Notes...)
+		for _, m := range sub.Motions {
+			if f.Motion(m.Name) != nil {
+				return nil, fmt.Errorf("%s: duplicate motion", label)
+			}
+		}
 		f.Journeys = append(f.Journeys, sub.Journeys...)
+		f.Motions = append(f.Motions, sub.Motions...)
 	}
 	if err := expandFile(f); err != nil {
 		return nil, err
@@ -141,6 +151,9 @@ func SplitFile(path string) ([]Decl, error) {
 	}
 	for _, j := range f.Journeys {
 		decls = append(decls, Decl{JourneyDecl, j.Name, j.Source, ""})
+	}
+	for _, m := range f.Motions {
+		decls = append(decls, Decl{MotionDecl, m.Name, m.Source, ""})
 	}
 	return decls, nil
 }

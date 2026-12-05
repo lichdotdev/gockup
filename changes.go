@@ -9,10 +9,13 @@ type change struct {
 }
 
 // toastOpen is the action of a click on the toast: selecting the item it
-// names, a note's screen for a note and a journey's first; none for one deleted or a free note.
+// names, a note's screen for a note and a journey's first; none for one deleted, a free note or a motion.
 func (a *studio) toastOpen() string {
 	c := a.toast[0]
 	kind, name := c.decl.Kind, c.decl.Name
+	if kind == dsl.MotionDecl {
+		return ""
+	}
 	if kind == dsl.JourneyDecl && a.file != nil {
 		kind, name = dsl.ScreenDecl, ""
 		if j := a.file.Journey(c.decl.Name); j != nil {
