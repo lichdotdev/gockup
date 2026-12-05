@@ -20,13 +20,17 @@ import (
 )
 
 // walkClick is one thing the model does on a screen: a click on what says
-// Text, or at X and Y, or a turn of the wheel there.
+// Text, or at X and Y, a turn of the wheel there, or a drag from there by Drag.
 type walkClick struct {
 	Text   string   `json:"text"`
 	X      *float32 `json:"x"`
 	Y      *float32 `json:"y"`
 	Scroll float32  `json:"scroll"`
+	Drag   *dp      `json:"drag"`
 }
+
+// dragSteps are the moves a drag of try_journey makes on its way.
+const dragSteps = 4
 
 // walker tries a journey off screen, with the events a window would send.
 type walker struct {
@@ -87,10 +91,20 @@ func (w *walker) do(c walkClick) (told string, ok bool) {
 	}
 	steps := len(w.steps)
 	w.send(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: px})
-	w.send(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: px})
+	to, verb := px, "clicked "+what
+	if c.Drag != nil {
+		to = px.Add(f32.Pt(c.Drag.X, c.Drag.Y).Mul(defaultRenderScale))
+		verb = fmt.Sprintf("dragged %s by %g,%g", what, c.Drag.X, c.Drag.Y)
+		// a move with the button down is what the router makes a drag of
+		for i := 1; i <= dragSteps; i++ {
+			on := px.Add(to.Sub(px).Mul(float32(i) / dragSteps))
+			w.send(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: on})
+		}
+	}
+	w.send(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: to})
 	answered := w.sess.hit != nil && w.sess.answers(w.sess.hitPath)
 	now := w.steps[len(w.steps)-1]
-	told = "clicked " + what + ": "
+	told = verb + ": "
 	switch {
 	case len(w.steps) == steps && answered:
 		told += "it answered, on the same screen"

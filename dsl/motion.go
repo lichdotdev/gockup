@@ -35,8 +35,17 @@ const (
 	FollowIdProp = "followId"
 )
 
-// IdProp names a node that drives a follow: a Scroll.
+// IdProp names a node that drives a follow: a Scroll, or a node with a drag.
 const IdProp = "id"
+
+// DragProp is accepted on any node: it follows the pointer along an axis, x or
+// y, while pressed. Dropped DropAtProp dp along, or further, it gives
+// DropProp's state its value; short of it, it goes back.
+const (
+	DragProp   = "drag"
+	DropAtProp = "dropAt"
+	DropProp   = "drop"
+)
 
 // MotionProps are the props that name a motion a node plays.
 var MotionProps = []string{EnterProp, ExitProp, LoopProp, HoverProp, PressProp, FollowProp}

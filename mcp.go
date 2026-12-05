@@ -92,6 +92,10 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   pressed. render_screen with hover or press (a point, in dp) draws the screen so.
   follow="Motion" followId="feed" plays it as far as the Scroll id="feed" has scrolled over its over= (dp, 100 by
   default): a header that shrinks as the list goes up. try_journey's scroll moves it.
+  drag=y (or x) dropAt=56 drop="order=ba" makes a node follow the pointer on that axis while pressed, drawn over the
+  rest: let go dropAt dp along (negative for up or left) or further, it gives the state that value; short of it, it
+  goes back. With an id, a follow with that followId goes as far as it is of its dropAt: the row it passes making room.
+  try_journey's drag does it.
   Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
@@ -402,6 +406,7 @@ var (
 						"x":      map[string]any{"type": "number", "description": "with y, click this point instead, in dp: an icon, or one of two with the same text"},
 						"y":      map[string]any{"type": "number"},
 						"scroll": map[string]any{"type": "number", "description": "turn the wheel instead of clicking, in dp, down when positive; at x and y, or the screen's middle"},
+						"drag":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "press, move by this much in dp and let go instead of clicking: what a drag= does"},
 					}}},
 			}, "project", "journey")},
 	}

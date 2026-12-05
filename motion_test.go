@@ -569,7 +569,7 @@ func TestAFollowIsChecked(t *testing.T) {
 	for src, want := range map[string]string{
 		hide + `screen "A" { Flex { Spacer follow="H" Scroll id="f" { Spacer } } }`:              "follow needs the id",
 		hide + `screen "A" { Flex { Spacer followId="f" Scroll id="f" { Spacer } } }`:            "followId goes with a follow",
-		hide + `screen "A" { Flex { Spacer follow="H" followId="g" Scroll id="f" { Spacer } } }`: `followId must name the id of a Scroll of this screen, got "g"`,
+		hide + `screen "A" { Flex { Spacer follow="H" followId="g" Scroll id="f" { Spacer } } }`: `followId must name the id of a Scroll or a node with a drag of this screen, got "g"`,
 		hide + `screen "A" { Flex { Spacer follow="H" followId="f" Box id="f" { Spacer } } }`:    "followId must name the id of a Scroll",
 		hide + `screen "A" { Flex { Scroll id="f" { Spacer } Scroll id="f" { Spacer } } }`:       `id "f" is on two nodes`,
 		hide + `screen "A" { Flex { Scroll id=3 { Spacer } } }`:                                  "id must be a name",

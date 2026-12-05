@@ -66,8 +66,10 @@ file is the trap alone.
 - **A follow knows how far its Scroll is into its first child only** (`Scroll`'s layout): past it, the follow is at its
   end. Make `over` shorter than the first child. One drawn before its Scroll in the frame takes the last frame's value,
   which is why a change draws the window again.
-- **A node a motion moves over another is drawn in source order**: one written before (a row dragged down) passes
-  under the one after; nothing raises it.
+- **A node a motion moves over another is drawn in source order**: one written before passes under the one after.
+  Only a node being dragged is raised (`op.Defer`).
+- **A drag is measured where the node is laid out** (`dragged`): the area does not move with it, so a press lands where
+  the row was, not where a motion drew it. Its drop runs where clicks can: a journey, the preview, never on the board.
 - **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;
   a row that grows in smoothly keeps its space inside itself (an `Inset`).
 - **`import` brings fragments, not motions**: a fragment of an imported file that plays one of that file's motions is

@@ -264,6 +264,12 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 			if p.Name == dsl.IdProp {
 				continue // collectIds
 			}
+			if p.Name == dsl.DragProp || p.Name == dsl.DropAtProp || p.Name == dsl.DropProp {
+				if msg := checkDrag(on, n, p); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
 			if p.Name == dsl.FollowIdProp {
 				if msg := checkFollow(n, p, ids); msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
@@ -537,7 +543,7 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 }
 
 func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
-	if !slices.ContainsFunc(dsl.MotionProps, func(p string) bool { return s.motionOf(n, p) != nil }) {
+	if _, drag := n.Prop(dsl.DragProp); !drag && !slices.ContainsFunc(dsl.MotionProps, func(p string) bool { return s.motionOf(n, p) != nil }) {
 		return s.layoutStill(gtx, n, path, env)
 	}
 	a := s.appear(gtx.Now, path)

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screen to its next state once a motion ends, so a sequence (a row dragged to its place) plays from one click.
 - `hover=` and `press=` play a motion while the pointer is over a node or pressing it, and back after; your model draws
   the screen hovered or pressed with `render_screen`.
+- A node with `drag=` follows the pointer and, let go far enough, moves the screen to its next state (`drop=`): a row
+  dragged to its place, a card swiped away, with what it passes making room (`follow=`). Your model drags in
+  `try_journey`.
 - `follow=` plays a motion as far as a list has scrolled (`Scroll id=`), for a header that shrinks as you scroll.
 - `loop=` plays a motion over and over, for a pulse or a skeleton's shine, and `Box clip=true` cuts what is in it to its
   shape.

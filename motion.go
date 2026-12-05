@@ -27,6 +27,8 @@ type appearance struct {
 	ended bool
 	// pointer is the tag of its hover and press
 	pointer pointed
+	// drag is the tag of its drag
+	drag dragging
 }
 
 // checkMotion vets an enter or exit on n: it names a motion of the file, and
@@ -132,60 +134,84 @@ func (c *Ctx) leaving(kids []Child, when *dsl.Node, at string) []Child {
 // screen, whatever it does as it comes and goes.
 func (s *Session) layoutMoving(gtx layout.Context, n *dsl.Node, path string, env *envEntry, a *appearance) layout.Dimensions {
 	w := func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) }
-	if m := s.motionOf(n, dsl.LoopProp); m != nil {
-		inner := w
-		w = func(gtx layout.Context) layout.Dimensions {
-			var t float64
-			if !s.still {
-				t = float64(gtx.Now.Sub(a.at)%m.Dur) / float64(m.Dur)
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			return animate(gtx, m.At(t), inner)
+	w = s.looped(n, a, w)
+	w = s.followed(n, w)
+	w = s.pointedAt(n, a, w)
+	w = s.dragged(n, a, w)
+	return w(gtx)
+}
+
+// looped plays n's loop over w, from when n appeared.
+func (s *Session) looped(n *dsl.Node, a *appearance, w layout.Widget) layout.Widget {
+	m := s.motionOf(n, dsl.LoopProp)
+	if m == nil {
+		return w
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		var t float64
+		if !s.still {
+			t = float64(gtx.Now.Sub(a.at)%m.Dur) / float64(m.Dur)
+			gtx.Execute(op.InvalidateCmd{})
 		}
+		return animate(gtx, m.At(t), w)
 	}
-	if m := s.motionOf(n, dsl.FollowProp); m != nil {
-		id, _ := n.Prop(dsl.FollowIdProp)
-		inner, t := w, s.driven[s.screen.Name+"|"+id.Str]
-		w = func(gtx layout.Context) layout.Dimensions { return animate(gtx, m.At(t), inner) }
+}
+
+// followed plays n's follow over w as far as its followId has gone.
+func (s *Session) followed(n *dsl.Node, w layout.Widget) layout.Widget {
+	m := s.motionOf(n, dsl.FollowProp)
+	if m == nil {
+		return w
 	}
+	id, _ := n.Prop(dsl.FollowIdProp)
+	return func(gtx layout.Context) layout.Dimensions {
+		return animate(gtx, m.At(s.driven[s.screen.Name+"|"+id.Str]), w)
+	}
+}
+
+// pointedAt plays n's hover and press over w as the pointer comes and goes.
+func (s *Session) pointedAt(n *dsl.Node, a *appearance, w layout.Widget) layout.Widget {
 	hover, press := s.motionOf(n, dsl.HoverProp), s.motionOf(n, dsl.PressProp)
 	if hover == nil && press == nil {
-		return w(gtx)
+		return w
 	}
-	p := &a.pointer
-	p.watch(gtx)
-	// the time since the last frame counts only while something moved: a
-	// window at rest draws no frames
-	since := gtx.Now.Sub(p.last)
-	if p.last.IsZero() {
-		since = 0
-	}
-	p.last = time.Time{}
-	if press != nil && toward(press, &p.pressT, p.pressed, since) {
-		p.last = gtx.Now
-	}
-	if hover != nil && toward(hover, &p.hoverT, p.over, since) {
-		p.last = gtx.Now
-	}
-	if !p.last.IsZero() {
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	for _, m := range []struct {
-		m *dsl.Motion
-		t float64
-	}{{press, p.pressT}, {hover, p.hoverT}} {
-		if m.m != nil {
-			inner := w
-			w = func(gtx layout.Context) layout.Dimensions { return animate(gtx, m.m.At(m.t), inner) }
+	return func(gtx layout.Context) layout.Dimensions {
+		p := &a.pointer
+		p.watch(gtx)
+		// the time since the last frame counts only while something moved: a
+		// window at rest draws no frames
+		since := gtx.Now.Sub(p.last)
+		if p.last.IsZero() {
+			since = 0
 		}
+		p.last = time.Time{}
+		if press != nil && toward(press, &p.pressT, p.pressed, since) {
+			p.last = gtx.Now
+		}
+		if hover != nil && toward(hover, &p.hoverT, p.over, since) {
+			p.last = gtx.Now
+		}
+		if !p.last.IsZero() {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		inner := w
+		for _, m := range []struct {
+			m *dsl.Motion
+			t float64
+		}{{press, p.pressT}, {hover, p.hoverT}} {
+			if m.m != nil {
+				in := inner
+				inner = func(gtx layout.Context) layout.Dimensions { return animate(gtx, m.m.At(m.t), in) }
+			}
+		}
+		dims := inner(gtx)
+		// the area is where the node is laid out, not where its motion takes it:
+		// growing under the pointer must not make it leave
+		defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+		event.Op(gtx.Ops, p)
+		return dims
 	}
-	dims := w(gtx)
-	// the area is where the node is laid out, not where its motion takes it:
-	// growing under the pointer must not make it leave
-	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
-	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
-	event.Op(gtx.Ops, p)
-	return dims
 }
 
 // pointing is where a render puts the pointer, in dp, and whether it presses.
@@ -276,6 +302,11 @@ func collectIds(n *dsl.Node, ids map[string]*dsl.Node) []Problem {
 	return probs
 }
 
+func hasProp(n *dsl.Node, name string) bool {
+	_, ok := n.Prop(name)
+	return ok
+}
+
 func propOf(n *dsl.Node, name string) dsl.Prop {
 	for _, p := range n.Props {
 		if p.Name == name {
@@ -294,8 +325,8 @@ func checkFollow(n *dsl.Node, p dsl.Prop, ids map[string]*dsl.Node) string {
 	if p.Value.Kind == dsl.String && p.Value.Str == "" {
 		return "" // the default of a fragment's optional one
 	}
-	if d := ids[p.Value.Str]; p.Value.Kind != dsl.String || d == nil || d.Type != "Scroll" {
-		return fmt.Sprintf("followId must name the id of a Scroll of this screen, got %s", p.Value)
+	if d := ids[p.Value.Str]; p.Value.Kind != dsl.String || d == nil || d.Type != "Scroll" && !hasProp(d, dsl.DragProp) {
+		return fmt.Sprintf("followId must name the id of a Scroll or a node with a drag of this screen, got %s", p.Value)
 	}
 	return ""
 }
