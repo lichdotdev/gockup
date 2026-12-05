@@ -112,7 +112,7 @@ Flex axis=vertical {
 }
 ```
 
-`drag=y` (or `x`) makes a node follow the pointer while pressed, drawn over the rest. Let go `dropAt` dp along (negative
+`dragAxis=y` (or `x`) makes a node follow the pointer while pressed, drawn over the rest. Let go `dropAt` dp along (negative
 for up or left) or further, its `drop` gives a state a value; short of it, it goes back. With an `id`, it drives the
 follows of it as far as it is of its `dropAt`, so what it passes makes room:
 
@@ -123,7 +123,7 @@ screen "Reorder" {
   state order=ab
   Flex axis=vertical {
     When order=ab {
-      Row title="A" drag=y id="rowA" dropAt=56 drop="order=ba"
+      Row title="A" dragAxis=y id="rowA" dropAt=56 drop="order=ba"
       Row title="B" follow="Make room" followId="rowA"
     }
     When order=ba { Row title="B"  Row title="A" }

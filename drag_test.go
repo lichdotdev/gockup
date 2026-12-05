@@ -23,7 +23,7 @@ func TestTryingAJourneyDragsARowToItsPlace(t *testing.T) {
   state order=ab
   Flex axis=vertical {
     When order=ab {
-      Text text="A" drag=y id="rowA" dropAt=100 drop="order=ba"
+      Text text="A" dragAxis=y id="rowA" dropAt=100 drop="order=ba"
       Text text="B" follow="Make room" followId="rowA"
     }
     When order=ba { Text text="B"  Text text="A" }
@@ -45,7 +45,7 @@ motion "Make room" ease=linear { at 100% y=-20 }
 screen "A" width=20 height=60 {
   state order=ab
   Flex axis=vertical {
-    Box color="#ff0000" drag=y id="rowA" dropAt=20 drop="order=ba" { Spacer width=20 height=20 }
+    Box color="#ff0000" dragAxis=y id="rowA" dropAt=20 drop="order=ba" { Spacer width=20 height=20 }
     Box color="#0000ff" follow="Make room" followId="rowA" { Spacer width=20 height=20 }
   }
 }`
@@ -110,13 +110,13 @@ func TestADragLeadsItsFollowsAndGoesBack(t *testing.T) {
 
 func TestADragIsChecked(t *testing.T) {
 	for src, want := range map[string]string{
-		`screen "A" { state s=a Flex { Spacer drag=z dropAt=10 } }`:                                                "drag is the axis",
-		`screen "A" { state s=a Flex { Spacer drag=y } }`:                                                          "a drag needs dropAt",
-		`screen "A" { state s=a Flex { Spacer dropAt=10 } }`:                                                       "dropAt goes with a drag",
-		`screen "A" { state s=a Flex { Spacer drag=y dropAt=0 } }`:                                                 "not 0",
-		`screen "A" { state s=a Flex { Spacer drop="s=b" } }`:                                                      "drop goes with a drag",
-		`screen "A" { state s=a Flex { Spacer drag=y dropAt=10 drop="t=b" } }`:                                     `has no state "t"`,
-		"motion \"M\" { at 0% x=1 }\nscreen \"A\" { Flex { Spacer follow=\"M\" followId=\"d\" Spacer id=\"d\" } }": "a Scroll or a node with a drag",
+		`screen "A" { state s=a Flex { Spacer dragAxis=z dropAt=10 } }`:                                            "dragAxis is the axis",
+		`screen "A" { state s=a Flex { Spacer dragAxis=y } }`:                                                      "dragAxis needs dropAt",
+		`screen "A" { state s=a Flex { Spacer dropAt=10 } }`:                                                       "dropAt goes with a dragAxis",
+		`screen "A" { state s=a Flex { Spacer dragAxis=y dropAt=0 } }`:                                             "not 0",
+		`screen "A" { state s=a Flex { Spacer drop="s=b" } }`:                                                      "drop goes with a dragAxis",
+		`screen "A" { state s=a Flex { Spacer dragAxis=y dropAt=10 drop="t=b" } }`:                                 `has no state "t"`,
+		"motion \"M\" { at 0% x=1 }\nscreen \"A\" { Flex { Spacer follow=\"M\" followId=\"d\" Spacer id=\"d\" } }": "a Scroll or a node with a dragAxis",
 	} {
 		f, err := dsl.Parse(src)
 		if err != nil {

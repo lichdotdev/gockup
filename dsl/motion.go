@@ -42,7 +42,8 @@ const IdProp = "id"
 // y, while pressed. Dropped DropAtProp dp along, or further, it gives
 // DropProp's state its value; short of it, it goes back.
 const (
-	DragProp   = "drag"
+	// not drag: a design system's component may take one of its own (a file dragged over it)
+	DragProp   = "dragAxis"
 	DropAtProp = "dropAt"
 	DropProp   = "drop"
 )

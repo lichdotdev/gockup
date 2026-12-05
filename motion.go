@@ -326,7 +326,7 @@ func checkFollow(n *dsl.Node, p dsl.Prop, ids map[string]*dsl.Node) string {
 		return "" // the default of a fragment's optional one
 	}
 	if d := ids[p.Value.Str]; p.Value.Kind != dsl.String || d == nil || d.Type != "Scroll" && !hasProp(d, dsl.DragProp) {
-		return fmt.Sprintf("followId must name the id of a Scroll or a node with a drag of this screen, got %s", p.Value)
+		return fmt.Sprintf("followId must name the id of a Scroll or a node with a dragAxis of this screen, got %s", p.Value)
 	}
 	return ""
 }

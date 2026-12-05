@@ -34,21 +34,21 @@ func checkDrag(on *dsl.Screen, n *dsl.Node, p dsl.Prop) string {
 	switch p.Name {
 	case dsl.DragProp:
 		if p.Value.Kind != dsl.Ident || p.Value.Str != "x" && p.Value.Str != "y" {
-			return fmt.Sprintf("drag is the axis it follows the pointer on, x or y, got %s", p.Value)
+			return fmt.Sprintf("dragAxis is the axis it follows the pointer on, x or y, got %s", p.Value)
 		}
 		if !hasProp(n, dsl.DropAtProp) {
-			return "a drag needs dropAt, how far in dp it goes to be dropped: dropAt=56, or -56 up or left"
+			return "dragAxis needs dropAt, how far in dp it goes to be dropped: dropAt=56, or -56 up or left"
 		}
 	case dsl.DropAtProp:
 		if !hasProp(n, dsl.DragProp) {
-			return "dropAt goes with a drag"
+			return "dropAt goes with a dragAxis"
 		}
 		if p.Value.Kind != dsl.Number || p.Value.Num == 0 {
 			return fmt.Sprintf("dropAt is how far in dp it goes to be dropped, not 0, got %s", p.Value)
 		}
 	case dsl.DropProp:
 		if !hasProp(n, dsl.DragProp) {
-			return "drop goes with a drag: the state it gives a value dropped past its dropAt"
+			return "drop goes with a dragAxis: the state it gives a value dropped past its dropAt"
 		}
 		return checkSet(on, p)
 	}
