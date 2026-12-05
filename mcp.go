@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/f32"
+
 	"github.com/lichdotdev/gockup/dsl"
 	"github.com/lichdotdev/gockup/store"
 )
@@ -86,6 +88,8 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   sets order=moving, a When order=moving whose rows move and setAfter="order=ba", and a When order=ba.
   loop="Motion" plays it over and over while the node is on the screen: a pulse, or a skeleton's shine with a band
   moved across a Box clip=true. The board and render_screen without at or frames show a loop at its start.
+  hover="Motion" plays it on while the pointer is over the node and back as it leaves; press="Motion" while it is
+  pressed. render_screen with hover or press (a point, in dp) draws the screen so.
   Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
@@ -375,6 +379,8 @@ var (
 				"state":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the screen's states to draw it in, {\"error\": \"yes\"}; the others are as it starts. Needs screen."},
 				"at":      map[string]any{"type": "number", "description": "draw the screen this many ms after it opens, in the middle of what animates; by default once it has settled"},
 				"frames":  map[string]any{"type": "integer", "description": "draw that many moments, evenly from the opening to at (or to settled), side by side on one image, to see an animation. Needs screen."},
+				"hover":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it with the pointer at this point, in dp, from as it opens: what a hover plays. Needs screen."},
+				"press":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it pressed at this point, in dp: what a press plays. Needs screen."},
 			}, "project")},
 		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
@@ -409,6 +415,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		Scale        float32           `json:"scale"`
 		State        map[string]string `json:"state"`
 		At           *float64          `json:"at"`
+		Hover        *dp               `json:"hover"`
+		Press        *dp               `json:"press"`
 		Frames       int               `json:"frames"`
 		Old          string            `json:"old"`
 		New          string            `json:"new"`
@@ -551,7 +559,13 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
-		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, args.At, args.Frames)
+		var at *pointing
+		if args.Press != nil {
+			at = &pointing{at: f32.Pt(args.Press.X, args.Press.Y), press: true}
+		} else if args.Hover != nil {
+			at = &pointing{at: f32.Pt(args.Hover.X, args.Hover.Y)}
+		}
+		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, args.At, args.Frames, at)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
 	case "try_journey":
@@ -878,7 +892,13 @@ func renderTimes(atMs *float64, frames int, end time.Duration) ([]time.Duration,
 	return times, nil
 }
 
-func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, atMs *float64, frames int) (toolResult, error) {
+// dp is a point on a screen, from its top left corner.
+type dp struct {
+	X float32 `json:"x"`
+	Y float32 `json:"y"`
+}
+
+func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, atMs *float64, frames int, at *pointing) (toolResult, error) {
 	if _, err := renderTimes(atMs, frames, settleTime); err != nil {
 		return toolResult{}, err
 	}
@@ -901,11 +921,14 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 			}
 		}
 		sess.vars = map[string]map[string]string{sc.Name: state}
+		sess.pointing = at
 		screens = []*dsl.Screen{sc}
 	} else if len(state) > 0 {
 		return toolResult{}, errors.New("state is a screen's: name the screen too")
 	} else if frames > 1 {
 		return toolResult{}, errors.New("frames are a screen's: name the screen too")
+	} else if at != nil {
+		return toolResult{}, errors.New("hover and press are on a screen: name the screen too")
 	}
 	if len(screens) == 0 {
 		return toolResult{}, fmt.Errorf("%s has no screens yet", project)

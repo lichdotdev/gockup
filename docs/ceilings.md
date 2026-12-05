@@ -61,6 +61,8 @@ file is the trap alone.
   inside a `Box` in it just goes. `setAfter` runs where a click could (a journey, the preview), never in a render.
 - **A loop keeps the window drawing**: every frame while a screen with one is live, the whole window. A snapshot draws it
   at its start (`Session.still`), so the board shows it as written, not moving.
+- **A hover is where the node is laid out, not where its motion takes it** (`layoutMoving`): a node that grows still
+  leaves at its old edge. On the board it plays only on the selected frame: the others are covered by their own tag.
 - **A node a motion moves over another is drawn in source order**: one written before (a row dragged down) passes
   under the one after; nothing raises it.
 - **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;

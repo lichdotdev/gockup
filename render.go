@@ -14,6 +14,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -250,6 +251,17 @@ func (s *Session) renderFrames(sc *dsl.Screen, layoutPx, scale float32, times []
 		})
 	}
 	frame(0)
+	if p := s.pointing; p != nil {
+		// the pointer comes as the screen opens: a frame takes it in, and its
+		// hover and press start from there
+		router.Frame(ops)
+		at := f32.Pt(p.at.X*scale, p.at.Y*scale)
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at})
+		if p.press {
+			router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+		}
+		frame(0)
+	}
 	if s.reg.Settle > 0 {
 		time.Sleep(s.reg.Settle)
 	}

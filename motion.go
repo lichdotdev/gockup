@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -23,6 +25,8 @@ type appearance struct {
 	pass     uint64
 	// ended is set once the enter's setAfter has run
 	ended bool
+	// pointer is the tag of its hover and press
+	pointer pointed
 }
 
 // checkMotion vets an enter or exit on n: it names a motion of the file, and
@@ -127,16 +131,101 @@ func (c *Ctx) leaving(kids []Child, when *dsl.Node, at string) []Child {
 // layoutMoving lays n out with the motions it plays while it is on its
 // screen, whatever it does as it comes and goes.
 func (s *Session) layoutMoving(gtx layout.Context, n *dsl.Node, path string, env *envEntry, a *appearance) layout.Dimensions {
-	still := func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) }
+	w := func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) }
 	if m := s.motionOf(n, dsl.LoopProp); m != nil {
-		var t float64
-		if !s.still {
-			t = float64(gtx.Now.Sub(a.at)%m.Dur) / float64(m.Dur)
-			gtx.Execute(op.InvalidateCmd{})
+		inner := w
+		w = func(gtx layout.Context) layout.Dimensions {
+			var t float64
+			if !s.still {
+				t = float64(gtx.Now.Sub(a.at)%m.Dur) / float64(m.Dur)
+				gtx.Execute(op.InvalidateCmd{})
+			}
+			return animate(gtx, m.At(t), inner)
 		}
-		return animate(gtx, m.At(t), still)
 	}
-	return still(gtx)
+	hover, press := s.motionOf(n, dsl.HoverProp), s.motionOf(n, dsl.PressProp)
+	if hover == nil && press == nil {
+		return w(gtx)
+	}
+	p := &a.pointer
+	p.watch(gtx)
+	// the time since the last frame counts only while something moved: a
+	// window at rest draws no frames
+	since := gtx.Now.Sub(p.last)
+	if p.last.IsZero() {
+		since = 0
+	}
+	p.last = time.Time{}
+	if press != nil && toward(press, &p.pressT, p.pressed, since) {
+		p.last = gtx.Now
+	}
+	if hover != nil && toward(hover, &p.hoverT, p.over, since) {
+		p.last = gtx.Now
+	}
+	if !p.last.IsZero() {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	for _, m := range []struct {
+		m *dsl.Motion
+		t float64
+	}{{press, p.pressT}, {hover, p.hoverT}} {
+		if m.m != nil {
+			inner := w
+			w = func(gtx layout.Context) layout.Dimensions { return animate(gtx, m.m.At(m.t), inner) }
+		}
+	}
+	dims := w(gtx)
+	// the area is where the node is laid out, not where its motion takes it:
+	// growing under the pointer must not make it leave
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, p)
+	return dims
+}
+
+// pointing is where a render puts the pointer, in dp, and whether it presses.
+type pointing struct {
+	at    f32.Point
+	press bool
+}
+
+// pointed is where the pointer is to a node with a hover or a press, and how
+// far each of its motions has gone, 0 to 1.
+type pointed struct {
+	over, pressed  bool
+	hoverT, pressT float64
+	last           time.Time
+}
+
+func (p *pointed) watch(gtx layout.Context) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: p, Kinds: pointer.Enter | pointer.Leave | pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			return
+		}
+		switch e, _ := ev.(pointer.Event); e.Kind {
+		case pointer.Enter:
+			p.over = true
+		case pointer.Leave, pointer.Cancel:
+			p.over, p.pressed = false, false
+		case pointer.Press:
+			p.pressed = true
+		case pointer.Release:
+			p.pressed = false
+		}
+	}
+}
+
+// toward moves *t on to 1 while on, back to 0 otherwise, by since over m's
+// duration, and reports whether it has further to go.
+func toward(m *dsl.Motion, t *float64, on bool, since time.Duration) bool {
+	step := float64(since) / float64(m.Dur)
+	if on {
+		*t = min(1, *t+step)
+		return *t < 1
+	}
+	*t = max(0, *t-step)
+	return *t > 0
 }
 
 // animate lays w out with a motion's values: height cuts the space it takes
@@ -162,14 +251,16 @@ func animate(gtx layout.Context, v map[string]float64, w layout.Widget) layout.D
 }
 
 // settleOf is how long after it opens the screen is still: a second, or the
-// longest of its motions.
+// longest of its motions that end (a hover's, from the pointer coming as it opens).
 func settleOf(sc *dsl.Screen) time.Duration {
 	settle := settleTime
 	var walk func(n *dsl.Node)
 	walk = func(n *dsl.Node) {
-		if v, ok := n.Prop(dsl.EnterProp); ok {
-			if m := sc.Motions[v.Str]; m != nil {
-				settle = max(settle, m.Dur)
+		for _, prop := range []string{dsl.EnterProp, dsl.HoverProp, dsl.PressProp} {
+			if v, ok := n.Prop(prop); ok {
+				if m := sc.Motions[v.Str]; m != nil {
+					settle = max(settle, m.Dur)
+				}
 			}
 		}
 		for _, c := range n.Children {

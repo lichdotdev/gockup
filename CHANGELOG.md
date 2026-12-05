@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   any node plays it as the node appears, as its screen opens or as a click shows it. Try how a new row grows into a
   list or a dialog comes in before building it. `exit=` plays one backwards as a node goes, and `setAfter=` moves the
   screen to its next state once a motion ends, so a sequence (a row dragged to its place) plays from one click.
+- `hover=` and `press=` play a motion while the pointer is over a node or pressing it, and back after; your model draws
+  the screen hovered or pressed with `render_screen`.
 - `loop=` plays a motion over and over, for a pulse or a skeleton's shine, and `Box clip=true` cuts what is in it to its
   shape.
 

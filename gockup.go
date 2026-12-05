@@ -468,6 +468,8 @@ type Session struct {
 	appeared map[string]*appearance
 	// still draws loops at their start: a snapshot is of the screen at rest.
 	still bool
+	// pointing, when set, is where a render puts the pointer.
+	pointing *pointing
 }
 
 type stateEntry struct {

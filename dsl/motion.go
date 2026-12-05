@@ -21,8 +21,15 @@ const ExitProp = "exit"
 // while the node is on its screen.
 const LoopProp = "loop"
 
+// HoverProp and PressProp are accepted on any node: the motion they name plays
+// on while the pointer is over the node, or pressing it, and back after.
+const (
+	HoverProp = "hover"
+	PressProp = "press"
+)
+
 // MotionProps are the props that name a motion a node plays.
-var MotionProps = []string{EnterProp, ExitProp, LoopProp}
+var MotionProps = []string{EnterProp, ExitProp, LoopProp, HoverProp, PressProp}
 
 // SetAfterProp is accepted on a node with an enter: once the motion ends it
 // gives one of the screen's states a value, as a set does on a click.

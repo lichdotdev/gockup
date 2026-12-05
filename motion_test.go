@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -318,8 +321,9 @@ screen "A" width=20 height=20 {
 
 func TestAnExitAndASetAfterAreChecked(t *testing.T) {
 	for src, want := range map[string]string{
-		`screen "A" { Spacer exit="Nope" }`: `exit must name a motion of this project, got "Nope"`,
-		`screen "A" { Spacer loop="Nope" }`: `loop must name a motion of this project, got "Nope"`,
+		`screen "A" { Spacer exit="Nope" }`:  `exit must name a motion of this project, got "Nope"`,
+		`screen "A" { Spacer loop="Nope" }`:  `loop must name a motion of this project, got "Nope"`,
+		`screen "A" { Spacer hover="Nope" }`: `hover must name a motion of this project, got "Nope"`,
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer setAfter=\"s=b\" } }":                 "setAfter goes with an enter",
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"t=b\" } }":     `has no state "t"`,
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"nothing\" } }": "setAfter must be a state and its value",
@@ -395,5 +399,109 @@ screen "A" width=40 height=20 { Flex { Box clip=` + clip + ` { Spacer width=20 h
 		if shown(img, 15, 10) != 0xff || shown(img, 25, 10) != out {
 			t.Errorf("clip=%s: red inside %d, outside %d, want 255 and %d", clip, shown(img, 15, 10), shown(img, 25, 10), out)
 		}
+	}
+}
+
+const pointerSrc = `
+motion "Dim" dur=200 ease=linear { at 100% opacity=0 }
+screen "Hover" width=40 height=40 { Flex { Box color="#ff0000" hover="Dim" { Spacer width=20 height=20 } } }
+screen "Press" width=40 height=40 { Flex { Box color="#ff0000" press="Dim" { Spacer width=20 height=20 } } }`
+
+func renderPointing(t *testing.T, screen string, p *pointing, times ...time.Duration) []uint32 {
+	t.Helper()
+	f, err := dsl.Parse(pointerSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := NewSession(NewRegistry())
+	sess.pointing = p
+	imgs, err := sess.renderAt(f.Screen(screen), 1, 1, times)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []uint32
+	for _, img := range imgs {
+		got = append(got, shown(img, 10, 10))
+	}
+	return got
+}
+
+func TestAHoverPlaysWhileThePointerIsOver(t *testing.T) {
+	ms := time.Millisecond
+	if got := renderPointing(t, "Hover", &pointing{at: f32.Pt(10, 10)}, 0, 100*ms, 200*ms); got[0] != 0xff || got[2] != 0 || !(got[1] > 0 && got[1] < 0xff) {
+		t.Errorf("hovered at 0, 100, 200ms: %v, want it dimming", got)
+	}
+	if got := renderPointing(t, "Hover", &pointing{at: f32.Pt(30, 30)}, time.Second); got[0] != 0xff {
+		t.Errorf("pointer beside it: %v, want it as it is", got)
+	}
+	if got := renderPointing(t, "Hover", nil, time.Second); got[0] != 0xff {
+		t.Errorf("no pointer: %v", got)
+	}
+}
+
+func TestAPressPlaysWhileItIsPressed(t *testing.T) {
+	if got := renderPointing(t, "Press", &pointing{at: f32.Pt(10, 10)}, time.Second); got[0] != 0xff {
+		t.Errorf("only hovered, the press played: %v", got)
+	}
+	if got := renderPointing(t, "Press", &pointing{at: f32.Pt(10, 10), press: true}, time.Second); got[0] != 0 {
+		t.Errorf("pressed: %v, want it dimmed", got)
+	}
+}
+
+// A window at rest draws nothing: the pointer coming after a long while starts
+// the hover from where it is, not at its end.
+func TestAHoverStartsFromWhenThePointerCame(t *testing.T) {
+	f, err := dsl.Parse(pointerSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, sc := NewSession(NewRegistry()), f.Screen("Hover")
+	var router input.Router
+	ops := new(op.Ops)
+	start := time.Now()
+	lay := func(at time.Duration) *pointed {
+		ops.Reset()
+		sess.Layout(layout.Context{Ops: ops, Source: router.Source(), Now: start.Add(at), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(40, 40))}, sc)
+		router.Frame(ops)
+		for _, a := range sess.appeared {
+			return &a.pointer
+		}
+		return nil
+	}
+	lay(0)
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(10, 10)})
+	if p := lay(10 * time.Second); !p.over || p.hoverT != 0 {
+		t.Fatalf("as the pointer comes: %+v", p)
+	}
+	if p := lay(10*time.Second + 100*time.Millisecond); p.hoverT != 0.5 {
+		t.Errorf("100ms on: %v, want halfway", p.hoverT)
+	}
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(35, 35)})
+	if p := lay(10*time.Second + 150*time.Millisecond); p.over || p.hoverT != 0.25 {
+		t.Errorf("leaving 50ms later: %+v, want it going back", p)
+	}
+}
+
+func TestMCPRendersAHover(t *testing.T) {
+	args := func(more map[string]any) map[string]any {
+		more["project"] = "P"
+		return more
+	}
+	resps := mcpCall(t, NewRegistry(), testDB(t),
+		call("create_project", args(map[string]any{})),
+		call("write_item", args(map[string]any{"source": `motion "Dim" dur=200 { at 100% opacity=0 }`})),
+		call("write_item", args(map[string]any{"source": `screen "A" width=40 height=40 { Flex { Box color="#ff0000" hover="Dim" { Spacer width=20 height=20 } } }`})),
+		call("render_screen", args(map[string]any{"screen": "A", "hover": map[string]any{"x": 10, "y": 10}})),
+		call("render_screen", args(map[string]any{"screen": "A", "press": map[string]any{"x": 10, "y": 10}})),
+		call("render_screen", args(map[string]any{"hover": map[string]any{"x": 10, "y": 10}})),
+	)
+	for _, i := range []int{3, 4} {
+		if got := shown(toolImage(t, resps[i]), 20, 20); got != 0 {
+			t.Errorf("call %d: the box shows %d, want it dimmed under the pointer", i, got)
+		}
+	}
+	if txt, isErr := toolText(t, resps[5]); !isErr || !strings.Contains(txt, "name the screen too") {
+		t.Errorf("hover with no screen: %q", txt)
 	}
 }

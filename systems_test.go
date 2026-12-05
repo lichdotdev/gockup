@@ -327,7 +327,7 @@ func TestMCPRendersWaitForTheWindowsLayout(t *testing.T) {
 	s := &mcpServer{sys: sys, db: db}
 	window.Lock()
 	done := make(chan error)
-	go func() { _, err := s.renderScreen("P", "S", 1, nil, nil, 0); done <- err }()
+	go func() { _, err := s.renderScreen("P", "S", 1, nil, nil, 0, nil); done <- err }()
 	select {
 	case <-done:
 		t.Fatal("the render laid out while the window was laying out")

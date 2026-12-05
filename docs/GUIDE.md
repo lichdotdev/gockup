@@ -96,6 +96,10 @@ Box color="#eeeeee" radius=8 clip=true {
 
 The board and `render_screen` without `at` or `frames` draw a loop at its start.
 
+`hover=` plays a motion on while the pointer is over the node, and back as it leaves; `press=` while it is pressed. Each
+picks up from where it is, as a transition in CSS does: `Button text="Save" hover="Lift" press="Sink"`. `render_screen`
+with `hover` or `press`, a point in dp, draws the screen with the pointer there.
+
 ```
 motion "Down" dur=300 ease=inout { at 0% scale=1.02 at 100% y=56 }
 motion "Up"   dur=300 ease=inout { at 100% y=-56 }
