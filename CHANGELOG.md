@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `follow=` plays a motion as far as a list has scrolled (`Scroll id=`), for a header that shrinks as you scroll.
 - `loop=` plays a motion over and over, for a pulse or a skeleton's shine, and `Box clip=true` cuts what is in it to its
   shape.
+- **What changed, after an update.** The first time a newer gockup opens, it shows what is new since the version you
+  had, once. **Settings › Changelog** lists every version, the one you use marked.
 
 ## [0.6.2] - 2026-12-04
 

@@ -258,8 +258,8 @@ type studio struct {
 	settings bool
 	// systemsTab is the home showing the design systems, not the projects.
 	systemsTab bool
-	// section is the settings' open section: "" is Appearance, or mcpSettings
-	// or updateSettings.
+	// section is the settings' open section: "" is Appearance, or mcpSettings,
+	// updateSettings or changelogSettings.
 	section string
 	agents  agentsUI
 	updates updatesUI
@@ -269,9 +269,12 @@ type studio struct {
 	// newName and newSystem are the New project dialog's field and pick.
 	newName, newSystem string
 	// dialog is the one over the window: "search", "shortcuts", "new-project",
-	// "agents" or none; searchQuery and searchPick the quick search's field and picked
+	// "agents", "changelog" or none; searchQuery and searchPick the quick search's field and picked
 	// result, dialogOpened counts the openings, for a field to start empty.
 	dialog string
+	// seenBefore is the version the user had, whose changes since the
+	// changelog dialog tells.
+	seenBefore string
 	// picked are the screens selected together on the board, two or more,
 	// selName the last of them; nil when one is
 	picked []string
@@ -365,6 +368,7 @@ func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
 	a.uiSess.Goto = a.act
 	a.updates = updatesUI{from: gitHub, bin: baseBin, version: version(), install: installation{kind: installSource}, restart: restartInto}
 	a.loadUpdates()
+	a.sinceSeen()
 	var st appState
 	if err := json.Unmarshal([]byte(os.Getenv(appStateEnv)), &st); err == nil {
 		a.project, a.selKind, a.selName = st.Project, st.Kind, st.Name
