@@ -22,7 +22,7 @@ func IsBack(v Value) bool { return v.Kind == Ident && v.Str == Back }
 
 // IsUniversal reports whether every node takes the prop, whatever its type.
 func IsUniversal(name string) bool {
-	return name == WeightProp || name == GotoProp || name == SetProp || name == EnterProp || name == ExitProp || name == SetAfterProp
+	return name == WeightProp || name == GotoProp || name == SetProp || name == SetAfterProp || slices.Contains(MotionProps, name)
 }
 
 // SlotNode marks where a fragment places the children of the call.

@@ -249,7 +249,7 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				}
 				continue
 			}
-			if p.Name == dsl.EnterProp || p.Name == dsl.ExitProp {
+			if slices.Contains(dsl.MotionProps, p.Name) {
 				if msg := checkMotion(f, n, p); msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
@@ -466,6 +466,8 @@ type Session struct {
 	lastPass uint64
 	// appeared is when each node with a motion appeared, by screen and path.
 	appeared map[string]*appearance
+	// still draws loops at their start: a snapshot is of the screen at rest.
+	still bool
 }
 
 type stateEntry struct {
@@ -515,15 +517,15 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 }
 
 func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
-	enter, exit := s.motionOf(n, dsl.EnterProp), s.motionOf(n, dsl.ExitProp)
-	if enter == nil && exit == nil {
+	if !slices.ContainsFunc(dsl.MotionProps, func(p string) bool { return s.motionOf(n, p) != nil }) {
 		return s.layoutStill(gtx, n, path, env)
 	}
 	a := s.appear(gtx.Now, path)
-	if enter == nil {
-		return s.layoutStill(gtx, n, path, env)
+	moving := func(gtx layout.Context) layout.Dimensions { return s.layoutMoving(gtx, n, path, env, a) }
+	if enter := s.motionOf(n, dsl.EnterProp); enter != nil {
+		return s.play(gtx, n, enter, a, moving)
 	}
-	return s.play(gtx, n, enter, a, func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
+	return moving(gtx)
 }
 
 func (s *Session) layoutStill(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {

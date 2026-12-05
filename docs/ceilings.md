@@ -59,6 +59,8 @@ file is the trap alone.
   again. A render's clock starts at its own first frame: two renders of one session are not one timeline.
 - **An exit plays on the children of the `When` that stopped holding** (`Ctx.leaving`), not on what is deeper: a node
   inside a `Box` in it just goes. `setAfter` runs where a click could (a journey, the preview), never in a render.
+- **A loop keeps the window drawing**: every frame while a screen with one is live, the whole window. A snapshot draws it
+  at its start (`Session.still`), so the board shows it as written, not moving.
 - **A node a motion moves over another is drawn in source order**: one written before (a row dragged down) passes
   under the one after; nothing raises it.
 - **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;

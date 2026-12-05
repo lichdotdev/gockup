@@ -203,7 +203,13 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 // renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
 // at scale: a board snapshot keeps the window's layout at every zoom.
 func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
-	imgs, err := s.renderAt(sc, layoutPx, scale, []time.Duration{settleOf(sc)})
+	// at rest: its loops at their start
+	still := func(gtx layout.Context) {
+		s.still = true
+		defer func() { s.still = false }()
+		s.Layout(gtx, sc)
+	}
+	imgs, err := s.renderFrames(sc, layoutPx, scale, []time.Duration{settleOf(sc)}, still)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +219,12 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 // renderAt draws the screen once for each of times, how long after it opened,
 // in order: what animates is caught at those moments.
 func (s *Session) renderAt(sc *dsl.Screen, layoutPx, scale float32, times []time.Duration) ([]*image.RGBA, error) {
+	return s.renderFrames(sc, layoutPx, scale, times, func(gtx layout.Context) { s.Layout(gtx, sc) })
+}
+
+// renderFrames draws the screen at times, laid out by lay, which runs on the
+// session's turn to lay out.
+func (s *Session) renderFrames(sc *dsl.Screen, layoutPx, scale float32, times []time.Duration, lay func(layout.Context)) ([]*image.RGBA, error) {
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
 	if size.X <= 0 || size.Y <= 0 {
 		// the GPU panics on an empty framebuffer
@@ -229,13 +241,13 @@ func (s *Session) renderAt(sc *dsl.Screen, layoutPx, scale float32, times []time
 		ops.Reset()
 		k := scale / layoutPx
 		op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Add(ops)
-		s.Layout(layout.Context{
+		lay(layout.Context{
 			Source:      router.Source(),
 			Ops:         ops,
 			Now:         start.Add(at),
 			Metric:      unit.Metric{PxPerDp: layoutPx, PxPerSp: layoutPx},
 			Constraints: layout.Exact(image.Pt(int(float32(sc.Width)*layoutPx), int(float32(sc.Height)*layoutPx))),
-		}, sc)
+		})
 	}
 	frame(0)
 	if s.reg.Settle > 0 {

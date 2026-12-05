@@ -116,12 +116,27 @@ func (c *Ctx) leaving(kids []Child, when *dsl.Node, at string) []Child {
 			Widget: func(gtx layout.Context) layout.Dimensions {
 				gtx.Execute(op.InvalidateCmd{})
 				t := float64(gtx.Now.Sub(a.left)) / float64(m.Dur)
-				return animate(gtx, m.At(1-t), func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
+				return animate(gtx, m.At(1-t), func(gtx layout.Context) layout.Dimensions { return s.layoutMoving(gtx, n, path, env, a) })
 			},
 			Weight: weightOf(n),
 		})
 	}
 	return kids
+}
+
+// layoutMoving lays n out with the motions it plays while it is on its
+// screen, whatever it does as it comes and goes.
+func (s *Session) layoutMoving(gtx layout.Context, n *dsl.Node, path string, env *envEntry, a *appearance) layout.Dimensions {
+	still := func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) }
+	if m := s.motionOf(n, dsl.LoopProp); m != nil {
+		var t float64
+		if !s.still {
+			t = float64(gtx.Now.Sub(a.at)%m.Dur) / float64(m.Dur)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return animate(gtx, m.At(t), still)
+	}
+	return still(gtx)
 }
 
 // animate lays w out with a motion's values: height cuts the space it takes

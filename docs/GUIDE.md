@@ -82,6 +82,20 @@ what follows; `x`, `y` and `scale` move it over the rest. `dur` is in ms (200 by
 an `enter` gives a state its value once the motion ends, so steps follow one another with no click: a row dragged to its
 place is played, not dragged.
 
+`loop=` plays a motion over and over while the node is on its screen. A skeleton's shine is a band a loop moves across a
+`Box clip=true`, which cuts what is in it to its shape:
+
+```
+motion "Shine" dur=1200 ease=linear { at 0% x=-80 at 100% x=320 }
+
+Box color="#eeeeee" radius=8 clip=true {
+  Spacer width=320 height=48
+  Box color="#ffffff88" loop="Shine" { Spacer width=80 height=48 }
+}
+```
+
+The board and `render_screen` without `at` or `frames` draw a loop at its start.
+
 ```
 motion "Down" dur=300 ease=inout { at 0% scale=1.02 at 100% y=56 }
 motion "Up"   dur=300 ease=inout { at 100% y=-56 }

@@ -17,6 +17,13 @@ const EnterProp = "enter"
 // backwards as the When stops holding, the node still drawn till it ends.
 const ExitProp = "exit"
 
+// LoopProp is accepted on any node: the motion it names plays over and over
+// while the node is on its screen.
+const LoopProp = "loop"
+
+// MotionProps are the props that name a motion a node plays.
+var MotionProps = []string{EnterProp, ExitProp, LoopProp}
+
 // SetAfterProp is accepted on a node with an enter: once the motion ends it
 // gives one of the screen's states a value, as a set does on a click.
 const SetAfterProp = "setAfter"

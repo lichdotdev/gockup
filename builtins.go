@@ -6,6 +6,7 @@ import (
 
 	"gioui.org/font/gofont"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -58,9 +59,14 @@ func registerBuiltins(r *Registry) {
 			{Name: "border", Type: Number, Default: 0, Doc: "border width, in dp, drawn inside the box"},
 			{Name: "borderColor", Type: Color, Default: color.NRGBA{A: 0xff}},
 			{Name: "fill", Type: Bool, Default: false, Doc: "take all the space given (a scrim over an Overlay's base, say)"},
+			{Name: "clip", Type: Bool, Default: false, Doc: "cut what is in it to its rounded shape (a band a loop moves across, say)"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
 			col, radius := c.Color("color"), c.Gtx.Dp(c.Dp("radius"))
+			kids := stacked(c.Children())
+			if c.Bool("clip") {
+				kids = clipped(kids, radius)
+			}
 			gtx := c.Gtx
 			if c.Bool("fill") {
 				gtx.Constraints.Min = gtx.Constraints.Max
@@ -73,7 +79,7 @@ func registerBuiltins(r *Registry) {
 					paint.FillShape(gtx.Ops, col, rect.Op(gtx.Ops))
 					return layout.Dimensions{Size: gtx.Constraints.Min}
 				},
-				stacked(c.Children()),
+				kids,
 			)
 			if w := gtx.Dp(c.Dp("border")); w > 0 {
 				// the stroke is centered on its path: inset it half a width to keep it inside
@@ -207,6 +213,19 @@ func layoutFlex(c *Ctx) layout.Dimensions {
 		}
 	}
 	return f.Layout(c.Gtx, items...)
+}
+
+// clipped cuts what w draws to the rounded rectangle of its size.
+func clipped(w layout.Widget, radius int) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		rec := op.Record(gtx.Ops)
+		dims := w(gtx)
+		call := rec.Stop()
+		r := min(radius, dims.Size.X/2, dims.Size.Y/2)
+		defer clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Push(gtx.Ops).Pop()
+		call.Add(gtx.Ops)
+		return dims
+	}
 }
 
 var directions = map[string]layout.Direction{

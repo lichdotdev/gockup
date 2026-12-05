@@ -319,6 +319,7 @@ screen "A" width=20 height=20 {
 func TestAnExitAndASetAfterAreChecked(t *testing.T) {
 	for src, want := range map[string]string{
 		`screen "A" { Spacer exit="Nope" }`: `exit must name a motion of this project, got "Nope"`,
+		`screen "A" { Spacer loop="Nope" }`: `loop must name a motion of this project, got "Nope"`,
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer setAfter=\"s=b\" } }":                 "setAfter goes with an enter",
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"t=b\" } }":     `has no state "t"`,
 		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"nothing\" } }": "setAfter must be a state and its value",
@@ -330,6 +331,69 @@ func TestAnExitAndASetAfterAreChecked(t *testing.T) {
 		probs := NewRegistry().Validate(f)
 		if len(probs) == 0 || !strings.Contains(probs[0].Msg, want) {
 			t.Errorf("%s: %v, want %q", src, probs, want)
+		}
+	}
+}
+
+func TestALoopPlaysOverAndOver(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "Pulse" dur=500 ease=linear { at 50% opacity=0 }
+screen "A" width=20 height=20 { Box color="#ff0000" loop="Pulse" { Spacer width=20 height=20 } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgs, err := NewSession(NewRegistry()).renderAt(f.Screens[0], 1, 1, []time.Duration{0, 250 * time.Millisecond, 500 * time.Millisecond, 750 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []uint32
+	for _, img := range imgs {
+		got = append(got, shown(img, 10, 10))
+	}
+	if got[0] != 0xff || got[1] != 0 || got[2] != 0xff || got[3] != 0 {
+		t.Errorf("red at 0, 250, 500, 750ms: %v, want it pulsing twice", got)
+	}
+}
+
+// The board and a settled render draw a loop at its start, not wherever it
+// happened to be.
+func TestASnapshotDrawsALoopAtItsStart(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "In" dur=300 ease=linear { at 0% opacity=0 }
+screen "A" width=20 height=20 { Box color="#ff0000" loop="In" { Spacer width=20 height=20 } }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := NewSession(NewRegistry())
+	img, err := sess.render(f.Screens[0], 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(img, 10, 10); got != 0 {
+		t.Errorf("snapshot shows %d of the box, want its start: none", got)
+	}
+	if sess.still {
+		t.Error("the session stays still after the snapshot")
+	}
+}
+
+func TestABoxClipsWhatIsInIt(t *testing.T) {
+	src := func(clip string) *dsl.Screen {
+		f, err := dsl.Parse(`
+motion "Right" { at 0% x=10 at 100% x=10 }
+screen "A" width=40 height=20 { Flex { Box clip=` + clip + ` { Spacer width=20 height=20  Box color="#ff0000" loop="Right" { Spacer width=20 height=20 } } } }`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Screens[0]
+	}
+	for clip, out := range map[string]uint32{"false": 0xff, "true": 0} {
+		img, err := NewSession(NewRegistry()).render(src(clip), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if shown(img, 15, 10) != 0xff || shown(img, 25, 10) != out {
+			t.Errorf("clip=%s: red inside %d, outside %d, want 255 and %d", clip, shown(img, 15, 10), shown(img, 25, 10), out)
 		}
 	}
 }

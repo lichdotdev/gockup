@@ -84,6 +84,8 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   exit="Motion" on a node inside a When plays it backwards as the When stops holding. setAfter="state=value" beside an
   enter gives the state that value once the motion ends, to chain steps: a row dragged to its place is a click that
   sets order=moving, a When order=moving whose rows move and setAfter="order=ba", and a When order=ba.
+  loop="Motion" plays it over and over while the node is on the screen: a pulse, or a skeleton's shine with a band
+  moved across a Box clip=true. The board and render_screen without at or frames show a loop at its start.
   Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"
@@ -913,8 +915,14 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		res.Content = append(res.Content, content{Type: "text", Text: "problems:\n" + joinProblems(probs)})
 	}
 	for _, sc := range screens {
+		// settled, a screen is drawn at rest: its loops at their start
+		var img []byte
 		times, _ := renderTimes(atMs, frames, settleOf(sc))
-		img, err := sess.RenderFramesPNG(sc, scale, times)
+		if atMs == nil && frames <= 1 {
+			img, err = sess.RenderPNG(sc, scale)
+		} else {
+			img, err = sess.RenderFramesPNG(sc, scale, times)
+		}
 		if err != nil {
 			return toolResult{}, err
 		}
