@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Your model can see an animation: `render_screen` draws a screen at a moment after it opens (`at`), or several moments
+  side by side on one image (`frames`), so a widget of your design system that animates is checked mid-way, not only
+  once it has settled.
+
 ## [0.6.2] - 2026-12-04
 
 ### Fixed

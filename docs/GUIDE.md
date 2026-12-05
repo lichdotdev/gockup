@@ -136,7 +136,7 @@ The `mcp` command serves it on stdio, window or not: `claude mcp add gockup -- g
 Tools: `list_design_systems`, `add_design_system`, `remove_design_system`, `list_components`, `list_projects`, `create_project`, `rename_project`, `delete_project`, `list_assets`, `add_asset`, `delete_asset`, `read_project`, `read_item`,
 `list_places`, `place_screens` (where frames sit on the board, moved as one undoable change),
 `write_item` (one screen, fragment, note or journey; the whole project is validated, nothing invalid is written), `edit_item`
-(replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer),
+(replace a snippet), `rename_item` (the gotos, calls, notes and journeys pointing at it follow), `delete_item`, `move_item`, `validate_item`, `render_screen` (PNG via the headless GPU renderer; `at` and `frames` draw it mid-animation),
 `render_overview` (every screen on one PNG), `try_journey` (the model walks a journey click by click, with live widgets, and is told
 what each click did, the ones that did nothing and the screens no click opens). Keep the projects window open to watch the model work live.
 

@@ -358,6 +358,8 @@ var (
 				"screen":  map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
 				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 2"},
 				"state":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the screen's states to draw it in, {\"error\": \"yes\"}; the others are as it starts. Needs screen."},
+				"at":      map[string]any{"type": "number", "description": "draw the screen this many ms after it opens, in the middle of what animates; by default once it has settled"},
+				"frames":  map[string]any{"type": "integer", "description": "draw that many moments, evenly from the opening to at (or to settled), side by side on one image, to see an animation. Needs screen."},
 			}, "project")},
 		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
@@ -391,6 +393,8 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		Screen       string            `json:"screen"`
 		Scale        float32           `json:"scale"`
 		State        map[string]string `json:"state"`
+		At           *float64          `json:"at"`
+		Frames       int               `json:"frames"`
 		Old          string            `json:"old"`
 		New          string            `json:"new"`
 		All          bool              `json:"all"`
@@ -532,7 +536,11 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 	case "delete_item":
 		return s.deleteItem(args.Project, args.Kind, args.Name)
 	case "render_screen":
-		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State)
+		times, err := renderTimes(args.At, args.Frames)
+		if err != nil {
+			return toolResult{}, err
+		}
+		return s.renderScreen(args.Project, args.Screen, args.Scale, args.State, times)
 	case "render_overview":
 		return s.renderOverview(args.Project, args.Scale)
 	case "try_journey":
@@ -829,7 +837,35 @@ func (s *mcpServer) load(project string) (*dsl.File, []Problem, *Session, error)
 	return f, probs, sess, err
 }
 
-func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string) (toolResult, error) {
+// maxFrames keeps a strip of moments one a model still reads.
+const maxFrames = 12
+
+// maxAt is the furthest moment render_screen draws.
+const maxAt = 10 * time.Second
+
+// renderTimes are the moments render_screen draws, after the screen opens.
+func renderTimes(atMs *float64, frames int) ([]time.Duration, error) {
+	end := settleTime
+	if atMs != nil {
+		end = time.Duration(*atMs * float64(time.Millisecond))
+		if end < 0 || end > maxAt {
+			return nil, fmt.Errorf("at is %gms: it must be between 0 and %d", *atMs, maxAt.Milliseconds())
+		}
+	}
+	if frames > maxFrames {
+		return nil, fmt.Errorf("frames is %d: at most %d", frames, maxFrames)
+	}
+	if frames <= 1 {
+		return []time.Duration{end}, nil
+	}
+	times := make([]time.Duration, frames)
+	for i := range times {
+		times[i] = end * time.Duration(i) / time.Duration(frames-1)
+	}
+	return times, nil
+}
+
+func (s *mcpServer) renderScreen(project, screen string, scale float32, state map[string]string, times []time.Duration) (toolResult, error) {
 	f, probs, sess, err := s.load(project)
 	if err != nil {
 		return toolResult{}, err
@@ -852,6 +888,8 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		screens = []*dsl.Screen{sc}
 	} else if len(state) > 0 {
 		return toolResult{}, errors.New("state is a screen's: name the screen too")
+	} else if len(times) > 1 {
+		return toolResult{}, errors.New("frames are a screen's: name the screen too")
 	}
 	if len(screens) == 0 {
 		return toolResult{}, fmt.Errorf("%s has no screens yet", project)
@@ -861,16 +899,28 @@ func (s *mcpServer) renderScreen(project, screen string, scale float32, state ma
 		res.Content = append(res.Content, content{Type: "text", Text: "problems:\n" + joinProblems(probs)})
 	}
 	for _, sc := range screens {
-		img, err := sess.RenderPNG(sc, scale)
+		img, err := sess.RenderFramesPNG(sc, scale, times)
 		if err != nil {
 			return toolResult{}, err
 		}
 		res.Content = append(res.Content,
-			content{Type: "text", Text: fmt.Sprintf("screen %q (%dx%d dp)", sc.Name, sc.Width, sc.Height)},
+			content{Type: "text", Text: fmt.Sprintf("screen %q (%dx%d dp)%s", sc.Name, sc.Width, sc.Height, momentsOf(times))},
 			content{Type: "image", Data: base64.StdEncoding.EncodeToString(img), MimeType: "image/png"},
 		)
 	}
 	return res, nil
+}
+
+// momentsOf says when the frames of a strip were drawn.
+func momentsOf(times []time.Duration) string {
+	if len(times) < 2 {
+		return ""
+	}
+	ms := make([]string, len(times))
+	for i, t := range times {
+		ms[i] = strconv.FormatInt(t.Milliseconds(), 10)
+	}
+	return ", left to right at " + strings.Join(ms, ", ") + " ms"
 }
 
 // defaultOverviewScale keeps a sheet of several screens within what a model reads at once.

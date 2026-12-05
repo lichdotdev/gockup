@@ -88,6 +88,20 @@ func (s *Session) RenderOverview(screens []*dsl.Screen, scale float32) ([]byte, 
 		}
 		imgs[i] = img
 	}
+	return sheetPNG(imgs)
+}
+
+// RenderFramesPNG draws the screen at each of times after it opens, side by
+// side on one image, in order: an animation for a reader of still pictures.
+func (s *Session) RenderFramesPNG(sc *dsl.Screen, scale float32, times []time.Duration) ([]byte, error) {
+	imgs, err := s.renderAt(sc, scale, scale, times)
+	if err != nil {
+		return nil, err
+	}
+	return sheetPNG(imgs)
+}
+
+func sheetPNG(imgs []*image.RGBA) ([]byte, error) {
 	sizes := make([]image.Point, len(imgs))
 	for i, img := range imgs {
 		sizes[i] = img.Bounds().Size()
@@ -188,6 +202,16 @@ func (s *Session) render(sc *dsl.Screen, scale float32) (*image.RGBA, error) {
 // renderLaidOutAt lays the screen out at layoutPx pixels per dp and draws it
 // at scale: a board snapshot keeps the window's layout at every zoom.
 func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*image.RGBA, error) {
+	imgs, err := s.renderAt(sc, layoutPx, scale, []time.Duration{settleTime})
+	if err != nil {
+		return nil, err
+	}
+	return imgs[0], nil
+}
+
+// renderAt draws the screen once for each of times, how long after it opened,
+// in order: what animates is caught at those moments.
+func (s *Session) renderAt(sc *dsl.Screen, layoutPx, scale float32, times []time.Duration) ([]*image.RGBA, error) {
 	size := image.Pt(int(float32(sc.Width)*scale), int(float32(sc.Height)*scale))
 	if size.X <= 0 || size.Y <= 0 {
 		// the GPU panics on an empty framebuffer
@@ -197,8 +221,8 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	// a non-zero Source keeps widgets from drawing themselves as disabled
 	var router input.Router
 	start := time.Now()
-	// the first frame starts enter animations (a dialog growing in); the one
-	// shot is laid out once they have settled
+	// the first frame starts enter animations (a dialog growing in); the ones
+	// shot are laid out after it
 	frame := func(at time.Duration) {
 		defer s.lockLayout()()
 		ops.Reset()
@@ -216,7 +240,19 @@ func (s *Session) renderLaidOutAt(sc *dsl.Screen, layoutPx, scale float32) (*ima
 	if s.reg.Settle > 0 {
 		time.Sleep(s.reg.Settle)
 	}
-	frame(settleTime)
+	imgs := make([]*image.RGBA, len(times))
+	for i, at := range times {
+		frame(at)
+		img, err := shoot(ops, size)
+		if err != nil {
+			return nil, err
+		}
+		imgs[i] = img
+	}
+	return imgs, nil
+}
+
+func shoot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
 	renderMu.Lock()
 	defer renderMu.Unlock()
 	w, err := offscreenOf(size)

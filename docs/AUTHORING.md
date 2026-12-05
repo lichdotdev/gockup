@@ -74,4 +74,5 @@ Keep the projects window open: it follows every write, and rebuilds itself when 
 | `Settle` | real time a render waits for widgets' background work (code highlighting) |
 
 A design system's widgets that animate in are caught by the render, which lays out a frame, moves the clock
-a second and keeps the next one.
+a second and keeps the next one. `render_screen` with `at` keeps another moment, and with `frames` several of them
+side by side, to look at the animation itself.
