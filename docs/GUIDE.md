@@ -100,6 +100,18 @@ The board and `render_screen` without `at` or `frames` draw a loop at its start.
 picks up from where it is, as a transition in CSS does: `Button text="Save" hover="Lift" press="Sink"`. `render_screen`
 with `hover` or `press`, a point in dp, draws the screen with the pointer there.
 
+`follow=` plays a motion as far as something else has gone instead of over time. A `Scroll` with an `id` drives it: the
+motion goes from its start to its end over the Scroll's first `over` dp (100 by default).
+
+```
+motion "Shrink" ease=linear { at 100% height=0.4 opacity=0.6 }
+
+Flex axis=vertical {
+  Box color="#ffd8cc" follow="Shrink" followId="feed" { Inset all=24 { H4 text="Inbox" } }
+  Scroll id="feed" over=120 weight=1 { … }
+}
+```
+
 ```
 motion "Down" dur=300 ease=inout { at 0% scale=1.02 at 100% y=56 }
 motion "Up"   dur=300 ease=inout { at 100% y=-56 }

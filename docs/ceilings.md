@@ -63,6 +63,9 @@ file is the trap alone.
   at its start (`Session.still`), so the board shows it as written, not moving.
 - **A hover is where the node is laid out, not where its motion takes it** (`layoutMoving`): a node that grows still
   leaves at its old edge. On the board it plays only on the selected frame: the others are covered by their own tag.
+- **A follow knows how far its Scroll is into its first child only** (`Scroll`'s layout): past it, the follow is at its
+  end. Make `over` shorter than the first child. One drawn before its Scroll in the frame takes the last frame's value,
+  which is why a change draws the window again.
 - **A node a motion moves over another is drawn in source order**: one written before (a row dragged down) passes
   under the one after; nothing raises it.
 - **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;

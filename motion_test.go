@@ -505,3 +505,82 @@ func TestMCPRendersAHover(t *testing.T) {
 		t.Errorf("hover with no screen: %q", txt)
 	}
 }
+
+// A follow goes as far as its Scroll has scrolled over its over, and stays at
+// the end past the first child.
+func TestAFollowGoesWithItsScroll(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "Hide" ease=linear { at 100% opacity=0 }
+screen "A" width=40 height=100 {
+  Flex axis=vertical {
+    Box color="#ff0000" follow="Hide" followId="feed" { Spacer width=40 height=20 }
+    Scroll id="feed" over=40 weight=1 { Spacer width=40 height=100  Spacer width=40 height=100  Spacer width=40 height=100 }
+  }
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probs := NewRegistry().Validate(f); len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	sess, sc := NewSession(NewRegistry()), f.Screens[0]
+	var router input.Router
+	ops := new(op.Ops)
+	start := time.Now()
+	lay := func() float64 {
+		ops.Reset()
+		sess.Layout(layout.Context{Ops: ops, Source: router.Source(), Now: start, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(40, 100))}, sc)
+		router.Frame(ops)
+		return sess.driven["A|feed"]
+	}
+	scroll := func(dy float32) {
+		router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(20, 60), Scroll: f32.Pt(0, dy)})
+	}
+	if got := lay(); got != 0 {
+		t.Fatalf("at the top: %v", got)
+	}
+	scroll(20)
+	if got := lay(); got != 0.5 {
+		t.Errorf("20dp down of 40: %v, want halfway", got)
+	}
+	scroll(150)
+	if got := lay(); got != 1 {
+		t.Errorf("past the first child: %v, want the end", got)
+	}
+	img, err := sess.renderAt(sc, 1, 1, []time.Duration{0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(img[0], 20, 10); got != 0 {
+		t.Errorf("scrolled to the end, the header shows %d, want it hidden", got)
+	}
+	img, err = NewSession(NewRegistry()).renderAt(sc, 1, 1, []time.Duration{0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(img[0], 20, 10); got != 0xff {
+		t.Errorf("at the top, the header shows %d, want all of it", got)
+	}
+}
+
+func TestAFollowIsChecked(t *testing.T) {
+	const hide = "motion \"H\" { at 100% opacity=0 }\n"
+	for src, want := range map[string]string{
+		hide + `screen "A" { Flex { Spacer follow="H" Scroll id="f" { Spacer } } }`:              "follow needs the id",
+		hide + `screen "A" { Flex { Spacer followId="f" Scroll id="f" { Spacer } } }`:            "followId goes with a follow",
+		hide + `screen "A" { Flex { Spacer follow="H" followId="g" Scroll id="f" { Spacer } } }`: `followId must name the id of a Scroll of this screen, got "g"`,
+		hide + `screen "A" { Flex { Spacer follow="H" followId="f" Box id="f" { Spacer } } }`:    "followId must name the id of a Scroll",
+		hide + `screen "A" { Flex { Scroll id="f" { Spacer } Scroll id="f" { Spacer } } }`:       `id "f" is on two nodes`,
+		hide + `screen "A" { Flex { Scroll id=3 { Spacer } } }`:                                  "id must be a name",
+	} {
+		f, err := dsl.Parse(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		probs := NewRegistry().Validate(f)
+		if len(probs) == 0 || !strings.Contains(probs[0].Msg, want) {
+			t.Errorf("%s: %v, want %q", src, probs, want)
+		}
+	}
+}

@@ -90,6 +90,8 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   moved across a Box clip=true. The board and render_screen without at or frames show a loop at its start.
   hover="Motion" plays it on while the pointer is over the node and back as it leaves; press="Motion" while it is
   pressed. render_screen with hover or press (a point, in dp) draws the screen so.
+  follow="Motion" followId="feed" plays it as far as the Scroll id="feed" has scrolled over its over= (dp, 100 by
+  default): a header that shrinks as the list goes up. try_journey's scroll moves it.
   Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"

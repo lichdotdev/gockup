@@ -216,6 +216,8 @@ func Errors(probs []Problem) []Problem {
 func (r *Registry) Validate(f *dsl.File) []Problem {
 	var probs []Problem
 	var on *dsl.Screen
+	// ids are the screen's nodes by their id
+	var ids map[string]*dsl.Node
 	var walk func(n *dsl.Node)
 	walk = func(n *dsl.Node) {
 		if n.Type == dsl.WhenNode {
@@ -250,7 +252,20 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				continue
 			}
 			if slices.Contains(dsl.MotionProps, p.Name) {
-				if msg := checkMotion(f, n, p); msg != "" {
+				msg := checkMotion(f, n, p)
+				if _, ok := n.Prop(dsl.FollowIdProp); p.Name == dsl.FollowProp && !ok && msg == "" {
+					msg = "follow needs the id of what it goes with, followId=\"feed\" for a Scroll id=\"feed\""
+				}
+				if msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.IdProp {
+				continue // collectIds
+			}
+			if p.Name == dsl.FollowIdProp {
+				if msg := checkFollow(n, p, ids); msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
 				continue
@@ -300,7 +315,8 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 		}
 	}
 	for _, s := range f.Screens {
-		on = s
+		on, ids = s, map[string]*dsl.Node{}
+		probs = append(probs, collectIds(s.Root, ids)...)
 		if s.Root.Type == dsl.WhenNode {
 			probs = append(probs, Problem{Line: s.Root.Line, Msg: fmt.Sprintf("screen %q cannot be a When: put it inside a layout", s.Name), File: s.Root.File})
 		}
@@ -470,6 +486,8 @@ type Session struct {
 	still bool
 	// pointing, when set, is where a render puts the pointer.
 	pointing *pointing
+	// driven is how far each node with an id has gone, by screen and id.
+	driven map[string]float64
 }
 
 type stateEntry struct {

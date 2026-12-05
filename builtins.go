@@ -104,6 +104,7 @@ func registerBuiltins(r *Registry) {
 		Props: []Prop{
 			{Name: "axis", Type: Enum, Enum: []string{"vertical", "horizontal"}},
 			{Name: "spacing", Type: Number, Default: 0, Doc: "gap between children, in dp"},
+			{Name: "over", Type: Number, Default: 100, Doc: "how far it scrolls, in dp, for a follow of its id to play to its end"},
 		},
 		Layout: func(c *Ctx) layout.Dimensions {
 			l := State[layout.List](c, nil)
@@ -114,7 +115,7 @@ func registerBuiltins(r *Registry) {
 			kids, gap := c.Children(), c.Gtx.Dp(c.Dp("spacing"))
 			gtx := c.Gtx
 			gtx.Constraints.Min = gtx.Constraints.Max
-			return l.Layout(gtx, len(kids), func(gtx layout.Context, i int) layout.Dimensions {
+			dims := l.Layout(gtx, len(kids), func(gtx layout.Context, i int) layout.Dimensions {
 				d := kids[i].Widget(gtx)
 				if i < len(kids)-1 {
 					if l.Axis == layout.Vertical {
@@ -125,6 +126,16 @@ func registerBuiltins(r *Registry) {
 				}
 				return d
 			})
+			if id, ok := c.node.Prop(dsl.IdProp); ok {
+				// shortcut: the list only knows how far it is into its first child; past
+				// it, a follow is at its end. Count the children's sizes if one is needed further.
+				t := 1.0
+				if over := gtx.Dp(c.Dp("over")); l.Position.First == 0 && over > 0 {
+					t = min(1, float64(l.Position.Offset)/float64(over))
+				}
+				c.sess.drive(gtx, id.Str, t)
+			}
+			return dims
 		},
 	})
 	r.Register("Center", Component{

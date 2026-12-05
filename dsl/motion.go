@@ -28,8 +28,18 @@ const (
 	PressProp = "press"
 )
 
+// FollowProp is accepted on any node: the motion it names goes as far as the
+// node with the id in FollowIdProp has gone, a Scroll's scroll say.
+const (
+	FollowProp   = "follow"
+	FollowIdProp = "followId"
+)
+
+// IdProp names a node that drives a follow: a Scroll.
+const IdProp = "id"
+
 // MotionProps are the props that name a motion a node plays.
-var MotionProps = []string{EnterProp, ExitProp, LoopProp, HoverProp, PressProp}
+var MotionProps = []string{EnterProp, ExitProp, LoopProp, HoverProp, PressProp, FollowProp}
 
 // SetAfterProp is accepted on a node with an enter: once the motion ends it
 // gives one of the screen's states a value, as a set does on a click.

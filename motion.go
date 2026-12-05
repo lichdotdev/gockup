@@ -143,6 +143,11 @@ func (s *Session) layoutMoving(gtx layout.Context, n *dsl.Node, path string, env
 			return animate(gtx, m.At(t), inner)
 		}
 	}
+	if m := s.motionOf(n, dsl.FollowProp); m != nil {
+		id, _ := n.Prop(dsl.FollowIdProp)
+		inner, t := w, s.driven[s.screen.Name+"|"+id.Str]
+		w = func(gtx layout.Context) layout.Dimensions { return animate(gtx, m.At(t), inner) }
+	}
 	hover, press := s.motionOf(n, dsl.HoverProp), s.motionOf(n, dsl.PressProp)
 	if hover == nil && press == nil {
 		return w(gtx)
@@ -248,6 +253,64 @@ func animate(gtx layout.Context, v map[string]float64, w layout.Widget) layout.D
 	defer paint.PushOpacity(gtx.Ops, float32(v["opacity"])).Pop()
 	call.Add(gtx.Ops)
 	return dims
+}
+
+// collectIds files the nodes under n with an id in ids, and tells the ids
+// written wrong or twice.
+func collectIds(n *dsl.Node, ids map[string]*dsl.Node) []Problem {
+	var probs []Problem
+	if v, ok := n.Prop(dsl.IdProp); ok {
+		p := propOf(n, dsl.IdProp)
+		switch {
+		case v.Kind != dsl.String || v.Str == "":
+			probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("id must be a name, a string, got %s", v), File: p.File})
+		case ids[v.Str] != nil:
+			probs = append(probs, Problem{Line: p.Line, Msg: fmt.Sprintf("id %q is on two nodes of the screen", v.Str), File: p.File})
+		default:
+			ids[v.Str] = n
+		}
+	}
+	for _, c := range n.Children {
+		probs = append(probs, collectIds(c, ids)...)
+	}
+	return probs
+}
+
+func propOf(n *dsl.Node, name string) dsl.Prop {
+	for _, p := range n.Props {
+		if p.Name == name {
+			return p
+		}
+	}
+	return dsl.Prop{}
+}
+
+// checkFollow vets a followId: it names the id of a Scroll of the screen, and
+// a follow goes with it.
+func checkFollow(n *dsl.Node, p dsl.Prop, ids map[string]*dsl.Node) string {
+	if _, ok := n.Prop(dsl.FollowProp); !ok {
+		return "followId goes with a follow, the motion that goes as far as it"
+	}
+	if p.Value.Kind == dsl.String && p.Value.Str == "" {
+		return "" // the default of a fragment's optional one
+	}
+	if d := ids[p.Value.Str]; p.Value.Kind != dsl.String || d == nil || d.Type != "Scroll" {
+		return fmt.Sprintf("followId must name the id of a Scroll of this screen, got %s", p.Value)
+	}
+	return ""
+}
+
+// drive tells how far the node with the id has gone, 0 to 1, for the follows
+// of it; a change draws again what came before it in the frame.
+func (s *Session) drive(gtx layout.Context, id string, t float64) {
+	if s.driven == nil {
+		s.driven = map[string]float64{}
+	}
+	key := s.screen.Name + "|" + id
+	if s.driven[key] != t {
+		s.driven[key] = t
+		gtx.Execute(op.InvalidateCmd{})
+	}
 }
 
 // settleOf is how long after it opens the screen is still: a second, or the
