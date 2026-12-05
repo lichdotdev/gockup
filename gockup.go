@@ -244,13 +244,23 @@ func (r *Registry) Validate(f *dsl.File) []Problem {
 				continue
 			}
 			if p.Name == dsl.SetProp {
-				if msg := checkSet(on, p.Value); msg != "" {
+				if msg := checkSet(on, p); msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
 				continue
 			}
-			if p.Name == dsl.EnterProp {
-				if msg := checkMotion(f, n, p.Value); msg != "" {
+			if p.Name == dsl.EnterProp || p.Name == dsl.ExitProp {
+				if msg := checkMotion(f, n, p); msg != "" {
+					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
+				}
+				continue
+			}
+			if p.Name == dsl.SetAfterProp {
+				msg := checkSet(on, p)
+				if _, ok := n.Prop(dsl.EnterProp); !ok {
+					msg = "setAfter goes with an enter: it gives the state its value once the motion ends"
+				}
+				if msg != "" {
 					probs = append(probs, Problem{Line: p.Line, Msg: msg, File: p.File})
 				}
 				continue
@@ -328,13 +338,15 @@ func checkWhen(on *dsl.Screen, n *dsl.Node) []Problem {
 	return probs
 }
 
-func checkSet(on *dsl.Screen, v dsl.Value) string {
+// checkSet vets a set, or a setAfter: one of the screen's states and its value.
+func checkSet(on *dsl.Screen, p dsl.Prop) string {
+	v := p.Value
 	if v.Kind == dsl.String && v.Str == "" {
 		return "" // the default of a fragment's optional one
 	}
 	name, _, ok := dsl.ParseSet(v.Str)
 	if v.Kind != dsl.String || !ok {
-		return fmt.Sprintf("set must be a state and its value, \"error=yes\", got %s", v)
+		return fmt.Sprintf("%s must be a state and its value, \"error=yes\", got %s", p.Name, v)
 	}
 	if _, ok := on.StateOf(name); !ok {
 		return noState(on, name)
@@ -503,10 +515,15 @@ func (s *Session) Layout(gtx layout.Context, sc *dsl.Screen) layout.Dimensions {
 }
 
 func (s *Session) layoutNode(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
-	if m := s.motionOf(n); m != nil {
-		return s.play(gtx, m, path, func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
+	enter, exit := s.motionOf(n, dsl.EnterProp), s.motionOf(n, dsl.ExitProp)
+	if enter == nil && exit == nil {
+		return s.layoutStill(gtx, n, path, env)
 	}
-	return s.layoutStill(gtx, n, path, env)
+	a := s.appear(gtx.Now, path)
+	if enter == nil {
+		return s.layoutStill(gtx, n, path, env)
+	}
+	return s.play(gtx, n, enter, a, func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
 }
 
 func (s *Session) layoutStill(gtx layout.Context, n *dsl.Node, path string, env *envEntry) layout.Dimensions {
@@ -810,19 +827,23 @@ func (c *Ctx) childrenOf(kids []Child, parent *dsl.Node, at string) []Child {
 				kids = c.childrenOf(kids, n, path)
 			} else {
 				c.sess.hidden = append(c.sess.hidden, path+"/")
+				kids = c.leaving(kids, n, path)
 			}
 			continue
 		}
-		var w float32
-		if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
-			w = float32(v.Num)
-		}
 		kids = append(kids, Child{
 			Widget: func(gtx layout.Context) layout.Dimensions { return c.sess.layoutNode(gtx, n, path, env) },
-			Weight: w,
+			Weight: weightOf(n),
 		})
 	}
 	return kids
+}
+
+func weightOf(n *dsl.Node) float32 {
+	if v, ok := n.Prop(WeightProp); ok && v.Kind == dsl.Number {
+		return float32(v.Num)
+	}
+	return 0
 }
 
 // State returns the node's persistent *T, creating it with init on first use

@@ -81,6 +81,9 @@ screen "Name" width=360 height=640 theme=dark {   // size in dp, defaults 360x64
   Keyframes move opacity and height (0 to 1), x and y (dp) and scale; a value a keyframe at 0% or 100% leaves out is
   the node's own there, so at 0% opacity=0 alone fades it in. height grows the space it takes, pushing what follows;
   x, y and scale move it over the others. dur is in ms (200 by default), ease linear, in, out (the default) or inout.
+  exit="Motion" on a node inside a When plays it backwards as the When stops holding. setAfter="state=value" beside an
+  enter gives the state that value once the motion ends, to chain steps: a row dragged to its place is a click that
+  sets order=moving, a When order=moving whose rows move and setAfter="order=ba", and a When order=ba.
   Try it in a journey; render_screen with at and frames shows its moments on one image.
 - Journeys are the ways through the app the user tries as if it were working, one item each:
     journey "Create account" from="Login" via="Register" to="Welcome"

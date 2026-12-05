@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once it has settled.
 - Mockups can move: a `motion` declares an animation (opacity, position, scale, height, over keyframes) and `enter=` on
   any node plays it as the node appears, as its screen opens or as a click shows it. Try how a new row grows into a
-  list or a dialog comes in before building it.
+  list or a dialog comes in before building it. `exit=` plays one backwards as a node goes, and `setAfter=` moves the
+  screen to its next state once a motion ends, so a sequence (a row dragged to its place) plays from one click.
 
 ## [0.6.2] - 2026-12-04
 

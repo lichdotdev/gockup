@@ -209,3 +209,127 @@ func TestMCPWritesAndRendersAMotion(t *testing.T) {
 		t.Errorf("deleted a motion a screen plays: %q", txt)
 	}
 }
+
+func layoutAt(sess *Session, sc *dsl.Screen, at time.Time) {
+	sess.Layout(layout.Context{Ops: new(op.Ops), Now: at, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(20, 20))}, sc)
+}
+
+// A node with an exit is still drawn as its When stops holding, its motion
+// played backwards, then gone.
+func TestAnExitPlaysAsItsWhenStopsHolding(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "Fade" dur=400 ease=linear { at 0% opacity=0 }
+screen "A" width=20 height=20 {
+  state on=yes
+  Overlay { When on=yes { Box color="#ff0000" exit="Fade" { Spacer width=20 height=20 } } }
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, sc := NewSession(NewRegistry()), f.Screens[0]
+	if _, err := sess.renderAt(sc, 1, 1, []time.Duration{0}); err != nil {
+		t.Fatal(err)
+	}
+	sess.vars = map[string]map[string]string{"A": {"on": "no"}}
+	imgs, err := sess.renderAt(sc, 1, 1, []time.Duration{0, 200 * time.Millisecond, 400 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, half, none := shown(imgs[0], 10, 10), shown(imgs[1], 10, 10), shown(imgs[2], 10, 10)
+	if full != 0xff || none != 0 || !(none < half && half < full) {
+		t.Errorf("red at 0, 200 and 400ms: %d %d %d, want it fading out", full, half, none)
+	}
+	if _, err := sess.renderAt(sc, 1, 1, []time.Duration{0}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sess.appeared) != 0 {
+		t.Errorf("gone, it is still kept: %v", sess.appeared)
+	}
+}
+
+// Shown again while it leaves, a node appears anew: its enter plays.
+func TestANodeBackWhileLeavingEntersAgain(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "Fade" dur=400 { at 0% opacity=0 }
+screen "A" width=20 height=20 {
+  state on=yes
+  Overlay { When on=yes { Box enter="Fade" exit="Fade" { Spacer } } }
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, sc := NewSession(NewRegistry()), f.Screens[0]
+	start := time.Now()
+	layoutAt(sess, sc, start)
+	sess.vars = map[string]map[string]string{"A": {"on": "no"}}
+	layoutAt(sess, sc, start.Add(500*time.Millisecond))
+	sess.vars["A"]["on"] = "yes"
+	layoutAt(sess, sc, start.Add(600*time.Millisecond))
+	for _, a := range sess.appeared {
+		if !a.left.IsZero() || !a.at.Equal(start.Add(600*time.Millisecond)) {
+			t.Errorf("back at 600ms: %+v", a)
+		}
+	}
+}
+
+// setAfter gives the state its value once the enter ends, as a click would,
+// and only once; a render, where nothing is clicked, leaves the state be.
+func TestSetAfterRunsAtTheMotionsEnd(t *testing.T) {
+	f, err := dsl.Parse(`
+motion "Move" dur=300 { at 100% y=20 }
+screen "A" width=20 height=20 {
+  state order=ab
+  Overlay {
+    When order=ab { Spacer }
+    When order=moving { Box enter="Move" setAfter="order=ba" { Spacer } }
+  }
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := f.Screens[0]
+	sess := NewSession(NewRegistry())
+	changed := 0
+	sess.changed = func() { changed++ }
+	sess.vars = map[string]map[string]string{"A": {"order": "moving"}}
+	start := time.Now()
+	for _, at := range []time.Duration{0, 200, 300, 400} {
+		layoutAt(sess, sc, start.Add(at*time.Millisecond))
+		if at < 300 && sess.stateNow(sc, "order") != "moving" {
+			t.Fatalf("at %dms the state is %q already", at, sess.stateNow(sc, "order"))
+		}
+	}
+	if got := sess.stateNow(sc, "order"); got != "ba" || changed != 1 {
+		t.Errorf("after the motion: order=%s, told %d times", got, changed)
+	}
+	if sess.clicked == nil || sess.clicked.Type != "Box" {
+		t.Errorf("the step is told as done by %v, want the Box", sess.clicked)
+	}
+	still := NewSession(NewRegistry())
+	still.vars = map[string]map[string]string{"A": {"order": "moving"}}
+	if _, err := still.renderAt(sc, 1, 1, []time.Duration{time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if got := still.stateNow(sc, "order"); got != "moving" {
+		t.Errorf("a render moved the state to %s", got)
+	}
+}
+
+func TestAnExitAndASetAfterAreChecked(t *testing.T) {
+	for src, want := range map[string]string{
+		`screen "A" { Spacer exit="Nope" }`: `exit must name a motion of this project, got "Nope"`,
+		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer setAfter=\"s=b\" } }":                 "setAfter goes with an enter",
+		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"t=b\" } }":     `has no state "t"`,
+		"motion \"F\" { at 0% opacity=0 }\nscreen \"A\" { state s=a Flex { Spacer enter=\"F\" setAfter=\"nothing\" } }": "setAfter must be a state and its value",
+	} {
+		f, err := dsl.Parse(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		probs := NewRegistry().Validate(f)
+		if len(probs) == 0 || !strings.Contains(probs[0].Msg, want) {
+			t.Errorf("%s: %v, want %q", src, probs, want)
+		}
+	}
+}

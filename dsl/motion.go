@@ -13,6 +13,14 @@ import (
 // appears, as its screen opens or its When starts to hold.
 const EnterProp = "enter"
 
+// ExitProp is accepted on any node in a When: the motion it names plays
+// backwards as the When stops holding, the node still drawn till it ends.
+const ExitProp = "exit"
+
+// SetAfterProp is accepted on a node with an enter: once the motion ends it
+// gives one of the screen's states a value, as a set does on a click.
+const SetAfterProp = "setAfter"
+
 // Motion is a named animation a node plays, keyframes over a duration:
 //
 //	motion "slide-in" dur=240 ease=out {

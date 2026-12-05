@@ -15,18 +15,22 @@ import (
 	"github.com/lichdotdev/gockup/dsl"
 )
 
-// appearance is when a node with a motion appeared, and the frame it was last
-// laid out in: one missing from its screen's last layout appears again.
+// appearance is when a node with a motion appeared, the frame it was last
+// laid out in (one missing from its screen's last layout appears again), and
+// when it started to leave, zero while it stays.
 type appearance struct {
-	at   time.Time
-	pass uint64
+	at, left time.Time
+	pass     uint64
+	// ended is set once the enter's setAfter has run
+	ended bool
 }
 
-// checkMotion vets an enter on n: it names a motion of the file, and one that
-// grows its height is not on a node a Flex sizes by weight.
-func checkMotion(f *dsl.File, n *dsl.Node, v dsl.Value) string {
+// checkMotion vets an enter or exit on n: it names a motion of the file, and
+// one that grows its height is not on a node a Flex sizes by weight.
+func checkMotion(f *dsl.File, n *dsl.Node, p dsl.Prop) string {
+	v := p.Value
 	if v.Kind != dsl.String {
-		return fmt.Sprintf("enter must name a motion, a string, got %s", v)
+		return fmt.Sprintf("%s must name a motion, a string, got %s", p.Name, v)
 	}
 	// "" plays nothing: the default of a fragment's optional one
 	if v.Str == "" {
@@ -34,7 +38,7 @@ func checkMotion(f *dsl.File, n *dsl.Node, v dsl.Value) string {
 	}
 	m := f.Motion(v.Str)
 	if m == nil {
-		return fmt.Sprintf("enter must name a motion of this project, got %q", v.Str)
+		return fmt.Sprintf("%s must name a motion of this project, got %q", p.Name, v.Str)
 	}
 	if _, ok := n.Prop(WeightProp); ok && m.Moves("height") {
 		return fmt.Sprintf("motion %q grows the height of a node with weight, which takes the height its weight gives: put it on a node inside", v.Str)
@@ -42,8 +46,8 @@ func checkMotion(f *dsl.File, n *dsl.Node, v dsl.Value) string {
 	return ""
 }
 
-func (s *Session) motionOf(n *dsl.Node) *dsl.Motion {
-	v, ok := n.Prop(dsl.EnterProp)
+func (s *Session) motionOf(n *dsl.Node, prop string) *dsl.Motion {
+	v, ok := n.Prop(prop)
 	if !ok || v.Kind != dsl.String {
 		return nil
 	}
@@ -53,23 +57,71 @@ func (s *Session) motionOf(n *dsl.Node) *dsl.Motion {
 // replay makes every node with a motion appear again, as a goto opens a screen.
 func (s *Session) replay() { s.appeared = nil }
 
-// play lays w out at the point of m it is at, from when the node appeared.
-func (s *Session) play(gtx layout.Context, m *dsl.Motion, path string, w layout.Widget) layout.Dimensions {
+// appear notes the node at path laid out now, as appearing if it was not in
+// its screen's last layout or was leaving.
+func (s *Session) appear(now time.Time, path string) *appearance {
 	if s.appeared == nil {
 		s.appeared = map[string]*appearance{}
 	}
 	key := s.screen.Name + "|" + path
 	a := s.appeared[key]
-	if a == nil || a.pass != s.lastPass {
-		a = &appearance{at: gtx.Now}
+	if a == nil || a.pass != s.lastPass || !a.left.IsZero() {
+		a = &appearance{at: now}
 		s.appeared[key] = a
 	}
 	a.pass = s.frame
+	return a
+}
+
+// play lays w out at the point of m it is at, from when the node appeared;
+// at its end, n's setAfter gives its state the value, where clicks can.
+func (s *Session) play(gtx layout.Context, n *dsl.Node, m *dsl.Motion, a *appearance, w layout.Widget) layout.Dimensions {
 	t := float64(gtx.Now.Sub(a.at)) / float64(m.Dur)
 	if t < 1 {
 		gtx.Execute(op.InvalidateCmd{})
+	} else if after, ok := n.Prop(dsl.SetAfterProp); ok && !a.ended && s.changed != nil {
+		if name, value, ok := dsl.ParseSet(after.Str); ok {
+			a.ended = true
+			s.clicked = n
+			s.setState(name, value)
+		}
 	}
 	return animate(gtx, m.At(t), w)
+}
+
+// leaving appends the children of a When that stopped holding which are still
+// playing their exit, each backwards from when the When stopped.
+func (c *Ctx) leaving(kids []Child, when *dsl.Node, at string) []Child {
+	s, env := c.sess, c.env
+	for i, n := range when.Children {
+		m := s.motionOf(n, dsl.ExitProp)
+		if m == nil {
+			continue
+		}
+		path := fmt.Sprintf("%s/%d:%s", at, i, n.Type)
+		key := s.screen.Name + "|" + path
+		a := s.appeared[key]
+		if a == nil || a.left.IsZero() && a.pass != s.lastPass {
+			continue
+		}
+		if a.left.IsZero() {
+			a.left = c.Gtx.Now
+		}
+		if c.Gtx.Now.Sub(a.left) >= m.Dur {
+			delete(s.appeared, key)
+			continue
+		}
+		a.pass = s.frame
+		kids = append(kids, Child{
+			Widget: func(gtx layout.Context) layout.Dimensions {
+				gtx.Execute(op.InvalidateCmd{})
+				t := float64(gtx.Now.Sub(a.left)) / float64(m.Dur)
+				return animate(gtx, m.At(1-t), func(gtx layout.Context) layout.Dimensions { return s.layoutStill(gtx, n, path, env) })
+			},
+			Weight: weightOf(n),
+		})
+	}
+	return kids
 }
 
 // animate lays w out with a motion's values: height cuts the space it takes

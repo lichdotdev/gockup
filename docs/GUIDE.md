@@ -78,6 +78,24 @@ what follows; `x`, `y` and `scale` move it over the rest. `dur` is in ms (200 by
 `out` (the default) or `inout`. The board shows a screen once its motions are over; `render_screen` with `at` and
 `frames` shows them on the way.
 
+`exit=` on a node inside a `When` plays its motion backwards as the `When` stops holding. `setAfter="state=value"` beside
+an `enter` gives a state its value once the motion ends, so steps follow one another with no click: a row dragged to its
+place is played, not dragged.
+
+```
+motion "Down" dur=300 ease=inout { at 0% scale=1.02 at 100% y=56 }
+motion "Up"   dur=300 ease=inout { at 100% y=-56 }
+
+screen "Reorder" {
+  state order=ab
+  Flex axis=vertical {
+    When order=ab     { Row title="A" set="order=moving"  Row title="B" }
+    When order=moving { Row title="A" enter="Down" setAfter="order=ba"  Row title="B" enter="Up" }
+    When order=ba     { Row title="B"  Row title="A" }
+  }
+}
+```
+
 ## Projects
 
 A project holds screens and fragments (its reusable components) and draws with one design system, the one

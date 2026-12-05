@@ -101,7 +101,7 @@ func TestRenamingAMotionTakesItsEntersAlong(t *testing.T) {
 	decls := []Decl{
 		{Kind: MotionDecl, Name: "Fade", Text: `motion "Fade" { at 0% opacity=0 }`},
 		{Kind: FragmentDecl, Name: "Row", Text: `fragment Row anim="Fade" { Spacer enter=$anim }`},
-		{Kind: ScreenDecl, Name: "A", Text: `screen "A" { Flex { Spacer enter="Fade" Row anim="Fade" Label text="Fade" } }`},
+		{Kind: ScreenDecl, Name: "A", Text: `screen "A" { Flex { Spacer enter="Fade" exit="Fade" Row anim="Fade" Label text="Fade" } }`},
 	}
 	out, err := RenameMotion(decls, "Fade", "Fade in")
 	if err != nil {
@@ -113,7 +113,7 @@ func TestRenamingAMotionTakesItsEntersAlong(t *testing.T) {
 	if want := `fragment Row anim="Fade in" { Spacer enter=$anim }`; out[1].Text != want {
 		t.Errorf("fragment %q", out[1].Text)
 	}
-	if want := `screen "A" { Flex { Spacer enter="Fade in" Row anim="Fade in" Label text="Fade" } }`; out[2].Text != want {
+	if want := `screen "A" { Flex { Spacer enter="Fade in" exit="Fade in" Row anim="Fade in" Label text="Fade" } }`; out[2].Text != want {
 		t.Errorf("screen %q", out[2].Text)
 	}
 }

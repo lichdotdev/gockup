@@ -57,6 +57,10 @@ file is the trap alone.
 - **A node's motion plays when it was missing from its screen's last layout** (`Session.play`), or after a goto
   (`replay`, which restarts every motion of the session). One a design system's widget skips laying out for a frame plays
   again. A render's clock starts at its own first frame: two renders of one session are not one timeline.
+- **An exit plays on the children of the `When` that stopped holding** (`Ctx.leaving`), not on what is deeper: a node
+  inside a `Box` in it just goes. `setAfter` runs where a click could (a journey, the preview), never in a render.
+- **A node a motion moves over another is drawn in source order**: one written before (a row dragged down) passes
+  under the one after; nothing raises it.
 - **A motion's `height` grows the node, not the gap before it**: a `Flex`'s `spacing` comes at once as the node appears;
   a row that grows in smoothly keeps its space inside itself (an `Inset`).
 - **`import` brings fragments, not motions**: a fragment of an imported file that plays one of that file's motions is
