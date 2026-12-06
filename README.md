@@ -15,6 +15,7 @@ on a board you watch fill up.
 [![release](https://img.shields.io/github/v/release/lichdotdev/gockup?color=ff5f3d&label=release)](https://github.com/lichdotdev/gockup/releases/latest)
 [![ci](https://github.com/lichdotdev/gockup/actions/workflows/ci.yml/badge.svg)](https://github.com/lichdotdev/gockup/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-ff5f3d)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/lichdotdev-gockup-3sxf3s?v=f39ca6dca2b891caea09e0e2b09f5c42)](https://m8ven.ai/mcp/lichdotdev-gockup-3sxf3s?s=readme)
 
 [Website](https://lichdotdev.github.io/gockup/) · [Guide](docs/GUIDE.md) · [Changelog](CHANGELOG.md)
 
