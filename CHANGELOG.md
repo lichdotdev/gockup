@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-06
+
 ### Changed
 
 - Every MCP tool now says whether it only reads, overwrites or deletes, so your MCP client can run the reads without
