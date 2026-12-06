@@ -347,6 +347,20 @@ func TestMCP(t *testing.T) {
 		if _, ok := tool["inputSchema"].(map[string]any)["required"].([]any); !ok {
 			t.Errorf("%s: inputSchema.required must be an array", tool["name"])
 		}
+		hints, _ := tool["annotations"].(map[string]any)
+		for _, h := range []string{"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"} {
+			if _, ok := hints[h].(bool); !ok {
+				t.Errorf("%s: annotations.%s must be true or false", tool["name"], h)
+			}
+		}
+		name := tool["name"].(string)
+		deletes := strings.HasPrefix(name, "delete_") || strings.HasPrefix(name, "remove_")
+		if deletes && hints["destructiveHint"] != true {
+			t.Errorf("%s deletes, so it must be destructiveHint", name)
+		}
+		if hints["readOnlyHint"] == true && hints["destructiveHint"] == true {
+			t.Errorf("%s: read-only and destructive at once", name)
+		}
 	}
 	if resps[2]["error"].(map[string]any)["code"].(float64) != -32601 {
 		t.Error("unknown method should be -32601")
