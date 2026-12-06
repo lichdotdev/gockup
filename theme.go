@@ -66,7 +66,7 @@ var (
 		&appCanvasBg, &textColor, &tipBg, &tipKey, &dotColor, &dotLit, &frameTitleColor, &accent,
 		&changedColor, &highlightColor, &noteBg, &noteBorder, &noteTextColor, &noteMuted, &noteAccent,
 		&noteDelete, &todoColor, &doingColor, &decidedColor, &noteSelect, &lapColor, &flowColor,
-		&flagBg, &flagBorder, &flagLitBg,
+		&flagBg, &flagBorder, &flagLitBg, &layerThumb,
 	}
 	darks = func() []color.NRGBA {
 		out := make([]color.NRGBA, len(themed))

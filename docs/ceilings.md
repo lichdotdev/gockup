@@ -129,6 +129,10 @@ file is the trap alone.
   included. The dialog after an update is told by `changelog-seen`, set at the first start: a gockup older than it
   never wrote it, so the update that brings it shows nothing.
 - **The sidebar's width is not kept**: it is back to 270dp at every start.
+- **The layers' step is worked out from widths written twice** (`layerChrome`, `sideTreeInset` in `layers.go`): they
+  copy `LayerRow`'s and `SidebarTree`'s insets in `app.gockup`. Change those and the deepest name gets more or less
+  than its 100dp. The sideways scroll bar sits under the tree's last row, not at the sidebar's foot: a long tree
+  shows it only once scrolled down.
 - **Export and import dialogs need xdg-desktop-portal on Linux** (`gioui.org/x/explorer`): without a
   portal the status shows the D-Bus error and nothing is written. The file picked to import must be a file
   on disk: its assets are read from beside it.

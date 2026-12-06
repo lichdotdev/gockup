@@ -197,3 +197,55 @@ func TestTheScreensRowFoldsItsWholeTree(t *testing.T) {
 		t.Errorf("the screen folded still shows layers:\n%s", src)
 	}
 }
+
+func TestADeepTreeShrinksItsStepAndScrollsWhatStillOverflows(t *testing.T) {
+	indents := func(screen string) (steps []int, width int) {
+		db := testDB(t)
+		if err := db.Replace("P", []dsl.Decl{{Kind: dsl.ScreenDecl, Name: "A", Text: screen}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		a := newStudio(single(NewRegistry()), db, func() {})
+		a.act("open:P")
+		a.act("sel:screen:A")
+		src := a.projectScreen()
+		i := strings.Index(src, "LayerScroll width=")
+		if i < 0 {
+			t.Fatal("no LayerScroll in the sidebar")
+		}
+		width, _ = strconv.Atoi(strings.Fields(src[i+len("LayerScroll width="):])[0])
+		prev := -1
+		for line := range strings.SplitSeq(src, "\n") {
+			if !strings.Contains(line, "LayerRow ") {
+				continue
+			}
+			at := strings.Index(line, " indent=")
+			n, _ := strconv.Atoi(strings.Fields(line[at+len(" indent="):])[0])
+			if prev >= 0 {
+				steps = append(steps, n-prev)
+			}
+			prev = n
+		}
+		return steps, width
+	}
+	view := sideDefault - sideTreeInset
+
+	steps, width := indents(`screen "A" { Flex { Flex { Text text="x" } } }`)
+	if steps[0] != layerStep || width != view {
+		t.Errorf("shallow tree: steps %v, width %d; want %d and %d", steps, width, layerStep, view)
+	}
+
+	deep := strings.Repeat("Flex { ", 12) + `Text text="x"` + strings.Repeat(" }", 12)
+	steps, width = indents(`screen "A" { ` + deep + ` }`)
+	if steps[0] >= layerStep || steps[0] < layerStepMin {
+		t.Errorf("12 levels: step %d, want under %d and at least %d", steps[0], layerStep, layerStepMin)
+	}
+	if width != view {
+		t.Errorf("12 levels: width %d, want the sidebar's %d", width, view)
+	}
+
+	deeper := strings.Repeat("Flex { ", 40) + `Text text="x"` + strings.Repeat(" }", 40)
+	steps, width = indents(`screen "A" { ` + deeper + ` }`)
+	if steps[0] != layerStepMin || width <= view {
+		t.Errorf("40 levels: step %d, width %d; want %d and wider than %d", steps[0], width, layerStepMin, view)
+	}
+}
