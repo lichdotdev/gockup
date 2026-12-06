@@ -292,6 +292,22 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 	return nil, &rpcError{-32601, "method not found: " + req.Method}
 }
 
+// The four MCP tool hints, every one explicit: OpenAI's directory rejects a tool missing any.
+type toolHints struct {
+	ReadOnly    bool `json:"readOnlyHint"`
+	Destructive bool `json:"destructiveHint"`
+	Idempotent  bool `json:"idempotentHint"`
+	OpenWorld   bool `json:"openWorldHint"`
+}
+
+var (
+	reads      = toolHints{ReadOnly: true, Idempotent: true}
+	changes    = toolHints{Idempotent: true}
+	overwrites = toolHints{Destructive: true, Idempotent: true}
+	adds       = toolHints{}
+	builds     = toolHints{OpenWorld: true} // add_design_system: go build may fetch the adapter's modules
+)
+
 func schema(props map[string]any, required ...string) map[string]any {
 	if required == nil {
 		required = []string{} // MCP clients reject a null required
@@ -307,27 +323,27 @@ var (
 	designSystemArg = map[string]any{"type": "string", "description": "a design system list_design_systems names; the default when omitted"}
 	sourceArg       = map[string]any{"type": "string", "description": "exactly one declaration: a screen \"Name\" { … }, a fragment Name { … }, a note \"Name\" on=\"Screen\" status=todo text=\"…\" or a journey \"Name\" from=\"Screen\" via=\"Screen\" to=\"Screen\""}
 	tools           = []map[string]any{
-		{"name": "list_components", "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
+		{"name": "list_components", "annotations": reads, "description": "Syntax reference and every component of a design system with its properties: the project's, the one named, or the default.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg})},
-		{"name": "list_design_systems", "description": "The design systems installed, each with its state, and how to import the user's own.", "inputSchema": schema(map[string]any{})},
-		{"name": "add_design_system", "description": "Import the user's design system into gockup, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
+		{"name": "list_design_systems", "annotations": reads, "description": "The design systems installed, each with its state, and how to import the user's own.", "inputSchema": schema(map[string]any{})},
+		{"name": "add_design_system", "annotations": builds, "description": "Import the user's design system into gockup, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
 			"package and restarts into that build. A compile error comes back to fix in the adapter. list_design_systems tells how to write one.",
 			"inputSchema": schema(map[string]any{
 				"source": map[string]any{"type": "string", "description": "the adapter package: an absolute directory, or a module path with an optional @version"},
 				"name":   map[string]any{"type": "string", "description": "what projects call it; the package's name without a gockup- prefix when omitted"},
 			}, "source")},
-		{"name": "remove_design_system", "description": "Remove a design system added with add_design_system; its projects stay. Only when the user asked for it.",
+		{"name": "remove_design_system", "annotations": overwrites, "description": "Remove a design system added with add_design_system; its projects stay. Only when the user asked for it.",
 			"inputSchema": schema(map[string]any{"name": map[string]any{"type": "string", "description": "the design system, as list_design_systems names it"}}, "name")},
-		{"name": "list_projects", "description": "List the projects with their design system and how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
-		{"name": "create_project", "description": "Create an empty project drawn with a design system, which it keeps; required when more than one is installed.",
+		{"name": "list_projects", "annotations": reads, "description": "List the projects with their design system and how many screens and fragments each has.", "inputSchema": schema(map[string]any{})},
+		{"name": "create_project", "annotations": adds, "description": "Create an empty project drawn with a design system, which it keeps; required when more than one is installed.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "design_system": designSystemArg}, "project")},
-		{"name": "rename_project", "description": "Rename a project.",
+		{"name": "rename_project", "annotations": changes, "description": "Rename a project.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string", "description": "new name"}}, "project", "name")},
-		{"name": "delete_project", "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
+		{"name": "delete_project", "annotations": overwrites, "description": "Delete a project with all its screens and fragments. Only when the user asked for it.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "list_places", "description": "Where each screen sits on the board and its size, in dp: placed (dragged, or by place_screens) or automatic.",
+		{"name": "list_places", "annotations": reads, "description": "Where each screen sits on the board and its size, in dp: placed (dragged, or by place_screens) or automatic.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "place_screens", "description": "Move screens on the board, in dp, one change the user can undo. Lay them out as the user's journey: " +
+		{"name": "place_screens", "annotations": changes, "description": "Move screens on the board, in dp, one change the user can undo. Lay them out as the user's journey: " +
 			"each screen left of the ones it leads to, a screen's states (\"Login – error\") under it, frames apart by about a tenth of their width " +
 			"across and a fifth of their height down, so their titles fit. Check list_places first.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "places": map[string]any{
@@ -335,27 +351,27 @@ var (
 				"additionalProperties": map[string]any{"type": "object", "properties": map[string]any{
 					"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "required": []string{"x", "y"}},
 			}}, "project", "places")},
-		{"name": "list_assets", "description": "List the project's assets, the .svg and .png files Image src= draws.",
+		{"name": "list_assets", "annotations": reads, "description": "List the project's assets, the .svg and .png files Image src= draws.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "add_asset", "description": "Add or replace an asset: a file from disk (path), or SVG text (name and svg). Draw it with Image src=\"name\".",
+		{"name": "add_asset", "annotations": overwrites, "description": "Add or replace an asset: a file from disk (path), or SVG text (name and svg). Draw it with Image src=\"name\".",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg,
 				"path":    map[string]any{"type": "string", "description": "an .svg or .png on disk; the asset takes its file name unless name is given"},
 				"name":    map[string]any{"type": "string", "description": "the asset's name, ending in .svg or .png"},
 				"svg":     map[string]any{"type": "string", "description": "SVG source, instead of a path"},
 			}, "project")},
-		{"name": "delete_asset", "description": "Delete an asset; refused while an Image still draws it.",
+		{"name": "delete_asset", "annotations": overwrites, "description": "Delete an asset; refused while an Image still draws it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "name": map[string]any{"type": "string"}}, "project", "name")},
-		{"name": "read_project", "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
+		{"name": "read_project", "annotations": reads, "description": "Read a whole project as one .gockup text: its fragments, then its screens, in order.",
 			"inputSchema": schema(map[string]any{"project": projectArg}, "project")},
-		{"name": "read_item", "description": "Read one screen, fragment, note, journey or motion of a project; a screen comes with the notes pinned to it.",
+		{"name": "read_item", "annotations": reads, "description": "Read one screen, fragment, note, journey or motion of a project; a screen comes with the notes pinned to it.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "write_item", "description": "Create a screen, fragment, note, journey or motion, or replace the one of the same kind and name. " +
+		{"name": "write_item", "annotations": overwrites, "description": "Create a screen, fragment, note, journey or motion, or replace the one of the same kind and name. " +
 			"The whole project is validated with it first and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg, "group": groupArg}, "project", "source")},
-		{"name": "group_item", "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
+		{"name": "group_item", "annotations": changes, "description": "Put a screen or fragment in a group, the folders of the sidebar (screens and fragments have their own); an empty group takes it out.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg, "group": groupArg}, "project", "kind", "name", "group")},
-		{"name": "edit_item", "description": "Replace text in a screen or fragment without resending all of it: old must occur exactly once " +
+		{"name": "edit_item", "annotations": adds, "description": "Replace text in a screen or fragment without resending all of it: old must occur exactly once " +
 			"(include surrounding text to make it unique) unless all is true. A changed name renames the item. The project is validated and nothing is written if it has problems.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
@@ -363,21 +379,21 @@ var (
 				"new": map[string]any{"type": "string", "description": "replacement text"},
 				"all": map[string]any{"type": "boolean", "description": "replace every occurrence"},
 			}, "project", "kind", "name", "old", "new")},
-		{"name": "rename_item", "description": "Rename a screen, fragment, journey or motion; the gotos, calls, notes, journeys and enters pointing at it follow, one change the user can undo.",
+		{"name": "rename_item", "annotations": changes, "description": "Rename a screen, fragment, journey or motion; the gotos, calls, notes, journeys and enters pointing at it follow, one change the user can undo.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
 				"new": map[string]any{"type": "string", "description": "the new name"},
 			}, "project", "kind", "name", "new")},
-		{"name": "delete_item", "description": "Delete a screen, fragment, note, journey or motion; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call, a journey or an enter still uses it).",
+		{"name": "delete_item", "annotations": overwrites, "description": "Delete a screen, fragment, note, journey or motion; a screen goes with the notes pinned to it. Refused if the rest of the project would stop being valid (a goto, a call, a journey or an enter still uses it).",
 			"inputSchema": schema(map[string]any{"project": projectArg, "kind": kindArg, "name": nameArg}, "project", "kind", "name")},
-		{"name": "move_item", "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
+		{"name": "move_item", "annotations": changes, "description": "Move a screen or fragment to position among its kind (0 is first; clamped to the ends).",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg, "kind": kindArg, "name": nameArg,
 				"position": map[string]any{"type": "integer"},
 			}, "project", "kind", "name", "position")},
-		{"name": "validate_item", "description": "Check a declaration as write_item would, without writing anything.",
+		{"name": "validate_item", "annotations": reads, "description": "Check a declaration as write_item would, without writing anything.",
 			"inputSchema": schema(map[string]any{"project": projectArg, "source": sourceArg}, "project", "source")},
-		{"name": "render_screen", "description": "Render screens of a project to PNG with the real components.",
+		{"name": "render_screen", "annotations": reads, "description": "Render screens of a project to PNG with the real components.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg,
 				"screen":  map[string]any{"type": "string", "description": "screen name; all screens when omitted"},
@@ -388,12 +404,12 @@ var (
 				"hover":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it with the pointer at this point, in dp, from as it opens: what a hover plays. Needs screen."},
 				"press":   map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "number"}, "y": map[string]any{"type": "number"}}, "description": "draw it pressed at this point, in dp: what a press plays. Needs screen."},
 			}, "project")},
-		{"name": "render_overview", "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
+		{"name": "render_overview", "annotations": reads, "description": "Render every screen of a project side by side on one PNG, to check a whole flow at once.",
 			"inputSchema": schema(map[string]any{
 				"project": projectArg,
 				"scale":   map[string]any{"type": "number", "description": "pixels per dp, default 1"},
 			}, "project")},
-		{"name": "try_journey", "description": "Use the mockup as its user would: walk a journey from its start, with live widgets, and see where it gets stuck. " +
+		{"name": "try_journey", "annotations": reads, "description": "Use the mockup as its user would: walk a journey from its start, with live widgets, and see where it gets stuck. " +
 			"Every call starts over and does all the clicks, so add one to the list after looking at the picture of where the last got to. " +
 			"Click what someone who only sees the picture would, not what the source says is linked; then tell the user the clicks that did nothing, " +
 			"the screens no click opens and where it was not clear what to do. Nothing is written.",

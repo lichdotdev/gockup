@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Every MCP tool now says whether it only reads, overwrites or deletes, so your MCP client can run the reads without
+  asking and ask you before a delete.
+
 ### Fixed
 
 - A screen nested many levels deep stays readable in the sidebar's layers: each level steps in less as the tree gets
