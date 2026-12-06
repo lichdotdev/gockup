@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A screen nested many levels deep stays readable in the sidebar's layers: each level steps in less as the tree gets
+  deeper, and when even that is too wide the layers scroll sideways.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added

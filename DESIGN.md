@@ -240,6 +240,9 @@ gockup sets up its own MCP server: nothing else does, the install script include
   The chevron folds a layer's children, the one left of the screen's row the whole tree (the root has
   none of its own); a click on a layer gives it a faint coral fill and outlines it
   in coral, 2dp, where it is drawn on its frame; a second click lets it go.
+- A layer is 16dp in from its parent while the deepest one keeps 100dp for its name; a deeper tree takes a
+  smaller step, down to 5dp, and past that the layers scroll sideways (Shift+wheel or the touchpad), with a
+  3dp bar under the last one. The rows above them stay put.
 - Pages shows as a list or as a grid of previews (the board's snapshots), switched beside the tabs.
 - Under the project's name, a search field with its `Ctrl K` keycap opens the quick search.
 

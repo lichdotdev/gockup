@@ -453,6 +453,12 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Props:    []Prop{{Name: "kind", Type: String}},
 		Layout:   a.layoutDragList,
 	})
+	ui.Register("LayerScroll", Component{
+		Doc:      "the selected screen's layers, width wide, scrolled sideways when the sidebar is narrower",
+		Children: true,
+		Props:    []Prop{{Name: "width", Type: Number, Doc: "dp"}},
+		Layout:   layoutLayerScroll,
+	})
 	ui.Register("Drag", Component{
 		Doc:      "a row of the DragList around it: an item a drag moves, or with none a group's head it drops into",
 		Children: true,
