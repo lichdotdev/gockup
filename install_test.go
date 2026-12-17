@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,10 +123,10 @@ func Register(r *gockup.Registry) {
 }
 `,
 	})
-	if _, err := install("", filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := install("", filepath.Join(t.TempDir(), "missing"), nil); err == nil {
 		t.Error("installing a missing directory succeeded")
 	}
-	name, err := install("", ds)
+	name, err := install("", ds, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func Register(r *gockup.Registry) {
 	if b.current() {
 		t.Error("the build is still current after the adapter changed")
 	}
-	if _, err := install("tiny", ds); err == nil || !strings.Contains(err.Error(), "go build failed") {
+	if _, err := install("tiny", ds, nil); err == nil || !strings.Contains(err.Error(), "go build failed") {
 		t.Errorf("installing a broken adapter = %v, want the compile error", err)
 	}
 	if !isFile(b.bin()) {
@@ -216,7 +217,7 @@ func Register(r *gockup.Registry) {
 }
 `,
 	})
-	if _, err := install("", ds); err != nil {
+	if _, err := install("", ds, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(ds, "tiny.go"), []byte("package tiny\n\nfunc Register() {}\n"), 0o644); err != nil {
@@ -313,5 +314,33 @@ func TestAStuckGoIsStopped(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the build is still waiting on a stuck go")
+	}
+}
+
+// TestABuildTellsItsSteps: a build was silent till it ended, minutes on a first
+// one, with nothing to tell a stuck fetch from a long compile.
+func TestABuildTellsItsSteps(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+	bin := t.TempDir()
+	// writes what go build -trimpath -o <bin> asks for, and nothing else
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n[ \"$1\" = build ] && : > \"$4\"\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	b, err := newDSBuild([]installed{{Name: "far", Source: "example.com/far@v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	b.step = func(s string) { steps = append(steps, s) }
+	if _, err := b.build(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Fetching example.com/far@v1.0.0", "Resolving modules", "Compiling gockup with the design systems"}
+	if !slices.Equal(steps, want) {
+		t.Errorf("steps = %q, want %q", steps, want)
 	}
 }

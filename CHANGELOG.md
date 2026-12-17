@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- While a design system is added or rebuilt, the window's status says what the build is doing (fetching a module,
+  resolving modules, compiling) instead of nothing till it ends.
+
 ### Fixed
 
 - Adding or rebuilding a design system no longer waits forever when the network or the Go module proxy stops

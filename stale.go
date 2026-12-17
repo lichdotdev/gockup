@@ -61,6 +61,9 @@ func (w *sourceWatch) Status() string {
 }
 
 func (w *sourceWatch) setStatus(s string) {
+	if w == nil {
+		return
+	}
 	w.mu.Lock()
 	w.status = s
 	w.mu.Unlock()
