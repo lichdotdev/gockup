@@ -402,9 +402,10 @@ func (b *dsBuild) build() (string, error) {
 	}
 	tell("Compiling gockup with the design systems")
 	// -trimpath: the build follows its sources through the fingerprint, not
-	// through the watch a checkout's build keeps on its own module
+	// through the watch a checkout's build keeps on its own module.
+	// -s -w: nothing reads its debug symbols, and a panic's trace does not need them
 	built := filepath.Join(work, filepath.Base(b.bin()))
-	if _, err := run(goBuildTimeout, "build", "-trimpath", "-o", built, "."); err != nil {
+	if _, err := run(goBuildTimeout, "build", "-trimpath", "-ldflags", "-s -w", "-o", built, "."); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(work, "fingerprint"), []byte(fp), 0o644); err != nil {
