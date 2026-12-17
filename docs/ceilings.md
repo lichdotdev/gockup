@@ -162,6 +162,8 @@ file is the trap alone.
 - **The build follows its sources by fingerprint, not by watch, for gockup's own checkout**: the window in
   use restarts when an adapter changes, never when gockup's source does; `task install` and a new start
   pick that up.
+- **A build's error hides only the credentials in a URL** (`https://user:token@…`, a private GOPROXY's): it goes to
+  the model over MCP, and any other secret go prints, in a path or a header, goes with it.
 - **A go command of a build is stopped when it runs too long**: ten minutes for fetching (`go get`, `go mod tidy`),
   twenty for compiling. A first build on a very slow connection or machine can hit that; Rebuild tries again.
 - **Two processes building at once each build in a directory of their own** beside `gockup/build`, and the last

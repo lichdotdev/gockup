@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -369,7 +370,7 @@ func (b *dsBuild) build() (string, error) {
 			return "", fmt.Errorf("go %s did not finish in %s and was stopped: the network or the module proxy may be down", args[0], limit)
 		}
 		if err != nil {
-			return "", fmt.Errorf("go %s failed:\n%s", args[0], strings.TrimSpace(stdout.String()+stderr.String()))
+			return "", fmt.Errorf("go %s failed:\n%s", args[0], hideCredentials(strings.TrimSpace(stdout.String()+stderr.String())))
 		}
 		return stdout.String(), nil
 	}
@@ -414,6 +415,12 @@ func (b *dsBuild) build() (string, error) {
 	}
 	return b.bin(), os.Rename(filepath.Join(work, "fingerprint"), filepath.Join(b.dir, "fingerprint"))
 }
+
+// urlCredentials is the user and password of a URL, a GOPROXY's token say.
+var urlCredentials = regexp.MustCompile(`(\w://)[^/@\s]+@`)
+
+// hideCredentials takes them out of go's output, which goes to the model over MCP.
+func hideCredentials(out string) string { return urlCredentials.ReplaceAllString(out, "${1}***@") }
 
 // abandonedBuild is older than any build still running can be, every go command of it under its timeout.
 const abandonedBuild = 24 * time.Hour
