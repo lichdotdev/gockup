@@ -144,6 +144,10 @@ func Register(r *gockup.Registry) {
 	if !b.current() {
 		t.Error("the build is not current right after install")
 	}
+	// without the debug symbols, which nothing reads: a smaller binary, linked sooner
+	if out, _ := exec.Command("go", "tool", "nm", b.bin()).CombinedOutput(); !strings.Contains(string(out), "no symbols") {
+		t.Errorf("the build has its symbols: go tool nm =\n%.300s", out)
+	}
 	out, err := exec.Command(b.bin(), "components", "-ds", "tiny").CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "TinyBadge") {
 		t.Errorf("components -ds tiny = %v:\n%s", err, out)
@@ -324,8 +328,8 @@ func TestABuildTellsItsSteps(t *testing.T) {
 		t.Skip("the fake go is a shell script")
 	}
 	bin := t.TempDir()
-	// writes what go build -trimpath -o <bin> asks for, and nothing else
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n[ \"$1\" = build ] && : > \"$4\"\nexit 0\n"), 0o755); err != nil {
+	// writes the binary go build -o asks for, and nothing else
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nfor a; do [ \"$p\" = -o ] && : > \"$a\"; p=$a; done\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
@@ -353,7 +357,7 @@ func TestAFetchedDesignSystemIsPinned(t *testing.T) {
 	}
 	bin := t.TempDir()
 	// latest is v1.2.3 for go list; go build writes the -o it is given
-	fake := "#!/bin/sh\ncase \"$1\" in\nbuild) : > \"$4\" ;;\nlist) echo v1.2.3 ;;\nesac\nexit 0\n"
+	fake := "#!/bin/sh\ncase \"$1\" in\nbuild) for a; do [ \"$p\" = -o ] && : > \"$a\"; p=$a; done ;;\nlist) echo v1.2.3 ;;\nesac\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +381,7 @@ func TestABuildKeepsItsSourcesToItself(t *testing.T) {
 		t.Skip("the fake go is a shell script")
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n[ \"$1\" = build ] && : > \"$4\"\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nfor a; do [ \"$p\" = -o ] && : > \"$a\"; p=$a; done\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
