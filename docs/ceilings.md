@@ -159,6 +159,8 @@ file is the trap alone.
 - **The build follows its sources by fingerprint, not by watch, for gockup's own checkout**: the window in
   use restarts when an adapter changes, never when gockup's source does; `task install` and a new start
   pick that up.
+- **A go command of a build is stopped when it runs too long**: ten minutes for fetching (`go get`, `go mod tidy`),
+  twenty for compiling. A first build on a very slow connection or machine can hit that; Rebuild tries again.
 - **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
   apart, not two processes'.
 - **Rebuild and Remove act on the whole build**: every installed design system is compiled again and the

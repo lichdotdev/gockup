@@ -278,3 +278,40 @@ func TestGoIsFoundWithoutTheShellsPath(t *testing.T) {
 		t.Errorf("goCommand = %q, %v; want the shell's", got, err)
 	}
 }
+
+// TestAStuckGoIsStopped: a go get that never returned (the network gone, the
+// module proxy not answering) kept the build, and the window waiting on it, forever.
+func TestAStuckGoIsStopped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep command")
+	}
+	bin := t.TempDir()
+	// sleep as a child, the way go leaves git and the compiler running: the
+	// output stays open after go itself is killed
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+sleep+" 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	oldFetch, oldBuild := goFetchTimeout, goBuildTimeout
+	goFetchTimeout, goBuildTimeout = 100*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { goFetchTimeout, goBuildTimeout = oldFetch, oldBuild })
+	b, err := newDSBuild([]installed{{Name: "far", Source: "example.com/far@v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := b.build(); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "go get did not finish") {
+			t.Errorf("build = %v, want go get stopped", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the build is still waiting on a stuck go")
+	}
+}
