@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-17
+
 ### Changed
 
 - A design system added by module path stays on the version it was added at, shown in Design systems, instead of
