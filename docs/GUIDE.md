@@ -202,7 +202,8 @@ adapter by its directory or module path. Go can't load packages at runtime, so g
 every installed design system into `gockup/build` in the user cache directory, then restarts into that
 build. Each later `gockup` starts that build, rebuilding it first when an adapter, or what it replaces with a
 local path, has changed. A compile error comes back to the model to fix. Until then the last build that
-compiled opens. Building needs the `go` command.
+compiled opens. Building needs the `go` command. One added by module path is pinned to the version it came
+out as (`@latest` included): later builds keep it there, and adding it again moves it to a newer one.
 
 The board draws screens at any zoom. A widget that draws its text as images, as a code view or a terminal
 does, needs them filtered with `paint.FilterLinear`: with `FilterNearest` strokes go missing at any zoom but

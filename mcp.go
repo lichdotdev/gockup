@@ -329,7 +329,7 @@ var (
 		{"name": "add_design_system", "annotations": builds, "description": "Import the user's design system into gockup, or rebuild it after its adapter changed: gockup compiles itself with the adapter " +
 			"package and restarts into that build. A compile error comes back to fix in the adapter. list_design_systems tells how to write one.",
 			"inputSchema": schema(map[string]any{
-				"source": map[string]any{"type": "string", "description": "the adapter package: an absolute directory, or a module path with an optional @version"},
+				"source": map[string]any{"type": "string", "description": "the adapter package: an absolute directory, or a module path with an optional @version, pinned to the version it resolves to: add it again to update it"},
 				"name":   map[string]any{"type": "string", "description": "what projects call it; the package's name without a gockup- prefix when omitted"},
 			}, "source")},
 		{"name": "remove_design_system", "annotations": overwrites, "description": "Remove a design system added with add_design_system; its projects stay. Only when the user asked for it.",

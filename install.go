@@ -241,7 +241,8 @@ type dsBuild struct {
 	list     []installed
 	adapters []adapter
 	gockup   struct{ dir, version string }
-	step     func(string) // told what the build is doing as each go command starts; nil for no one
+	step     func(string)      // told what the build is doing as each go command starts; nil for no one
+	resolved map[string]string // the version each adapter fetched by package path came out as, once built
 }
 
 // newDSBuild is the build of list. With an error it may still come, for the
@@ -340,10 +341,12 @@ func (b *dsBuild) build() (string, error) {
 	if err := os.WriteFile(filepath.Join(b.dir, "main.go"), []byte(b.mainGo()), 0o644); err != nil {
 		return "", err
 	}
-	run := func(step string, limit time.Duration, args ...string) error {
+	tell := func(step string) {
 		if b.step != nil {
 			b.step(step)
 		}
+	}
+	run := func(limit time.Duration, args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, goBin, args...)
@@ -352,28 +355,47 @@ func (b *dsBuild) build() (string, error) {
 		// go's children (git, the compiler) outlive it when it is killed and hold its output open
 		cmd.WaitDelay = time.Second
 		quiet(cmd)
-		out, err := cmd.CombinedOutput()
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
 		if ctx.Err() != nil {
-			return fmt.Errorf("go %s did not finish in %s and was stopped: the network or the module proxy may be down", args[0], limit)
+			return "", fmt.Errorf("go %s did not finish in %s and was stopped: the network or the module proxy may be down", args[0], limit)
 		}
 		if err != nil {
-			return fmt.Errorf("go %s failed:\n%s", args[0], strings.TrimSpace(string(out)))
+			return "", fmt.Errorf("go %s failed:\n%s", args[0], strings.TrimSpace(stdout.String()+stderr.String()))
 		}
-		return nil
+		return stdout.String(), nil
 	}
+	var fetched []string
 	for _, a := range b.adapters {
 		if a.root == "" {
-			if err := run("Fetching "+a.pkg+"@"+a.version, goFetchTimeout, "get", a.pkg+"@"+a.version); err != nil {
+			tell("Fetching " + a.pkg + "@" + a.version)
+			if _, err := run(goFetchTimeout, "get", a.pkg+"@"+a.version); err != nil {
 				return "", err
+			}
+			fetched = append(fetched, a.pkg)
+		}
+	}
+	tell("Resolving modules")
+	if _, err := run(goFetchTimeout, "mod", "tidy"); err != nil {
+		return "", err
+	}
+	if len(fetched) > 0 {
+		out, err := run(goFetchTimeout, append([]string{"list", "-f", "{{.Module.Version}}"}, fetched...)...)
+		if err != nil {
+			return "", err
+		}
+		b.resolved = map[string]string{}
+		for i, v := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+			if i < len(fetched) && v != "" {
+				b.resolved[fetched[i]] = v
 			}
 		}
 	}
-	if err := run("Resolving modules", goFetchTimeout, "mod", "tidy"); err != nil {
-		return "", err
-	}
+	tell("Compiling gockup with the design systems")
 	// -trimpath: the build follows its sources through the fingerprint, not
 	// through the watch a checkout's build keeps on its own module
-	if err := run("Compiling gockup with the design systems", goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
+	if _, err := run(goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
 		return "", err
 	}
 	if err := os.Rename(b.bin()+".new", b.bin()); err != nil {
@@ -641,6 +663,10 @@ func install(name, source string, step func(string)) (string, error) {
 	b.step = step
 	if _, err := b.build(); err != nil {
 		return "", err
+	}
+	// pinned: a later build, of another design system say, must not move it to a newer latest
+	if a := b.adapters[len(b.adapters)-1]; a.root == "" && b.resolved[a.pkg] != "" {
+		list[len(list)-1].Source = a.pkg + "@" + b.resolved[a.pkg]
 	}
 	return name, writeInstalled(list)
 }

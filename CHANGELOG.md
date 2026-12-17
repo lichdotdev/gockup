@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A design system added by module path stays on the version it was added at, shown in Design systems, instead of
+  moving to whatever is latest the next time gockup builds. Add it again to update it.
 - While a design system is added or rebuilt, the window's status says what the build is doing (fetching a module,
   resolving modules, compiling) instead of nothing till it ends.
 
