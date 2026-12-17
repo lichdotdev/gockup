@@ -344,3 +344,27 @@ func TestABuildTellsItsSteps(t *testing.T) {
 		t.Errorf("steps = %q, want %q", steps, want)
 	}
 }
+
+// TestAFetchedDesignSystemIsPinned: one added as example.com/far went on to
+// whatever was latest at each rebuild, one of another design system included.
+func TestAFetchedDesignSystemIsPinned(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+	bin := t.TempDir()
+	// latest is v1.2.3 for go list; go build writes the -o it is given
+	fake := "#!/bin/sh\ncase \"$1\" in\nbuild) : > \"$4\" ;;\nlist) echo v1.2.3 ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if _, err := install("", "example.com/far", nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := readInstalled()
+	if err != nil || len(list) != 1 || list[0].Source != "example.com/far@v1.2.3" {
+		t.Errorf("installed = %+v, %v; want far pinned to v1.2.3", list, err)
+	}
+}

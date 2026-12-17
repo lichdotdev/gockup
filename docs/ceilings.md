@@ -154,6 +154,9 @@ file is the trap alone.
   systems replacing the same module differently cannot be installed together, and `add_design_system` says so.
 - **An adapter's `replace`s are copied into the build** (Go does not inherit them), local paths made
   absolute; a design system fetched by module path brings none of its own.
+- **A design system fetched by module path stays on the version it was added at**: its source is recorded with the
+  version `go get` came out with, and only adding it again moves it. One recorded unpinned, by an older gockup, is
+  pinned the next time it is added.
 - **The installed list is per machine** (`design-systems.json` in the user config directory), not per
   database: `task dev` on its scratch database sees the same design systems and hands over to the same build.
 - **The build follows its sources by fingerprint, not by watch, for gockup's own checkout**: the window in
