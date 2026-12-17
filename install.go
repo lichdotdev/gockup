@@ -241,6 +241,7 @@ type dsBuild struct {
 	list     []installed
 	adapters []adapter
 	gockup   struct{ dir, version string }
+	step     func(string) // told what the build is doing as each go command starts; nil for no one
 }
 
 // newDSBuild is the build of list. With an error it may still come, for the
@@ -339,7 +340,10 @@ func (b *dsBuild) build() (string, error) {
 	if err := os.WriteFile(filepath.Join(b.dir, "main.go"), []byte(b.mainGo()), 0o644); err != nil {
 		return "", err
 	}
-	run := func(limit time.Duration, args ...string) error {
+	run := func(step string, limit time.Duration, args ...string) error {
+		if b.step != nil {
+			b.step(step)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, goBin, args...)
@@ -359,17 +363,17 @@ func (b *dsBuild) build() (string, error) {
 	}
 	for _, a := range b.adapters {
 		if a.root == "" {
-			if err := run(goFetchTimeout, "get", a.pkg+"@"+a.version); err != nil {
+			if err := run("Fetching "+a.pkg+"@"+a.version, goFetchTimeout, "get", a.pkg+"@"+a.version); err != nil {
 				return "", err
 			}
 		}
 	}
-	if err := run(goFetchTimeout, "mod", "tidy"); err != nil {
+	if err := run("Resolving modules", goFetchTimeout, "mod", "tidy"); err != nil {
 		return "", err
 	}
 	// -trimpath: the build follows its sources through the fingerprint, not
 	// through the watch a checkout's build keeps on its own module
-	if err := run(goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
+	if err := run("Compiling gockup with the design systems", goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
 		return "", err
 	}
 	if err := os.Rename(b.bin()+".new", b.bin()); err != nil {
@@ -511,6 +515,7 @@ func (sys *systems) useInstalled(w *sourceWatch) {
 		b, err := newDSBuild(list)
 		var bin string
 		if err == nil {
+			b.step = func(s string) { w.setStatus("Design systems changed: " + s + "…") }
 			bin, err = b.build()
 		}
 		if err != nil && sys.didNotBuild(list, err) {
@@ -600,7 +605,7 @@ func (b *dsBuild) sameGockup(self string) bool {
 // install adds the design system at source as name, or replaces the one of
 // that name, building gockup with it before it is recorded; the running
 // process picks the build up through its watch on the list.
-func install(name, source string) (string, error) {
+func install(name, source string, step func(string)) (string, error) {
 	if source == "" {
 		return "", errors.New("source is required: the adapter package's directory, or its module path")
 	}
@@ -633,6 +638,7 @@ func install(name, source string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	b.step = step
 	if _, err := b.build(); err != nil {
 		return "", err
 	}

@@ -474,7 +474,10 @@ func (s *mcpServer) call(name string, raw json.RawMessage) (toolResult, error) {
 		}
 		return textResult(fmt.Sprintf("removed %s; gockup restarts without it within seconds. Its projects stay, and open again once it is added back.", args.Name)), nil
 	case "add_design_system":
-		name, err := install(args.Name, args.Source)
+		src := s.sys.first().src
+		was := src.Status()
+		name, err := install(args.Name, args.Source, func(step string) { src.setStatus("Adding a design system: " + step + "…") })
+		src.setStatus(was)
 		if err != nil {
 			return toolResult{}, err
 		}
