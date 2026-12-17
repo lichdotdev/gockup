@@ -368,3 +368,54 @@ func TestAFetchedDesignSystemIsPinned(t *testing.T) {
 		t.Errorf("installed = %+v, %v; want far pinned to v1.2.3", list, err)
 	}
 }
+
+// TestABuildKeepsItsSourcesToItself: two processes building at once wrote their
+// go.mod and main.go over each other's in gockup/build, the lock being per
+// process; each build now has its own directory, and gockup/build only what it made.
+func TestABuildKeepsItsSourcesToItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n[ \"$1\" = build ] && : > \"$4\"\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	b, err := newDSBuild([]installed{{Name: "far", Source: "example.com/far@v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.build(); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, dir := range []string{b.dir, filepath.Dir(b.dir)} {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			left = append(left, filepath.Join(filepath.Base(dir), e.Name()))
+		}
+	}
+	slices.Sort(left)
+	if want := []string{filepath.Join("build", "fingerprint"), filepath.Join("build", "gockup"), filepath.Join("gockup", "build")}; !slices.Equal(left, want) {
+		t.Errorf("left in the cache: %q, want %q", left, want)
+	}
+}
+
+func TestAnAbandonedBuildIsRemoved(t *testing.T) {
+	cache := t.TempDir()
+	old, running := filepath.Join(cache, "build-1"), filepath.Join(cache, "build-2")
+	for _, d := range []string{old, running} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := time.Now().Add(-abandonedBuild - time.Hour)
+	if err := os.Chtimes(old, long, long); err != nil {
+		t.Fatal(err)
+	}
+	removeAbandonedBuilds(cache)
+	if isDir(old) || !isDir(running) {
+		t.Errorf("abandoned left: %v, running removed: %v", isDir(old), !isDir(running))
+	}
+}

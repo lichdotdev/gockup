@@ -330,15 +330,22 @@ func (b *dsBuild) build() (string, error) {
 	if err := os.MkdirAll(b.dir, 0o755); err != nil {
 		return "", err
 	}
+	// a directory of its own: buildMu keeps this process's builds apart, not another process's.
+	// Beside b.dir, for the binary to be renamed into it.
+	work, err := os.MkdirTemp(filepath.Dir(b.dir), "build-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+	removeAbandonedBuilds(filepath.Dir(b.dir))
 	goModText, err := b.goMod()
 	if err != nil {
 		return "", err
 	}
-	os.Remove(filepath.Join(b.dir, "go.sum"))
-	if err := os.WriteFile(filepath.Join(b.dir, "go.mod"), []byte(goModText), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "go.mod"), []byte(goModText), 0o644); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(b.dir, "main.go"), []byte(b.mainGo()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "main.go"), []byte(b.mainGo()), 0o644); err != nil {
 		return "", err
 	}
 	tell := func(step string) {
@@ -350,7 +357,7 @@ func (b *dsBuild) build() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, goBin, args...)
-		cmd.Dir = b.dir
+		cmd.Dir = work
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
 		// go's children (git, the compiler) outlive it when it is killed and hold its output open
 		cmd.WaitDelay = time.Second
@@ -395,13 +402,31 @@ func (b *dsBuild) build() (string, error) {
 	tell("Compiling gockup with the design systems")
 	// -trimpath: the build follows its sources through the fingerprint, not
 	// through the watch a checkout's build keeps on its own module
-	if _, err := run(goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
+	built := filepath.Join(work, filepath.Base(b.bin()))
+	if _, err := run(goBuildTimeout, "build", "-trimpath", "-o", built, "."); err != nil {
 		return "", err
 	}
-	if err := os.Rename(b.bin()+".new", b.bin()); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "fingerprint"), []byte(fp), 0o644); err != nil {
 		return "", err
 	}
-	return b.bin(), os.WriteFile(filepath.Join(b.dir, "fingerprint"), []byte(fp), 0o644)
+	if err := os.Rename(built, b.bin()); err != nil {
+		return "", err
+	}
+	return b.bin(), os.Rename(filepath.Join(work, "fingerprint"), filepath.Join(b.dir, "fingerprint"))
+}
+
+// abandonedBuild is older than any build still running can be, every go command of it under its timeout.
+const abandonedBuild = 24 * time.Hour
+
+// removeAbandonedBuilds deletes the directories of builds whose process was
+// killed mid-way, a half-written binary in them.
+func removeAbandonedBuilds(cache string) {
+	dirs, _ := filepath.Glob(filepath.Join(cache, "build-*"))
+	for _, d := range dirs {
+		if st, err := os.Stat(d); err == nil && time.Since(st.ModTime()) > abandonedBuild {
+			os.RemoveAll(d)
+		}
+	}
 }
 
 func (b *dsBuild) goMod() (string, error) {
