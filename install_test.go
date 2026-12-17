@@ -419,3 +419,26 @@ func TestAnAbandonedBuildIsRemoved(t *testing.T) {
 		t.Errorf("abandoned left: %v, running removed: %v", isDir(old), !isDir(running))
 	}
 }
+
+// TestABuildErrorHidesCredentials: go's output names the URLs it fetched from,
+// a token in them included, and a build's error goes to the model over MCP.
+func TestABuildErrorHidesCredentials(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go is a shell script")
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho 'go: reading https://me:ghp_s3cret@proxy.example.com/far/@v/list: 403 Forbidden' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	b, err := newDSBuild([]installed{{Name: "far", Source: "example.com/far@v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.build()
+	if err == nil || strings.Contains(err.Error(), "ghp_s3cret") || strings.Contains(err.Error(), "me:") || !strings.Contains(err.Error(), "proxy.example.com/far/@v/list: 403") {
+		t.Errorf("build = %v, want the error without the credentials", err)
+	}
+}
