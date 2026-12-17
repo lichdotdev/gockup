@@ -1,6 +1,7 @@
 package gockup
 
 import (
+	"context"
 	"crypto/sha256"
 	"debug/buildinfo"
 	_ "embed"
@@ -224,6 +225,13 @@ func goCommand() (string, error) {
 	return exec.LookPath("go")
 }
 
+// How long a go command of a build may run before it is stopped: generous for a
+// first build on a slow connection, which fetches and compiles Gio.
+var (
+	goFetchTimeout = 10 * time.Minute // go get, go mod tidy
+	goBuildTimeout = 20 * time.Minute // go build
+)
+
 // buildMu keeps a build from the tool and one from the watch apart.
 var buildMu sync.Mutex
 
@@ -331,29 +339,37 @@ func (b *dsBuild) build() (string, error) {
 	if err := os.WriteFile(filepath.Join(b.dir, "main.go"), []byte(b.mainGo()), 0o644); err != nil {
 		return "", err
 	}
-	run := func(args ...string) error {
-		cmd := exec.Command(goBin, args...)
+	run := func(limit time.Duration, args ...string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, goBin, args...)
 		cmd.Dir = b.dir
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
+		// go's children (git, the compiler) outlive it when it is killed and hold its output open
+		cmd.WaitDelay = time.Second
 		quiet(cmd)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			return fmt.Errorf("go %s did not finish in %s and was stopped: the network or the module proxy may be down", args[0], limit)
+		}
+		if err != nil {
 			return fmt.Errorf("go %s failed:\n%s", args[0], strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
 	for _, a := range b.adapters {
 		if a.root == "" {
-			if err := run("get", a.pkg+"@"+a.version); err != nil {
+			if err := run(goFetchTimeout, "get", a.pkg+"@"+a.version); err != nil {
 				return "", err
 			}
 		}
 	}
-	if err := run("mod", "tidy"); err != nil {
+	if err := run(goFetchTimeout, "mod", "tidy"); err != nil {
 		return "", err
 	}
 	// -trimpath: the build follows its sources through the fingerprint, not
 	// through the watch a checkout's build keeps on its own module
-	if err := run("build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
+	if err := run(goBuildTimeout, "build", "-trimpath", "-o", b.bin()+".new", "."); err != nil {
 		return "", err
 	}
 	if err := os.Rename(b.bin()+".new", b.bin()); err != nil {

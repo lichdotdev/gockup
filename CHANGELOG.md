@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Adding or rebuilding a design system no longer waits forever when the network or the Go module proxy stops
+  answering: after ten minutes fetching, or twenty compiling, it gives up and says so.
+
 ## [0.7.1] - 2026-12-06
 
 ### Changed
