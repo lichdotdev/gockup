@@ -164,8 +164,10 @@ file is the trap alone.
   pick that up.
 - **A go command of a build is stopped when it runs too long**: ten minutes for fetching (`go get`, `go mod tidy`),
   twenty for compiling. A first build on a very slow connection or machine can hit that; Rebuild tries again.
-- **Two processes building at once share `gockup/build`** in the cache: a lock keeps one process's builds
-  apart, not two processes'.
+- **Two processes building at once each build in a directory of their own** beside `gockup/build`, and the last
+  to finish puts its binary there. Of two that built different lists, the binary and the `fingerprint` beside it
+  can come from different builds, which only a next build puts right. A build whose process was killed leaves
+  its directory for a day.
 - **Rebuild and Remove act on the whole build**: every installed design system is compiled again and the
   window restarts. One that fails puts all of them on the last good build, with that same compiler line.
 - **The last good build is a whole gockup, not only its design systems**: it is opened only when it is of

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Two gockup windows building design systems at the same time no longer break each other's build.
 - Adding or rebuilding a design system no longer waits forever when the network or the Go module proxy stops
   answering: after ten minutes fetching, or twenty compiling, it gives up and says so.
 
