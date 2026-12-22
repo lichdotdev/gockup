@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Your model has a pointer on the board, with its name: it goes to each thing it changed, which comes as the pointer
+  gets there, and a new screen is made part by part under it. It takes the place of the light running round the frame.
+
 ### Fixed
 
 - Panning, zooming and dragging frames on a board is smoother, most of all with a screen full of detail selected or

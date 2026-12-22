@@ -30,6 +30,16 @@ file is the trap alone.
   under an empty clip, so they keep the focus and learn that the pointer left. What must be seen moving on it during
   a pan, a zoom or a drag is not. The picture is as big as the frame was when the gesture began: zoomed in past it,
   or with a side over `maxPictureSide`, the frame draws live, and slow.
+- **What the pointer has not shown yet is drawn from the old snapshot** (`board.layoutBefore`): a live frame, the selected
+  one or any from 100% up, has none, so its changes show at once and the pointer only goes round them. One by one they
+  come only if the two snapshots are the same out of the changes (`sameBut`), which takes them at the same scale.
+- **While the model's pointer moves, the window is a recording** (`still.go`): nothing is laid out again but what
+  `board.layoutOver` draws, till there is input, a frame asked for with `invalidate`, or one a widget asked for falls
+  due. What changes the window from another goroutine calls `studio.invalidate`, never the window's own, or it does not
+  show till the pointer stops; an animation in the window while the pointer moves makes every frame a whole one again.
+- **The pointer's name is the last agent to write, in any project** (`writerSetting`): the MCP server is often another
+  process, and tells the window through the database. Over HTTP every client shares one server, and the last to
+  connect names them all; one connected before the window restarted has no name till it connects again.
 - **A write from outside is read before the window waits for it** (`readAhead`): what a load comes to need from the
   declarations and assets alone goes in `read`, not in `loadProject`, or the window stops for it. The user's own
   changes, and a write that lands during the reading, are still read with the window waiting.

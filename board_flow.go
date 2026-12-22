@@ -8,6 +8,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
@@ -177,4 +178,29 @@ func layoutFlow(gtx layout.Context, arrows []flowArrow) {
 			paint.FillShape(gtx.Ops, col, clip.Ellipse{Min: o.Sub(image.Pt(r, r)), Max: o.Add(image.Pt(r, r))}.Op(gtx.Ops))
 		}
 	}
+}
+
+// flowKey is what the arrows are drawn from.
+type flowKey struct {
+	version  int
+	rects    []image.Rectangle
+	selected string
+	light    color.NRGBA
+	px       float32
+}
+
+// layoutFlowOnce draws the screens' arrows, the ones of the last frame while
+// nothing under them moved: a window drawn for one thing that moves, the
+// model's pointer say, does not find their ways again.
+func (b *board) layoutFlowOnce(gtx layout.Context, screens []*dsl.Screen, rects []image.Rectangle, selected string) {
+	key := flowKey{b.version, rects, selected, flowColor, b.px}
+	k := b.flowOf
+	if k.version != key.version || k.selected != key.selected || k.light != key.light || k.px != key.px || !slices.Equal(k.rects, rects) {
+		drawn := gtx
+		drawn.Ops = new(op.Ops)
+		m := op.Record(drawn.Ops)
+		layoutFlow(drawn, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
+		b.flow, b.flowOf = m.Stop(), key
+	}
+	b.flow.Add(gtx.Ops)
 }

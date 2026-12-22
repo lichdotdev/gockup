@@ -369,13 +369,20 @@ kept by project: changes made with another project open, or with gockup closed, 
 projects page tells them, in green in place of its date: "5 screens changed by the model". The user's own changes
 are never marked.
 
-The changed frames move as they come (board_motion.go), so the user sees the model at work:
+The model has a pointer on the board (board_motion.go), as a person in a shared Figma file, green, with the agent's name
+under it ("Claude Code", "Codex"; "Model" for one gockup does not know):
 
-- a new screen fades and grows in, from 94%, in 250ms;
-- an edited screen has a green band sweep down it in 600ms;
-- then the outline glows once, for 500ms, and stays as above;
-- while the model's writes keep coming (3 seconds apart at most), a light runs round the outline of the
-  frame it touched last, a green band of light sweeps across that frame's title, as chats do over
-  "Thinking", and the toast's pencil is three pulsing dots.
+- it goes to each thing an edit changed, as smooth as the user's own, in 320ms to 700ms by how far it is, and stands
+  there 700ms: a green ring closes round it and the change comes, over 200ms; what it has not got to yet still shows as
+  it was. An edit that moved the rest of the screen comes whole at the first stop;
+- a new screen fades and grows in empty, from 94%, in 250ms, then is made part by part, from the top down, each as the
+  pointer gets there; it stands 280ms at each, with no ring;
+- a screen has six stops at most: past that, changes near each other are one. Twelve wait at most, and the changes past
+  them, or out of the window, show at once;
+- after the last it waits 3 seconds for the model's next write, then fades.
 
-The model writes a screen whole, in one write: the window animates its coming, not its building.
+Nothing else moves: the outline stays as above and the toast has its pencil. The window draws every frame only while the
+pointer goes or a change comes, never while it stands. Meanwhile the live frames are pictures, unless the user is at one
+or it has a loop, and what can wait does.
+
+The model writes a screen whole, in one write: the building the pointer shows is told after it.
