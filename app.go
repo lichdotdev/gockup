@@ -305,10 +305,12 @@ type studio struct {
 	status                         string
 	srcStatus                      string
 
-	decls   []dsl.Decl
-	assets  map[string][]byte
-	places  map[string][2]float32
-	edited  map[string]time.Time // when each screen last changed
+	decls  []dsl.Decl
+	assets map[string][]byte
+	places map[string][2]float32
+	edited map[string]time.Time // when each screen last changed
+	// ahead is the project as watch read it for the load it is about to do.
+	ahead   *reading
 	file    *dsl.File
 	probs   []Problem
 	loadErr error
@@ -587,7 +589,11 @@ func (a *studio) layoutThumb(gtx layout.Context, name string, cover bool) layout
 	if a.board.render == nil {
 		return layout.Dimensions{Size: size}
 	}
-	snap := a.board.snapshotOf(sc, a.thumbKey(sc, pxPerDp(gtx)))
+	px := pxPerDp(gtx)
+	snap, ok := a.board.covering(sc, px)
+	if !ok || !a.board.moving || a.overview() {
+		snap = a.board.snapshotOf(sc, a.thumbKey(sc, px))
+	}
 	if snap.key.scale == 0 {
 		return layout.Dimensions{Size: size}
 	}
@@ -1154,12 +1160,15 @@ func (a *studio) deleteAsset(name string) error {
 func (a *studio) watch() {
 	for range time.Tick(pollInterval) {
 		status := a.sys.first().src.Status()
+		ahead := a.readAhead()
 		a.mu.Lock()
+		a.ahead = ahead
 		redraw := status != a.srcStatus
 		a.srcStatus = status
 		if a.catchUp() {
 			redraw = true
 		}
+		a.ahead = nil
 		a.mu.Unlock()
 		if redraw {
 			a.invalidate()
@@ -1524,10 +1533,14 @@ func (a *studio) loadProject() {
 	}
 	if a.loadErr == nil {
 		a.sess.SetAssets(a.assets)
-		a.file, a.probs, a.loadErr = a.reg.LoadDecls(decls, a.assets)
-	}
-	if a.file != nil {
-		a.board.loaded(reg, a.file.Screens, assets)
+		r := a.ahead
+		if !r.of(reg, decls, assets) {
+			r = read(reg, decls, assets)
+		}
+		a.file, a.probs, a.loadErr = r.file, r.probs, r.err
+		if a.file != nil {
+			a.board.loaded(r.contents)
+		}
 	}
 	if _, isAsset := a.assets[a.selName]; !(a.selKind == assetKind && isAsset) && findDecl(decls, a.selKind, a.selName) < 0 {
 		a.selKind, a.selName = "", ""

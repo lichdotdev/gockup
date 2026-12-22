@@ -299,6 +299,10 @@ light); a click on the veil or Esc closes it and does nothing else.
   laid out live instead. With neither ready, as a project opens, a frame is its bare ground. Frames up to
   half a window away are ready before a drag brings them in. From 100% up, where few fit the window, it is
   always live. A frame that is live but not selected takes no clicks itself: a click selects it.
+- While the board is panned, zoomed or a frame dragged, nothing waits for a sharper drawing: a frame draws from
+  the snapshot it has that is big enough, and a live one, the selected or any from 100% up, from a picture of
+  itself, its motions stopped. The sharp snapshots and the live frames come back as the gesture rests, 150ms
+  after its last step.
 - Tools as in Figma: Move (V) drags frames and, on the bare board, draws a box to pick them; Hand (H, or
   Space or Ctrl held, or the middle button, or scrolling) pans; Note (N) places a note. Each tool shows its
   name and shortcuts in a tooltip, above it; the top bar's open below, where there is room.

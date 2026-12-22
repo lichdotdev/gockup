@@ -26,6 +26,13 @@ file is the trap alone.
   of the same screen render it in turn forever. A new preview takes its scale from `thumbKey`.
 - **Never draw dozens of frames live**: one takes the GPU side 20ms or so, against nothing for a snapshot;
   71 were a frame a second. What makes many snapshots stale at once must leave the old ones on the board.
+- **A live frame is a picture while a gesture moves the board** (`board.layoutLive`): its widgets are still laid out,
+  under an empty clip, so they keep the focus and learn that the pointer left. What must be seen moving on it during
+  a pan, a zoom or a drag is not. The picture is as big as the frame was when the gesture began: zoomed in past it,
+  or with a side over `maxPictureSide`, the frame draws live, and slow.
+- **A write from outside is read before the window waits for it** (`readAhead`): what a load comes to need from the
+  declarations and assets alone goes in `read`, not in `loadProject`, or the window stops for it. The user's own
+  changes, and a write that lands during the reading, are still read with the window waiting.
 - **A widget is made with the window waiting** (`State`'s init, under `studio.mu`): a design system's slow one
   stalls it. lich's code and diff views run `fc-match`, 50 to 100ms each, so the snapshots' session is kept
   between loads (`studio.snaps`); opening a project still pays it once a screen.
