@@ -127,19 +127,25 @@ type board struct {
 	pickedAt map[string]f32.Point
 	marquee  bool
 	boxTo    f32.Point
-	// size is the canvas at the last frame, for the zoom bar's actions.
+	// size is the canvas at the last frame, for the zoom bar's actions, and px
+	// its pixels per dp.
 	size image.Point
+	px   float32
+	// flow is what layoutFlowOnce drew last, and flowOf from what.
+	flow   op.CallOp
+	flowOf flowKey
 	// covered is how much of the board, in pixels from its left and top
 	// edges, the floating sidebar and top bar hide; Fit and focus leave it out.
 	covered image.Point
 	// outlined are the screens the model changed, outlined until seen.
 	outlined map[string]bool
-	// motion are the frames the model changed still moving; working the one
-	// it is at work on, till workingUntil.
-	motion       map[string]motion
-	working      string
-	workingUntil time.Time
-	fit          bool
+	// edits are the frames the model wrote that its pointer, model, has not
+	// shown yet.
+	edits map[string]*edit
+	model hand
+	// overs are drawn anew in the frames that replay the rest of the window.
+	overs []*over
+	fit   bool
 	// focus is a screen to center, picked in the sidebar.
 	focus string
 	// frames are where the last frame drew each screen, for hit tests.
@@ -399,12 +405,13 @@ type snapKey struct {
 type snapshot struct {
 	key snapKey
 	img paint.ImageOp
+	pix *image.RGBA
 	// half is the same at half the scale, if kept.
 	half *snapshot
 }
 
 func newSnapshot(key snapKey, img *image.RGBA, halvings int) snapshot {
-	s := snapshot{key: key, img: paint.NewImageOp(img)}
+	s := snapshot{key: key, img: paint.NewImageOp(img), pix: img}
 	if halvings > 0 {
 		size := img.Bounds().Size()
 		small := image.NewRGBA(image.Rect(0, 0, (size.X+1)/2, (size.Y+1)/2))
@@ -955,17 +962,18 @@ func pxPerDp(gtx layout.Context) float32 {
 // layout draws the board with sess; stored holds the frames dragged by hand.
 // It reports whether the zoom changed, for the zoom bar's label.
 func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, screens []*dsl.Screen, stored map[string][2]float32, notes []*dsl.Note, selected string) bool {
-	b.size = gtx.Constraints.Max
+	b.size, b.overs = gtx.Constraints.Max, nil
 	zoomed := b.events(gtx)
 	b.noteKeys(gtx)
 	b.moving = !b.gestureAt.IsZero() && gtx.Now.Sub(b.gestureAt) < gestureRest
 	if b.moving {
 		gtx.Execute(op.InvalidateCmd{At: b.gestureAt.Add(gestureRest)})
-	} else {
+	} else if len(b.model.queue) == 0 {
 		b.pictures = nil
 	}
 	places := boardPlaces(screens, stored)
 	px := pxPerDp(gtx)
+	b.px = px
 	if b.fit || b.zoom == 0 {
 		lo, hi := f32.Pt(math.MaxFloat32, math.MaxFloat32), f32.Pt(-math.MaxFloat32, -math.MaxFloat32)
 		for i, sc := range screens {
@@ -1023,6 +1031,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		size := f32.Pt(float32(gtx.Dp(unit.Dp(sc.Width))), float32(gtx.Dp(unit.Dp(sc.Height))))
 		rects[i] = image.Rectangle{Min: at.Round(), Max: at.Add(size.Mul(b.zoom)).Round()}
 	}
+	b.moveHand(gtx, screens, rects, places, selected)
 	b.waiting = 0
 	for i, sc := range screens {
 		if rects[i].Overlaps(image.Rectangle{Max: b.size}) && b.drawsSnapshot(sc, selected) && !b.ready(sc, px) {
@@ -1033,7 +1042,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	}
 	b.hits = b.hits[:0]
 	if b.way == nil {
-		layoutFlow(gtx, flowArrows(screens, rects, selected, float32(gtx.Dp(flowApart))))
+		b.layoutFlowOnce(gtx, screens, rects, selected)
 	}
 	for i, sc := range screens {
 		place, r := places[i], rects[i]
@@ -1044,7 +1053,6 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			left, right := b.titleMarks(gtx, th, sc.Name, r)
 			at, room := at.Add(f32.Pt(float32(left), 0)), r.Dx()-left-right
 			dims := layoutFrameTitle(gtx, th, sc.Name, at, room)
-			b.layoutTitleShimmer(gtx, th, sc.Name, at, room, dims.Size)
 			if s, ok := statuses[sc.Name]; ok {
 				gap := gtx.Dp(6)
 				layoutTitleStatus(gtx, th, s, image.Pt(int(at.X)+dims.Size.X+gap, int(at.Y)-gtx.Dp(frameTitle)-dims.Size.Y/2), room-dims.Size.X-gap)
@@ -1059,16 +1067,19 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		}
 		arriving := b.layoutArriving(gtx, sc.Name, r)
 		rounded := clip.UniformRRect(r, radius).Push(gtx.Ops)
+		ground := sess.reg.Background
+		if th, ok := sess.reg.Themes[sc.Theme]; ok {
+			ground = th.Background
+		}
 		if snap, ok := b.frameSnapshot(sc, selected, px); ok && snap.key.scale == 0 {
-			ground := sess.reg.Background
-			if th, ok := sess.reg.Themes[sc.Theme]; ok {
-				ground = th.Background
-			}
 			paint.FillShape(gtx.Ops, ground, clip.Rect(r).Op())
 		} else if ok {
 			snap.paint(gtx.Ops, at, px*b.zoom)
 		} else {
 			b.layoutLive(gtx, sess, sc, at, size, selected, px)
+		}
+		if b.edits[sc.Name] != nil {
+			b.layoutOver(gtx, func(gtx layout.Context) { b.layoutBefore(gtx, sc.Name, ground, r, at, px*b.zoom) })
 		}
 		if b.way != nil && b.way.step(sc.Name) < 0 {
 			veil := appCanvasBg
@@ -1085,7 +1096,6 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			edge := clip.UniformRRect(r.Inset(-w/2), radius+w/2)
 			paint.FillShape(gtx.Ops, frameEdge, clip.Stroke{Path: edge.Path(gtx.Ops), Width: float32(w)}.Op())
 		}
-		b.layoutMotion(gtx, sc.Name, r, radius)
 		arriving()
 	}
 	if b.way != nil {
@@ -1098,6 +1108,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 		framePlaces[f.name] = f.place
 	}
 	b.layoutNotes(gtx, th, notes, framePlaces)
+	b.layoutOver(gtx, func(gtx layout.Context) { b.layoutHand(gtx, th, px) })
 	b.layoutPicked(gtx)
 	switch {
 	case b.pressed && b.moved:
@@ -1118,7 +1129,15 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 // board, from its picture once there is one as big as the frame.
 func (b *board) layoutLive(gtx layout.Context, sess *Session, sc *dsl.Screen, at f32.Point, size image.Point, selected string, px float32) {
 	area := clip.Rect{Max: size}
-	pictured := b.moving && b.render != nil && (sc.Name == selected || b.zoom >= liveZoom)
+	r := image.Rectangle{Min: at.Round(), Max: at.Add(layout.FPt(size).Mul(b.zoom)).Round()}
+	// the model's pointer is not the user's gesture: what they are at goes on
+	// live under it, and so does what moves by itself
+	inUse := b.writing || b.hover && b.pointer.Round().In(r) || loops(sc.Root)
+	pictured := b.moving || b.model.moving && !inUse
+	pictured = pictured && b.render != nil && (sc.Name == selected || b.zoom >= liveZoom)
+	if !b.moving && inUse {
+		delete(b.pictures, sc.Name)
+	}
 	version := b.contents[sc.Name].version
 	pic := b.pictures[sc.Name]
 	taken := pic != nil && pic.version == version
@@ -1150,6 +1169,12 @@ func (b *board) layoutLive(gtx layout.Context, sess *Session, sc *dsl.Screen, at
 		// press what it is on; the board, around, still gets it
 		event.Op(gtx.Ops, &b.cover)
 	}
+}
+
+// loops reports whether something in n moves all the time.
+func loops(n *dsl.Node) bool {
+	_, ok := n.Prop(dsl.LoopProp)
+	return ok || slices.ContainsFunc(n.Children, loops)
 }
 
 // takePicture draws frame off screen, as big as it shows and at liveZoom at
@@ -1212,7 +1237,7 @@ func (b *board) ready(sc *dsl.Screen, px float32) bool {
 // window have their snapshots: those of the frames up to half a window away,
 // which a drag brings in, then every screen in full size, for a zoom.
 func (b *board) renderNear(screens []*dsl.Screen, rects []image.Rectangle, selected string, px float32) {
-	if b.render == nil || b.zoom >= liveZoom || b.waiting > 0 {
+	if b.render == nil || b.zoom >= liveZoom || b.waiting > 0 || b.model.moving {
 		return
 	}
 	window := image.Rectangle{Max: b.size}

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -192,6 +193,10 @@ type studio struct {
 	db  *store.DB
 	// invalidate asks for a frame; the window's in the app, a no-op in tests.
 	invalidate func()
+	// changed is whether one was asked for since the last: the window may show
+	// something else.
+	changed atomic.Bool
+	still   still
 
 	mu     sync.Mutex
 	uiSess *Session
@@ -344,7 +349,7 @@ func (sys *systems) app(db *store.DB, serve func() string) error {
 			a.mu.Unlock()
 			err := execSelf(bin, env)
 			r.src.setStatus("Restart into the new build failed: " + err.Error())
-			w.Invalidate()
+			a.invalidate()
 		})
 	}
 	go func() {
@@ -356,7 +361,8 @@ func (sys *systems) app(db *store.DB, serve func() string) error {
 }
 
 func newStudio(sys *systems, db *store.DB, invalidate func()) *studio {
-	a := &studio{sys: sys, reg: sys.first(), db: db, invalidate: invalidate, sideWidth: sideDefault}
+	a := &studio{sys: sys, reg: sys.first(), db: db, sideWidth: sideDefault}
+	a.invalidate = func() { a.changed.Store(true); invalidate() }
 	a.sess = a.mockSession(a.reg)
 	th := material.NewTheme()
 	// system fonts for the UI, plus Go Mono for the inspector's source
@@ -498,13 +504,6 @@ func (a *studio) registry(th *material.Theme) *Registry {
 		Doc: "the New project dialog's name: Enter creates",
 		Layout: func(c *Ctx) layout.Dimensions {
 			return a.layoutNameInput(c, th)
-		},
-	})
-	ui.Register("Working", Component{
-		Doc:   "three dots pulsing one after the other: the model at work",
-		Props: []Prop{{Name: "color", Type: Color, Default: accent}},
-		Layout: func(c *Ctx) layout.Dimensions {
-			return layoutWorking(c.Gtx, c.Color("color"))
 		},
 	})
 	ui.Register("Tip", Component{
@@ -1229,7 +1228,7 @@ const toastFor = 5 * time.Second
 // the MCP server) wrote to the database: what it changed in the open project
 // is marked and told by the toast. a.mu must be held.
 func (a *studio) refreshFromOutside() {
-	project, old, from := a.project, a.decls, a.lastChange
+	project, old, from, was := a.project, a.decls, a.lastChange, a.file
 	if a.project != "" {
 		a.loadProject()
 	}
@@ -1260,22 +1259,17 @@ func (a *studio) refreshFromOutside() {
 	if a.file != nil {
 		edited = append(edited, screensUsing(a.file, frags)...)
 	}
-	a.board.modelChanged(time.Now(), added, edited)
+	if a.selKind == dsl.ScreenDecl {
+		a.board.modelChanged(time.Now(), added, edited)
+		a.board.model.name = a.writer()
+		a.measureEdits(was)
+	}
 	if len(a.toast) == 0 {
 		a.toastFrom = from
 	}
 	a.toast = append(a.toast, cs...)
 	a.toastShown++
 	shown := a.toastShown
-	// the toast stops telling the model is at work
-	time.AfterFunc(workingFor, func() {
-		a.mu.Lock()
-		if a.toastShown == shown {
-			a.regen()
-		}
-		a.mu.Unlock()
-		a.invalidate()
-	})
 	time.AfterFunc(toastFor, func() {
 		a.mu.Lock()
 		if a.toastShown == shown {
@@ -1286,6 +1280,47 @@ func (a *studio) refreshFromOutside() {
 		a.invalidate()
 	})
 	a.regen()
+}
+
+// measureEdits finds where the changes of the board's new edits are, was the
+// project before them, for the model's pointer to go there. It lays the
+// screens out, so it does not hold the window for it.
+func (a *studio) measureEdits(was *dsl.File) {
+	if a.file == nil || was == nil || a.snaps == nil {
+		return
+	}
+	b, snaps, px, invalidate := &a.board, a.snaps, a.board.px, a.invalidate
+	if px == 0 {
+		return // nothing drawn yet
+	}
+	type asked struct {
+		sc    *dsl.Screen
+		e     *edit
+		nodes []*dsl.Node
+	}
+	var asks []asked
+	for _, sc := range a.boardScreens() {
+		e := b.edits[sc.Name]
+		if e == nil || e.found.Load() != nil {
+			continue
+		}
+		var nodes []*dsl.Node
+		if old := was.Screen(sc.Name); old != nil {
+			nodes = changedNodes(old.Root, sc.Root)
+		} else {
+			nodes = partsOf(sc.Root)
+		}
+		if asks = append(asks, asked{sc, e, nodes}); len(asks) == maxQueue {
+			break
+		}
+	}
+	go func() {
+		for _, q := range asks {
+			areas := fewer(snaps.nodeAreas(q.sc, q.nodes, px))
+			q.e.found.Store(&found{areas, px})
+			invalidate()
+		}
+	}()
 }
 
 // enterPage shows only the group's screens on the board, framed, with one of
@@ -1333,9 +1368,16 @@ func (a *studio) boardScreens() []*dsl.Screen {
 	if !a.paged {
 		return a.file.Screens
 	}
+	// every frame asks: one look through the declarations, not one a screen
+	onPage := map[string]bool{}
+	for _, d := range a.decls {
+		if d.Kind == dsl.ScreenDecl && d.Group == a.page {
+			onPage[d.Name] = true
+		}
+	}
 	var out []*dsl.Screen
 	for _, sc := range a.file.Screens {
-		if i := findDecl(a.decls, dsl.ScreenDecl, sc.Name); i >= 0 && a.decls[i].Group == a.page {
+		if onPage[sc.Name] {
 			out = append(out, sc)
 		}
 	}
@@ -1744,12 +1786,8 @@ func (a *studio) projectScreen() string {
 		if n := len(a.toast) - 1; n > 0 {
 			more = fmt.Sprintf(" and %d more", n)
 		}
-		icon := `Image src="edit.svg" width=14 color="#ff5f3d"`
-		if time.Now().Before(a.board.workingUntil) {
-			icon = `Working color="#ff5f3d"`
-		}
-		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q open=%q { %s }\nSpacer weight=1\n} }\n",
-			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, a.toastOpen(), icon)
+		fmt.Fprintf(&b, "Inset left=%d bottom=64 { Flex axis=horizontal {\nSpacer weight=1\nToastPill text=%q name=%q more=%q open=%q { Image src=\"edit.svg\" width=14 color=\"#ff5f3d\" }\nSpacer weight=1\n} }\n",
+			a.sidebarSpan(), "The model "+first.verb, first.decl.Name, more, a.toastOpen())
 	}
 	b.WriteString("} }\n")
 	return b.String()
@@ -2207,7 +2245,7 @@ func (a *studio) run(w *app.Window) {
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			a.mu.Lock()
-			a.uiSess.Layout(gtx, a.view)
+			a.frame(gtx)
 			a.mu.Unlock()
 			e.Frame(gtx.Ops)
 		}

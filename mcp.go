@@ -146,6 +146,8 @@ type toolResult struct {
 type mcpServer struct {
 	sys *systems
 	db  *store.DB
+	// client is the agent on the other side, as it named itself.
+	client string
 
 	mu      sync.Mutex
 	rebuilt string // binary to restart into, set by the source watch
@@ -162,7 +164,8 @@ func (r *Registry) ServeMCP(db *store.DB, in io.Reader, out io.Writer) error {
 }
 
 func (sys *systems) serveMCP(db *store.DB, in io.Reader, out io.Writer) error {
-	s := &mcpServer{sys: sys, db: db}
+	s := &mcpServer{sys: sys, db: db, client: os.Getenv(clientEnv)}
+	os.Unsetenv(clientEnv)
 	r := sys.first()
 	enc := json.NewEncoder(out)
 	if path := os.Getenv(replayEnv); path != "" {
@@ -215,7 +218,7 @@ func (s *mcpServer) restart(line []byte) {
 		f.Close()
 	}
 	if err == nil {
-		err = execSelf(bin, append(os.Environ(), replayEnv+"="+f.Name()))
+		err = execSelf(bin, append(os.Environ(), replayEnv+"="+f.Name(), clientEnv+"="+s.client))
 		os.Remove(f.Name())
 	}
 	s.sys.first().src.setStatus("Restart into the new build failed: " + err.Error())
@@ -252,6 +255,7 @@ func (s *mcpServer) serveLine(enc *json.Encoder, line []byte) error {
 func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 	switch req.Method {
 	case "initialize":
+		s.client = clientName(req.Params)
 		return map[string]any{
 			"protocolVersion": mcpProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}},
@@ -280,6 +284,7 @@ func (s *mcpServer) handle(req rpcRequest) (any, *rpcError) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, &rpcError{-32602, "invalid params"}
 		}
+		s.sign(p.Name)
 		res, err := s.call(p.Name, p.Arguments)
 		if err != nil {
 			res = toolResult{Content: []content{{Type: "text", Text: err.Error()}}, IsError: true}
