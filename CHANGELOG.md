@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Panning, zooming and dragging frames on a board is smoother, most of all with a screen full of detail selected or
+  many screens in the window.
+- The window stops for less time when your model writes to a big project.
+- The window takes much less memory on projects of many screens.
+
 ## [0.7.2] - 2026-12-17
 
 ### Changed

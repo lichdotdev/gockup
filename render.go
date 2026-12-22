@@ -293,5 +293,8 @@ func shoot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
 	if err := w.Screenshot(img); err != nil {
 		return nil, err
 	}
-	return img.SubImage(image.Rectangle{Max: size}).(*image.RGBA), nil
+	// a copy: a SubImage would keep the whole window's height in memory
+	tight := image.NewRGBA(image.Rectangle{Max: size})
+	copy(tight.Pix, img.Pix)
+	return tight, nil
 }

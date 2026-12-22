@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/f32"
@@ -46,6 +47,12 @@ const (
 	// bigHalvings is how many times one is halved, for liveZoom's size down to
 	// an eighth of it.
 	bigHalvings = 3
+	// gestureRest is how long after its last event a pan, a zoom or a drag is
+	// over: longer than the gap between two notches of a wheel.
+	gestureRest = 150 * time.Millisecond
+	// maxPictureSide bounds the picture of a live frame, in pixels: the
+	// off-screen window grows to it and stays.
+	maxPictureSide = 4096
 	// zoomStep is one press of − or +, or one notch of Ctrl+wheel.
 	zoomStep = 1.25
 	// fitMargin leaves room around the frames when Fit frames them all.
@@ -202,6 +209,21 @@ type board struct {
 	snaps, bigs *snapshots
 	// waiting is how many frames in the window wait for their snapshot.
 	waiting int
+	// gestureAt is the last event of a pan, a zoom or a drag, and moving
+	// whether it is still under way: the frames then draw from what is ready.
+	gestureAt time.Time
+	moving    bool
+	// pictures are the live frames, by screen, as the gesture under way found
+	// them.
+	pictures map[string]*framePicture
+}
+
+// framePicture is a live frame's own pixels, what was typed and clicked in it
+// included, which a snapshot, drawn by another session, does not have.
+type framePicture struct {
+	version int
+	// snap is nil till the picture is drawn.
+	snap atomic.Pointer[snapshot]
 }
 
 // screenContent is a fingerprint of all a screen draws, and the board's
@@ -250,17 +272,17 @@ func contentPrint(reg *Registry, sc *dsl.Screen, assets map[string][]byte) uint6
 	return h.Sum64()
 }
 
-// loaded takes the screens of a new load; the ones drawn as before keep
-// their snapshots.
-func (b *board) loaded(reg *Registry, screens []*dsl.Screen, assets map[string][]byte) {
+// loaded takes the prints of a new load's screens, by name; the ones drawn as
+// before keep their snapshots.
+func (b *board) loaded(prints map[string]uint64) {
 	b.version++
-	contents := make(map[string]screenContent, len(screens))
-	for _, sc := range screens {
-		c := screenContent{contentPrint(reg, sc, assets), b.version}
-		if old, ok := b.contents[sc.Name]; ok && old.print == c.print {
+	contents := make(map[string]screenContent, len(prints))
+	for name, print := range prints {
+		c := screenContent{print, b.version}
+		if old, ok := b.contents[name]; ok && old.print == c.print {
 			c = old
 		}
-		contents[sc.Name] = c
+		contents[name] = c
 	}
 	b.contents = contents
 	maps.DeleteFunc(b.areas, func(k areaKey, _ []image.Rectangle) bool { return contents[k.screen].version != k.version })
@@ -401,6 +423,14 @@ func (s snapshot) shrunk(scale float32) snapshot {
 		s = *s.half
 	}
 	return s
+}
+
+// paint draws s with its corner at at, scale pixels per dp.
+func (s snapshot) paint(ops *op.Ops, at f32.Point, scale float32) {
+	k := scale / s.key.scale
+	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(ops).Pop()
+	s.img.Add(ops)
+	paint.PaintOp{}.Add(ops)
 }
 
 // snapScale is the pixels per dp a snapshot is rendered at: the zoom rounded
@@ -805,7 +835,7 @@ func (b *board) events(gtx layout.Context) bool {
 			if d := e.Position.Sub(b.from); !b.moved && max(abs(d.X), abs(d.Y)) < float32(gtx.Dp(dragSlop)) {
 				break
 			}
-			b.moved = true
+			b.moved, b.gestureAt = true, gtx.Now
 			step := e.Position.Sub(b.last)
 			b.last = e.Position
 			if b.marquee {
@@ -840,6 +870,7 @@ func (b *board) events(gtx layout.Context) bool {
 		case pointer.Cancel:
 			b.pressed, b.marquee = false, false
 		case pointer.Scroll:
+			b.gestureAt = gtx.Now
 			if e.Modifiers.Contain(key.ModShortcut) {
 				f := float32(zoomStep)
 				if e.Scroll.Y > 0 {
@@ -927,6 +958,12 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	b.size = gtx.Constraints.Max
 	zoomed := b.events(gtx)
 	b.noteKeys(gtx)
+	b.moving = !b.gestureAt.IsZero() && gtx.Now.Sub(b.gestureAt) < gestureRest
+	if b.moving {
+		gtx.Execute(op.InvalidateCmd{At: b.gestureAt.Add(gestureRest)})
+	} else {
+		b.pictures = nil
+	}
 	places := boardPlaces(screens, stored)
 	px := pxPerDp(gtx)
 	if b.fit || b.zoom == 0 {
@@ -988,7 +1025,7 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	}
 	b.waiting = 0
 	for i, sc := range screens {
-		if rects[i].Overlaps(image.Rectangle{Max: b.size}) && b.drawsSnapshot(sc, selected) {
+		if rects[i].Overlaps(image.Rectangle{Max: b.size}) && b.drawsSnapshot(sc, selected) && !b.ready(sc, px) {
 			if want := b.snapKey(sc, px); b.snapshotOf(sc, want).key != want {
 				b.waiting++
 			}
@@ -1029,24 +1066,9 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 			}
 			paint.FillShape(gtx.Ops, ground, clip.Rect(r).Op())
 		} else if ok {
-			k := px * b.zoom / snap.key.scale
-			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(k, k)).Offset(at)).Push(gtx.Ops)
-			snap.img.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-			st.Pop()
+			snap.paint(gtx.Ops, at, px*b.zoom)
 		} else {
-			st := op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(b.zoom, b.zoom)).Offset(at)).Push(gtx.Ops)
-			cl := clip.Rect{Max: size}.Push(gtx.Ops)
-			fgtx := gtx
-			fgtx.Constraints = layout.Exact(size)
-			sess.Layout(fgtx, sc)
-			if sc.Name != selected {
-				// over its widgets, so a click selects the frame and does not
-				// press what it is on; the board, around, still gets it
-				event.Op(gtx.Ops, &b.cover)
-			}
-			cl.Pop()
-			st.Pop()
+			b.layoutLive(gtx, sess, sc, at, size, selected, px)
 		}
 		if b.way != nil && b.way.step(sc.Name) < 0 {
 			veil := appCanvasBg
@@ -1092,6 +1114,100 @@ func (b *board) layout(gtx layout.Context, th *material.Theme, sess *Session, sc
 	return zoomed
 }
 
+// layoutLive draws a frame from its widgets or, while a gesture moves the
+// board, from its picture once there is one as big as the frame.
+func (b *board) layoutLive(gtx layout.Context, sess *Session, sc *dsl.Screen, at f32.Point, size image.Point, selected string, px float32) {
+	area := clip.Rect{Max: size}
+	pictured := b.moving && b.render != nil && (sc.Name == selected || b.zoom >= liveZoom)
+	version := b.contents[sc.Name].version
+	pic := b.pictures[sc.Name]
+	taken := pic != nil && pic.version == version
+	if pictured && taken {
+		if snap := pic.snap.Load(); snap != nil && snap.key.scale >= px*b.zoom {
+			snap.shrunk(px*b.zoom).paint(gtx.Ops, at, px*b.zoom)
+			// still laid out, to be seen nowhere: its widgets keep the focus
+			// and learn that the pointer left them
+			area = clip.Rect{}
+		}
+	}
+	defer op.Affine(f32.Affine2D{}.Scale(f32.Point{}, f32.Pt(b.zoom, b.zoom)).Offset(at)).Push(gtx.Ops).Pop()
+	defer area.Push(gtx.Ops).Pop()
+	fgtx := gtx
+	fgtx.Constraints = layout.Exact(size)
+	if pictured && !taken {
+		// ops of its own, which the picture reads after this frame's are reset
+		fgtx.Ops = new(op.Ops)
+		m := op.Record(fgtx.Ops)
+		sess.Layout(fgtx, sc)
+		frame := m.Stop()
+		frame.Add(gtx.Ops)
+		b.takePicture(sc.Name, version, frame, size, px)
+	} else {
+		sess.Layout(fgtx, sc)
+	}
+	if sc.Name != selected {
+		// over its widgets, so a click selects the frame and does not
+		// press what it is on; the board, around, still gets it
+		event.Op(gtx.Ops, &b.cover)
+	}
+}
+
+// takePicture draws frame off screen, as big as it shows and at liveZoom at
+// least, for the frames of the gesture to come; without one, too big or
+// failed, the frame stays live.
+func (b *board) takePicture(screen string, version int, frame op.CallOp, size image.Point, px float32) {
+	pic := &framePicture{version: version}
+	if b.pictures == nil {
+		b.pictures = map[string]*framePicture{}
+	}
+	b.pictures[screen] = pic
+	zoom := max(b.zoom, liveZoom)
+	size = layout.FPt(size).Mul(zoom).Round()
+	if size.X <= 0 || size.Y <= 0 || max(size.X, size.Y) > maxPictureSide {
+		return
+	}
+	invalidate := b.invalidate
+	go func() {
+		ops := new(op.Ops)
+		op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(zoom, zoom))).Add(ops)
+		frame.Add(ops)
+		img, err := shoot(ops, size)
+		if err != nil {
+			return
+		}
+		snap := newSnapshot(snapKey{version, px, px * zoom}, img, bigHalvings)
+		pic.snap.Store(&snap)
+		if invalidate != nil {
+			invalidate()
+		}
+	}()
+}
+
+// covering is the smallest snapshot kept of the screen, as it is now, that
+// fills its frame at the zoom without being stretched.
+func (b *board) covering(sc *dsl.Screen, px float32) (snapshot, bool) {
+	if b.snaps == nil {
+		return snapshot{}, false
+	}
+	var best snapshot
+	zoomed, _ := b.snaps.last(sc.Name)
+	big, _ := b.bigs.last(sc.Name)
+	for _, s := range []snapshot{zoomed, big.shrunk(px * b.zoom)} {
+		fits := s.key.version == b.contents[sc.Name].version && s.key.px == px && s.key.scale >= px*b.zoom
+		if fits && (best.key.scale == 0 || s.key.scale < best.key.scale) {
+			best = s
+		}
+	}
+	return best, best.key.scale > 0
+}
+
+// ready reports whether the gesture under way can go on without a new
+// snapshot of the screen: a zoom asked for one of every frame at each step.
+func (b *board) ready(sc *dsl.Screen, px float32) bool {
+	_, ok := b.covering(sc, px)
+	return b.moving && ok
+}
+
 // renderNear asks for what the user may go to next, once the frames in the
 // window have their snapshots: those of the frames up to half a window away,
 // which a drag brings in, then every screen in full size, for a zoom.
@@ -1102,7 +1218,7 @@ func (b *board) renderNear(screens []*dsl.Screen, rects []image.Rectangle, selec
 	window := image.Rectangle{Max: b.size}
 	near := image.Rectangle{Min: b.size.Div(-2), Max: b.size.Add(b.size.Div(2))}
 	for i, sc := range screens {
-		if rects[i].Overlaps(near) && !rects[i].Overlaps(window) {
+		if rects[i].Overlaps(near) && !rects[i].Overlaps(window) && !b.ready(sc, px) {
 			if want := b.snapKey(sc, px); b.snapshotOf(sc, want).key != want {
 				b.waiting++
 			}
@@ -1159,6 +1275,9 @@ func bigBytes(sc *dsl.Screen, px float32) int {
 func (b *board) frameSnapshot(sc *dsl.Screen, selected string, px float32) (snapshot, bool) {
 	if !b.drawsSnapshot(sc, selected) {
 		return snapshot{}, false
+	}
+	if s, ok := b.covering(sc, px); ok && b.moving {
+		return s, true
 	}
 	want := b.snapKey(sc, px)
 	s := b.snapshotOf(sc, want)
